@@ -412,6 +412,27 @@ export const getBisonrelayMessages = async (
   return data;
 };
 
+// Unread message counts per chat, kept by Bison Relay from its last-read
+// marks. Only chats with unread messages are listed.
+export interface BisonrelayUnread {
+  pm: Record<string, number>;
+  gc: Record<string, number>;
+}
+
+// A chat: a contact by uid or a group by gcid.
+export type BisonrelayChatRef = { uid: string; gcid?: never } | { gcid: string; uid?: never };
+
+// getBisonrelayUnread returns the counts for every chat, or for the one given.
+export const getBisonrelayUnread = async (chat?: BisonrelayChatRef): Promise<BisonrelayUnread> => {
+  const { data } = await api.get<BisonrelayUnread>('/br/unread', { params: chat ?? {} });
+  return { pm: data?.pm ?? {}, gc: data?.gc ?? {} };
+};
+
+// markBisonrelayRead marks a chat read up to its newest message.
+export const markBisonrelayRead = async (chat: BisonrelayChatRef): Promise<void> => {
+  await api.post('/br/unread/mark-read', chat);
+};
+
 export interface BisonrelayPMAttachment {
   name: string;
   mime: string;
@@ -1048,6 +1069,8 @@ export type BisonrelayEventType =
   | 'gc-unkxd-member'
   | 'store-order-placed'
   | 'store-order-status'
+  // A chat was marked read (payload {uid} or {gcid}); every open tab clears it.
+  | 'chat-read'
   // Shared-wallet coordination frames. brclientd keeps them out of chat
   // and publishes them under this type instead.
   | 'msig'

@@ -2331,6 +2331,52 @@ func BisonrelayMessagesHandler(w http.ResponseWriter, r *http.Request) {
 	brProxyJSON(w, func() (json.RawMessage, error) { return rpc.BrclientdHistoryPM(r.Context(), contact, page, pageSize) })
 }
 
+// BisonrelayUnreadHandler returns the unread message count per chat: every
+// contact and group, or one with ?uid= or ?gcid=.
+func BisonrelayUnreadHandler(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	uid, ok := brIDOpt(w, q.Get("uid"), "uid")
+	if !ok {
+		return
+	}
+	gcid, ok := brIDOpt(w, q.Get("gcid"), "gcid")
+	if !ok {
+		return
+	}
+	if uid != "" && gcid != "" {
+		http.Error(w, "give uid or gcid, not both", http.StatusBadRequest)
+		return
+	}
+	brProxyJSON(w, func() (json.RawMessage, error) { return rpc.BrclientdUnread(r.Context(), uid, gcid) })
+}
+
+// BisonrelayMarkReadHandler marks one chat read: {uid} for a contact or
+// {gcid} for a group.
+func BisonrelayMarkReadHandler(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		UID  string `json:"uid"`
+		GCID string `json:"gcid"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if (req.UID == "") == (req.GCID == "") {
+		http.Error(w, "give exactly one of uid or gcid", http.StatusBadRequest)
+		return
+	}
+	var uid, gcid string
+	var ok bool
+	if req.UID != "" {
+		uid, ok = brID(w, req.UID, "uid")
+	} else {
+		gcid, ok = brID(w, req.GCID, "gcid")
+	}
+	if !ok {
+		return
+	}
+	brDo204(w, func() error { return rpc.BrclientdMarkRead(r.Context(), uid, gcid) })
+}
+
 // BisonrelaySetupHandler proxies a nick/name pair to brclientd's pre-setup
 // /create-identity endpoint. The frontend wizard only calls this when
 // /api/br/status reports stage=needs-identity; outside that window

@@ -2,7 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BisonrelayLiveProvider, useBisonrelayLive } from './BisonrelayLiveProvider';
 import { BisonrelayMessagingPage } from './BisonrelayMessagingPage';
@@ -19,6 +19,8 @@ vi.mock('../../services/bisonrelayApi', async (original) => ({
   getBisonrelayMessages: vi.fn(),
   getBisonrelayContactGroups: vi.fn(async () => ({ groups: [], contacts: {} })),
   sendBisonrelayPM: vi.fn(async () => ({})),
+  getBisonrelayUnread: vi.fn(async () => ({ pm: {}, gc: {} })),
+  markBisonrelayRead: vi.fn(async () => {}),
 }));
 
 class FakeWS {
@@ -102,10 +104,12 @@ it('badges the thread that was open once the chat tab is left', async () => {
   await screen.findByText('BOB-EARLIER');
 
   rerender(tree(false));
+  vi.mocked(api.getBisonrelayUnread).mockResolvedValue({ pm: { [B]: 1 }, gc: {} });
   await act(async () => {
     (FakeWS.last as any).onmessage({ data: JSON.stringify({ type: 'pm', payload: { from: B } }) });
   });
-  expect(total).toBe(1);
+  await waitFor(() => expect(total).toBe(1));
+  expect(api.getBisonrelayUnread).toHaveBeenCalledWith({ uid: B });
 });
 
 // FEBR-7: a draft and a staged reply stay with the conversation they were made

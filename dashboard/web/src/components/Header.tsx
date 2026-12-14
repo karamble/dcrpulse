@@ -7,6 +7,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Wallet, Compass, Vote, Menu, X, LogOut } from 'lucide-react';
 import { useBisonrelayLive } from './bisonrelay/BisonrelayLiveProvider';
 import { useBrNotifPrefs } from './bisonrelay/brNotifPrefs';
+import { useUnreadTitle } from './bisonrelay/useUnreadTitle';
 import { useAuth } from './auth/AuthGate';
 import { useWalletReady } from '../hooks/useWalletReady';
 import { logout } from '../services/auth';
@@ -39,6 +40,7 @@ export const Header = ({ nodeVersion }: HeaderProps) => {
   const shownUnread = notifPrefs.dms ? totalUnread : 0;
   const shownGCUnread = notifPrefs.gcMessages ? totalGCUnread : 0;
   const hasUnread = shownUnread > 0 || shownGCUnread > 0;
+  useUnreadTitle(shownUnread + shownGCUnread);
   const unreadLabelParts: string[] = [];
   if (shownUnread > 0) {
     unreadLabelParts.push(`${shownUnread} unread direct message${shownUnread === 1 ? '' : 's'}`);

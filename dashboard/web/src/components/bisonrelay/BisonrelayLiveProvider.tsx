@@ -5,9 +5,12 @@
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARCHIVED_GROUP_ID,
+  BisonrelayChatRef,
   BisonrelayContactGroups,
   BisonrelayLiveEvent,
   getBisonrelayContactGroups,
+  getBisonrelayUnread,
+  markBisonrelayRead,
 } from '../../services/bisonrelayApi';
 import { useWalletReady } from '../../hooks/useWalletReady';
 
@@ -32,6 +35,27 @@ interface BisonrelayLiveCtx {
 
 const Ctx = createContext<BisonrelayLiveCtx | null>(null);
 
+type Counts = Record<string, number>;
+
+const withCount = (prev: Counts, id: string, n: number): Counts => {
+  if ((prev[id] ?? 0) === n) return prev;
+  const next = { ...prev };
+  if (n > 0) next[id] = n;
+  else delete next[id];
+  return next;
+};
+
+const without = (prev: Counts, id: string): Counts => withCount(prev, id, 0);
+
+const pageVisible = () => document.visibilityState === 'visible';
+
+// A refreshed count settles shortly after a burst of messages; marking an open
+// chat read waits a little longer so a burst costs one write.
+const COUNT_DEBOUNCE_MS = 300;
+const READ_DEBOUNCE_MS = 1000;
+const RETRY_MIN_MS = 10000;
+const RETRY_MAX_MS = 60000;
+
 export const useBisonrelayLive = (): BisonrelayLiveCtx => {
   const c = useContext(Ctx);
   if (!c) throw new Error('useBisonrelayLive must be used inside BisonrelayLiveProvider');
@@ -41,28 +65,121 @@ export const useBisonrelayLive = (): BisonrelayLiveCtx => {
 export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) => {
   // A watch-only wallet has no Bison Relay daemon; the live socket is skipped for it.
   const { isWatchOnly } = useWalletReady();
-  const [unread, setUnread] = useState<Record<string, number>>({});
-  const [gcUnread, setGCUnread] = useState<Record<string, number>>({});
+  // Unread messages per chat as Bison Relay keeps them, so they survive
+  // reloads and closed tabs.
+  const [pmCounts, setPMCounts] = useState<Counts>({});
+  const [gcUnread, setGCUnread] = useState<Counts>({});
+  // Daemon lines logged into a contact's thread badge only while the tab is
+  // open, as they always have.
+  const [lineCounts, setLineCounts] = useState<Counts>({});
   const [contactGroups, setContactGroups] = useState<BisonrelayContactGroups | null>(null);
   const listenersRef = useRef<Set<Listener>>(new Set());
   const activeUidRef = useRef<string>('');
   const activeGCIDRef = useRef<string>('');
-  // Archived contacts (by uid) whose DMs must not badge; a ref so the
-  // long-lived websocket handler sees the current set.
-  const archivedRef = useRef<Set<string>>(new Set());
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const refreshContactGroups = useCallback(() => {
     getBisonrelayContactGroups()
-      .then((g) => {
-        setContactGroups(g);
-        const next = new Set<string>();
-        Object.entries(g.contacts ?? {}).forEach(([uid, a]) => {
-          if (a.group === ARCHIVED_GROUP_ID) next.add(uid);
-        });
-        archivedRef.current = next;
-      })
+      .then(setContactGroups)
       .catch(() => {});
   }, []);
+
+  const later = useCallback((key: string, ms: number, fn: () => void) => {
+    const timers = timersRef.current;
+    const t = timers.get(key);
+    if (t) clearTimeout(t);
+    timers.set(
+      key,
+      setTimeout(() => {
+        timers.delete(key);
+        fn();
+      }, ms),
+    );
+  }, []);
+
+  const cancel = useCallback((key: string) => {
+    const t = timersRef.current.get(key);
+    if (t) clearTimeout(t);
+    timersRef.current.delete(key);
+  }, []);
+
+  // A chat is being read while it is open in a visible tab; its messages
+  // never count, and a hidden tab reads nothing.
+  const isRead = useCallback(
+    (chat: BisonrelayChatRef) =>
+      pageVisible() &&
+      (chat.uid ? chat.uid === activeUidRef.current : chat.gcid === activeGCIDRef.current),
+    [],
+  );
+
+  const dropChat = useCallback((chat: BisonrelayChatRef) => {
+    if (chat.uid) {
+      const uid = chat.uid;
+      setPMCounts((prev) => without(prev, uid));
+      setLineCounts((prev) => without(prev, uid));
+    } else if (chat.gcid) {
+      const gcid = chat.gcid;
+      setGCUnread((prev) => without(prev, gcid));
+    }
+  }, []);
+
+  const markRead = useCallback(
+    (chat: BisonrelayChatRef, delay: number) => {
+      const key = chat.uid ? `pm:${chat.uid}` : `gc:${chat.gcid}`;
+      cancel(`count:${key}`);
+      dropChat(chat);
+      later(`read:${key}`, delay, () => {
+        markBisonrelayRead(chat).catch(() => {});
+      });
+    },
+    [cancel, dropChat, later],
+  );
+
+  const refreshCount = useCallback(
+    (chat: BisonrelayChatRef) => {
+      const key = chat.uid ? `pm:${chat.uid}` : `gc:${chat.gcid}`;
+      later(`count:${key}`, COUNT_DEBOUNCE_MS, () => {
+        getBisonrelayUnread(chat)
+          .then((u) => {
+            if (isRead(chat)) return;
+            if (chat.uid) {
+              const uid = chat.uid;
+              setPMCounts((prev) => withCount(prev, uid, u.pm[uid] ?? 0));
+            } else if (chat.gcid) {
+              const gcid = chat.gcid;
+              setGCUnread((prev) => withCount(prev, gcid, u.gc[gcid] ?? 0));
+            }
+          })
+          .catch(() => {});
+      });
+    },
+    [isRead, later],
+  );
+
+  // loadCounts replaces every count with Bison Relay's, retrying with backoff
+  // while the daemon is not up yet.
+  const retryRef = useRef(RETRY_MIN_MS);
+  const loadCounts = useCallback(() => {
+    cancel('load');
+    getBisonrelayUnread()
+      .then((u) => {
+        retryRef.current = RETRY_MIN_MS;
+        const pm = { ...u.pm };
+        const gc = { ...u.gc };
+        // The chat on screen is being read, whatever the snapshot says.
+        if (pageVisible()) {
+          delete pm[activeUidRef.current];
+          delete gc[activeGCIDRef.current];
+        }
+        setPMCounts(pm);
+        setGCUnread(gc);
+      })
+      .catch(() => {
+        const wait = retryRef.current;
+        retryRef.current = Math.min(wait * 2, RETRY_MAX_MS);
+        later('load', wait, loadCounts);
+      });
+  }, [cancel, later]);
 
   useEffect(() => {
     refreshContactGroups();
@@ -75,29 +192,28 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
     };
   }, []);
 
-  const clearUnread = useCallback((uid: string) => {
-    if (!uid) return;
-    setUnread((prev) => {
-      if (!prev[uid]) return prev;
-      const next = { ...prev };
-      delete next[uid];
-      return next;
-    });
-  }, []);
+  const clearUnread = useCallback(
+    (uid: string) => {
+      if (uid) dropChat({ uid });
+    },
+    [dropChat],
+  );
 
-  const setActiveUid = useCallback((uid: string) => {
-    activeUidRef.current = uid;
-  }, []);
+  // Opening a chat in a visible tab marks it read in Bison Relay.
+  const setActiveUid = useCallback(
+    (uid: string) => {
+      activeUidRef.current = uid;
+      if (uid && pageVisible()) markRead({ uid }, 0);
+    },
+    [markRead],
+  );
 
-  const clearGCUnread = useCallback((gcid: string) => {
-    if (!gcid) return;
-    setGCUnread((prev) => {
-      if (!prev[gcid]) return prev;
-      const next = { ...prev };
-      delete next[gcid];
-      return next;
-    });
-  }, []);
+  const clearGCUnread = useCallback(
+    (gcid: string) => {
+      if (gcid) dropChat({ gcid });
+    },
+    [dropChat],
+  );
 
   const pruneGCUnread = useCallback((liveGcids: string[]) => {
     const live = new Set(liveGcids);
@@ -110,8 +226,34 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
     });
   }, []);
 
-  const setActiveGCID = useCallback((gcid: string) => {
-    activeGCIDRef.current = gcid;
+  const setActiveGCID = useCallback(
+    (gcid: string) => {
+      activeGCIDRef.current = gcid;
+      if (gcid && pageVisible()) markRead({ gcid }, 0);
+    },
+    [markRead],
+  );
+
+  // Coming back to the tab reads the open chat and catches up on counts
+  // missed while the page slept.
+  useEffect(() => {
+    if (isWatchOnly) return undefined;
+    const onVisible = () => {
+      if (!pageVisible()) return;
+      if (activeUidRef.current) markRead({ uid: activeUidRef.current }, 0);
+      if (activeGCIDRef.current) markRead({ gcid: activeGCIDRef.current }, 0);
+      loadCounts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isWatchOnly, markRead, loadCounts]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -129,6 +271,9 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
       ws = new WebSocket(url);
       ws.onopen = () => {
         retry = 1000;
+        // Counts are read on every (re)connect: nothing is replayed for the
+        // time the socket was down.
+        loadCounts();
       };
       ws.onmessage = (e) => {
         try {
@@ -138,8 +283,9 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
           });
           if (evt.type === 'pm') {
             const uid = String((evt.payload as Record<string, unknown>)?.from ?? '');
-            if (uid && uid !== activeUidRef.current && !archivedRef.current.has(uid)) {
-              setUnread((prev) => ({ ...prev, [uid]: (prev[uid] ?? 0) + 1 }));
+            if (uid) {
+              if (isRead({ uid })) markRead({ uid }, READ_DEBOUNCE_MS);
+              else refreshCount({ uid });
             }
           }
           // Daemon system lines logged into a user's thread (blocked sales,
@@ -152,8 +298,8 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
             evt.type === 'idle-unsubscribing'
           ) {
             const uid = String((evt.payload as Record<string, unknown>)?.uid ?? '');
-            if (uid && uid !== activeUidRef.current && !archivedRef.current.has(uid)) {
-              setUnread((prev) => ({ ...prev, [uid]: (prev[uid] ?? 0) + 1 }));
+            if (uid && !isRead({ uid })) {
+              setLineCounts((prev) => ({ ...prev, [uid]: (prev[uid] ?? 0) + 1 }));
             }
           }
           if (evt.type === 'contact-groups-changed') {
@@ -161,9 +307,16 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
           }
           if (evt.type === 'gc-message') {
             const gcid = String((evt.payload as Record<string, unknown>)?.gcid ?? '');
-            if (gcid && gcid !== activeGCIDRef.current) {
-              setGCUnread((prev) => ({ ...prev, [gcid]: (prev[gcid] ?? 0) + 1 }));
+            if (gcid) {
+              if (isRead({ gcid })) markRead({ gcid }, READ_DEBOUNCE_MS);
+              else refreshCount({ gcid });
             }
+          }
+          // Read in any tab or device: clear it here too.
+          if (evt.type === 'chat-read') {
+            const p = (evt.payload ?? {}) as Record<string, unknown>;
+            if (p.uid) dropChat({ uid: String(p.uid) });
+            if (p.gcid) dropChat({ gcid: String(p.gcid) });
           }
           // A GC we were removed from / that was dissolved leaves no sidebar row
           // to open and clear, so release its unread (and the nav dot) here.
@@ -193,7 +346,22 @@ export const BisonrelayLiveProvider = ({ children }: { children: ReactNode }) =>
       if (retryTimer) clearTimeout(retryTimer);
       try { ws?.close(); } catch { /* ignore */ }
     };
-  }, [isWatchOnly]);
+  }, [isWatchOnly, isRead, markRead, refreshCount, loadCounts, dropChat, clearGCUnread, refreshContactGroups]);
+
+  // Archived contacts never badge; their counts are kept so a contact that
+  // leaves the archive shows what it sent meanwhile.
+  const unread = useMemo(() => {
+    const archived = new Set<string>();
+    Object.entries(contactGroups?.contacts ?? {}).forEach(([uid, a]) => {
+      if (a.group === ARCHIVED_GROUP_ID) archived.add(uid);
+    });
+    const out: Counts = {};
+    for (const [uid, n] of Object.entries(pmCounts)) if (!archived.has(uid)) out[uid] = n;
+    for (const [uid, n] of Object.entries(lineCounts)) {
+      if (!archived.has(uid)) out[uid] = (out[uid] ?? 0) + n;
+    }
+    return out;
+  }, [pmCounts, lineCounts, contactGroups]);
 
   // The value identity must only change when live state changes: this provider
   // wraps the whole app, so an identity that churns per render re-renders

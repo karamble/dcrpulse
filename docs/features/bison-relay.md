@@ -85,7 +85,7 @@ The **Chat** tab is a two-pane messenger. On desktop a sidebar on the left lists
 Each direct-message contact row shows:
 
 - **Display nick** - the local alias if you set one, otherwise the contact's own nickname
-- **Unread badge** - a count pill (shows "99+" past 99); only shown when the Direct Messages notification preference is on
+- **Unread badge** - a count pill (shows "99+" past 99) of messages that arrived since you last read the chat; only shown when the Direct Messages notification preference is on
 - **Last heard age** - a relative label (for example "2h") for when you last received from them
 - **Avatar** - a colored initial badge or their uploaded avatar; click it to open per-contact actions
 - **Ignored indicator** - a small eye-off icon and a dimmed row if the contact is ignored
@@ -139,6 +139,8 @@ Bison Relay contacts are added through **key exchange (KX)**, bootstrapped by an
 - **Suggest-KX** - rather than a raw invite, you can ask an existing contact to KX with another of your contacts; they decide whether to follow up.
 
 These flows map to the `/api/br/invites/...` and `/api/br/contacts/...` route groups, plus `/api/br/kx/...` for listing in-flight key exchanges, searches, and mediated introductions.
+
+Unread counts are kept by Bison Relay itself (the per-chat "last read" time bruig uses too), so they survive reloads, closed tabs, restarts and sleep: messages that arrive while no tab is open are counted when you come back. A chat counts as read when you open it in a visible tab, and new messages there stay read as they arrive; with the tab in the background they count as unread until you return. Reading a chat clears it in every open tab. While you have unread messages, the browser tab title starts with the count, for example "(3) Decred Pulse". A few daemon notices logged into a conversation (a failed invoice, low file-invoice capacity, a subscription error, an idle unsubscribe) badge it only while the tab stays open.
 
 ### Group chats
 

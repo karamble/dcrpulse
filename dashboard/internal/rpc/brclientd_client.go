@@ -474,6 +474,30 @@ func BrclientdUnblockContact(ctx context.Context, uidHex string) (json.RawMessag
 	return brclientdPostJSONRaw(ctx, "/contacts/unblock", map[string]string{"uid": uidHex})
 }
 
+// BrclientdUnread returns brclientd's unread message counts, kept from the
+// client's last-read marks: every contact and group, or only the uid or gcid
+// given. Callers pass already-checked ids.
+func BrclientdUnread(ctx context.Context, uid, gcid string) (json.RawMessage, error) {
+	q := map[string]string{}
+	if uid != "" {
+		q["uid"] = uid
+	}
+	if gcid != "" {
+		q["gcid"] = gcid
+	}
+	return brclientdGetRaw(ctx, "/unread", q)
+}
+
+// BrclientdMarkRead marks a contact's (uid) or else a group's (gcid) chat read
+// up to its newest message.
+func BrclientdMarkRead(ctx context.Context, uid, gcid string) error {
+	body := map[string]string{"gcid": gcid}
+	if uid != "" {
+		body = map[string]string{"uid": uid}
+	}
+	return brclientdPostJSON(ctx, "/unread/mark-read", body)
+}
+
 // BrclientdClearPMHistory permanently deletes the local PM history (and inline
 // media) for a contact. Wraps brclientd's /history/pm/clear, which removes the
 // on-disk message log(s) + embeds for the uid. The contact and ratchet remain;

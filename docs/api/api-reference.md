@@ -908,7 +908,7 @@ Bison Relay messaging backed by the optional `brclientd` daemon, under `/api/br/
 
 - **Status and identity**: `GET /api/br/version`, `GET /api/br/status`, `POST /api/br/setup`, `GET /api/br/identity`, `POST /api/br/avatar`, `GET`/`POST` `/api/br/connection`.
 - **Backup and restore**: `GET /api/br/backup`, `POST /api/br/backup/prepare`, `GET /api/br/backup/status`, `POST /api/br/backup/restore`.
-- **Messaging**: `GET /api/br/messages`, `POST /api/br/messages/clear`, `POST /api/br/pm`, `GET /api/br/events` (WebSocket event stream).
+- **Messaging**: `GET /api/br/messages`, `POST /api/br/messages/clear`, `POST /api/br/pm`, `GET /api/br/unread` (unread messages per chat; `?uid=` or `?gcid=` for one), `POST /api/br/unread/mark-read` (`{uid}` or `{gcid}`), `GET /api/br/events` (WebSocket event stream).
 - **Contacts and KX**: `GET /api/br/contacts`, `POST /api/br/contacts/rename`, `.../block`, `.../unblock`, `.../ignore`, `.../kx-reset`, `.../handshake`, `.../tip`, contact groups under `/api/br/contacts/groups*`, and key-exchange listings under `/api/br/kx/*`.
 - **Invites**: `POST /api/br/invites/write`, `POST /api/br/invites/accept`, `POST /api/br/join-decred-pulse`.
 - **Posts (feed)**: `GET /api/br/posts`, `GET /api/br/posts/body`, `GET /api/br/posts/comments`, `POST /api/br/posts/comment`, `GET /api/br/posts/hearts`, `POST /api/br/posts/heart`, `POST /api/br/posts/new`, `POST /api/br/posts/relay`.
@@ -1321,7 +1321,7 @@ gate is on, the session cookie.
 | `GET` | `/api/dcrdex/wallets` |  |
 | `GET` | `/api/dcrdex/ws` | WebSocket |
 
-### Bison Relay (138 routes)
+### Bison Relay (140 routes)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1462,6 +1462,8 @@ gate is on, the session cookie.
 | `POST` | `/api/br/store/templates/delete` |  |
 | `GET` | `/api/br/store/templates/file` |  |
 | `POST` | `/api/br/store/templates/save` |  |
+| `GET` | `/api/br/unread` |  |
+| `POST` | `/api/br/unread/mark-read` |  |
 | `GET` | `/api/br/version` |  |
 
 ### Timestamp (dcrtime) (12 routes)
