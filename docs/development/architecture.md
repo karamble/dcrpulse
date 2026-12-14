@@ -80,7 +80,7 @@ port in production - the Go binary serves the built SPA.
 the embedded frontend
 
 **Technology Stack**:
-- **Language**: Go 1.26
+- **Language**: Go (module floor 1.26; images build with 1.27)
 - **Router**: Gorilla Mux
 - **RPC Client**: dcrd rpcclient v8 (plus dcrwallet gRPC and dcrlnd gRPC)
 - **WebSockets**: Gorilla WebSocket
@@ -107,7 +107,7 @@ for the entry point. Shared helper packages live under `dashboard/pkg/`.
 
 **Built From**: Official dcrd source (GitHub)
 
-**Version**: Pinned via the `DCRD_VERSION` build arg (default: `release-v2.1.6`)
+**Version**: Pinned via the `DCRD_VERSION` build arg (default: `release-v2.1.7`)
 
 ---
 
@@ -807,7 +807,7 @@ dcrd's blockchain is the largest consumer of disk (the mainnet chain is about 30
 **Dashboard build (multi-stage)**:
 1. **Frontend stage** (`node:18-alpine`): `npm install` then `npm run build` to
    produce `web/dist`
-2. **Go stage** (`golang:1.26-alpine`): copy `web/dist` into
+2. **Go stage** (`golang:1.27-alpine`): copy `web/dist` into
    `cmd/dcrpulse/web/dist`, then `go build` so the SPA is embedded in the binary
 3. **Runtime stage** (`alpine:latest`): copy the single static binary; it serves
    both UI and API
@@ -815,7 +815,7 @@ dcrd's blockchain is the largest consumer of disk (the mainnet chain is about 30
 **Daemon builds** (dcrd shown; dcrwallet/dcrlnd analogous):
 ```dockerfile
 # Stage 1: Build from source
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 RUN git clone --depth 1 --branch ${DCRD_VERSION} https://github.com/decred/dcrd.git
 WORKDIR /go/src/github.com/decred/dcrd
 RUN go install .

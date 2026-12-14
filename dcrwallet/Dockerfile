@@ -3,7 +3,7 @@
 # Pattern follows dcrd setup for consistency
 
 # Build stage
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git openssl
@@ -12,7 +12,7 @@ RUN apk add --no-cache git openssl
 WORKDIR /go/src/github.com/decred
 
 # Clone the dcrwallet repository
-ARG DCRWALLET_VERSION=release-v2.1.6
+ARG DCRWALLET_VERSION=release-v2.1.7
 RUN git clone --depth 1 --branch ${DCRWALLET_VERSION} https://github.com/decred/dcrwallet.git
 
 # Build dcrwallet

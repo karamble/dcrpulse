@@ -137,13 +137,13 @@ See [dcrd documentation](https://github.com/decred/dcrd/tree/master/docs).
 ### `DCRD_VERSION`
 **Description**: dcrd version or branch to build from source. Used only when building locally (no image tag set).
 
-**Default**: `release-v2.1.6` (the `docker-compose.yml` build-arg default)
+**Default**: `release-v2.1.7` (the `docker-compose.yml` build-arg default)
 
 **Values**:
-- `release-v2.1.6` - pinned release used by the compose build
+- `release-v2.1.7` - pinned release used by the compose build
 - A different release tag, branch name, or commit hash
 
-**Example**: `DCRD_VERSION=release-v2.1.6`
+**Example**: `DCRD_VERSION=release-v2.1.7`
 
 
 ---
@@ -171,9 +171,9 @@ There is no variable that puts dcrd on testnet. The entrypoint launches it with 
 ### `DCRWALLET_VERSION`
 **Description**: dcrwallet version or branch to build from source. Used only when building locally.
 
-**Default**: `release-v2.1.6` (the `docker-compose.yml` build-arg default)
+**Default**: `release-v2.1.7` (the `docker-compose.yml` build-arg default)
 
-**Example**: `DCRWALLET_VERSION=release-v2.1.6`
+**Example**: `DCRWALLET_VERSION=release-v2.1.7`
 
 
 ---
