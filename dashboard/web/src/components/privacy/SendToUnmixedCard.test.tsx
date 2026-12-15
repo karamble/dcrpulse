@@ -1,4 +1,4 @@
-// Copyright (c) 2026 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
@@ -7,12 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const pending: { args: any; resolve: (r: any) => void }[] = [];
 const sign = vi.fn(async (..._a: any[]) => ({ txHash: 'ff'.repeat(32) }));
+const nextAddress = vi.fn(async (..._a: any[]) => ({ address: 'DsUNMIXED', accountNumber: 5 }));
 
 vi.mock('../../services/api', () => ({
   getAccounts: async () => [
     { accountName: 'default', accountNumber: 0, spendableBalance: 10, totalBalance: 10, sharedWallet: false },
   ],
-  getNextAddress: async () => ({ address: 'DsUNMIXED', accountNumber: 5 }),
+  getNextAddress: (...a: any[]) => nextAddress(...a),
   constructTransaction: (args: any) => new Promise((resolve) => pending.push({ args, resolve })),
   signPublishTransaction: (...a: any[]) => sign(...a),
 }));
@@ -36,9 +37,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const sendButton = () => screen.getByRole('button', { name: /Send to unmixed/ }) as HTMLButtonElement;
+// The card starts collapsed; open it to reach the form.
+const open = () => fireEvent.click(screen.getByRole('button', { name: /Send funds to the unmixed account/ }));
+
+it('starts collapsed and derives no address until opened', async () => {
+  render(<SendToUnmixedCard changeAccount={7} />);
+  const toggle = screen.getByRole('button', { name: /Send funds to the unmixed account/ });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByPlaceholderText('0.00000000')).toBeNull();
+  expect(nextAddress).not.toHaveBeenCalled();
+  open();
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  await screen.findByPlaceholderText('0.00000000');
+  expect(nextAddress).toHaveBeenCalledWith(7);
+});
 
 it('does not offer a build for an amount other than the one typed', async () => {
   render(<SendToUnmixedCard changeAccount={5} />);
+  open();
   const amount = await screen.findByPlaceholderText('0.00000000');
   fireEvent.change(amount, { target: { value: '1' } });
   await waitFor(() => expect(pending.length).toBe(1), { timeout: 4000 });
@@ -52,6 +68,7 @@ it('does not offer a build for an amount other than the one typed', async () => 
 // FEMONEY-3: the older build landing last must not replace the newer one.
 it('signs the build for the latest amount and shows that amount', async () => {
   render(<SendToUnmixedCard changeAccount={5} />);
+  open();
   const amount = await screen.findByPlaceholderText('0.00000000');
   fireEvent.change(amount, { target: { value: '1' } });
   await waitFor(() => expect(pending.length).toBe(1), { timeout: 4000 });

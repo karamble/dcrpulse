@@ -405,7 +405,99 @@ export interface MixerEvent {
   timestamp: string;
   level: 'info' | 'warn' | 'error';
   message: string;
+  // wallet: raw dcrwallet mixer log lines; dashboard: queue and round updates.
+  source: 'wallet' | 'dashboard';
 }
+
+// Mixpool queue (dcrd 2.2 getmixpoolinfo). Amounts are DCR.
+export interface MixpoolTally {
+  requests: number;
+  outputs: number;
+  input: number;
+}
+
+export interface MixpoolGroup {
+  mixAmount: number;
+  scriptClass: string;
+  txVersion: number;
+  lockTime: number;
+  pairingFlags: number;
+  requests: number;
+  outputs: number;
+  input: number;
+  mine: MixpoolTally;
+  enoughPeers: boolean;
+}
+
+export interface MixpoolRequest {
+  hash: string;
+  identity: string;
+  mixAmount: number;
+  outputs: number;
+  input: number;
+  utxos: number;
+  expiry: number;
+  mine: boolean;
+}
+
+// The round that started last and is still mixing; its requests stay in the
+// pool until their mix spends them, so they are kept out of the queue.
+export interface MixpoolRunning {
+  // Unix seconds the round started.
+  epoch: number;
+  requests: number;
+  outputs: number;
+  input: number;
+  mine: MixpoolTally;
+}
+
+export type MixpoolUnavailableReason = 'loading' | 'unsupported' | 'unreachable';
+
+export interface MixpoolSnapshot {
+  available: boolean;
+  reason?: MixpoolUnavailableReason;
+  updatedAt: string;
+  // Unix seconds; epochSeconds, nextEpoch and minPeers are 0 when unavailable.
+  epochSeconds: number;
+  nextEpoch: number;
+  minPeers: number;
+  // groups, totals, mine and requests cover only the round at nextEpoch.
+  groups: MixpoolGroup[];
+  totals: MixpoolTally;
+  mine: MixpoolTally;
+  running?: MixpoolRunning;
+  requests?: MixpoolRequest[];
+}
+
+export interface MixRoundGroup {
+  mixAmount: number;
+  requests: number;
+  mine: number;
+  enoughPeers: boolean;
+}
+
+export interface MixRound {
+  // Unix seconds the round started.
+  epoch: number;
+  groups: MixRoundGroup[];
+  totals: MixpoolTally;
+  mine: MixpoolTally;
+  // Outcomes of our requests in this round.
+  mixed: number;
+  notMixed: number;
+  pending: number;
+}
+
+export const getMixpool = async (): Promise<MixpoolSnapshot> => {
+  const response = await api.get<MixpoolSnapshot>('/wallet/privacy/mixpool');
+  return { ...response.data, groups: response.data.groups ?? [] };
+};
+
+// Closed rounds, oldest first; kept in memory, so empty after a restart.
+export const getMixpoolHistory = async (): Promise<MixRound[]> => {
+  const response = await api.get<MixRound[] | null>('/wallet/privacy/mixpool/history');
+  return response.data ?? [];
+};
 
 export const getPrivacyStatus = async (): Promise<PrivacyStatus> => {
   const response = await api.get<PrivacyStatus>('/wallet/privacy/status');
