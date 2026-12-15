@@ -1,4 +1,4 @@
-// Copyright (c) 2015-2025 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
@@ -49,6 +49,8 @@ type MixerEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 	Level     string    `json:"level"`
 	Message   string    `json:"message"`
+	// Source is "wallet" for dcrwallet log lines, "dashboard" for the rest.
+	Source string `json:"source"`
 }
 
 const mixerEventBufferSize = 200
@@ -100,7 +102,11 @@ func SubscribeMixerEvents() (<-chan MixerEvent, func()) {
 }
 
 func recordMixerEvent(level, msg string) {
-	ev := MixerEvent{Timestamp: time.Now().UTC(), Level: level, Message: msg}
+	recordMixerEventFrom("dashboard", level, msg)
+}
+
+func recordMixerEventFrom(source, level, msg string) {
+	ev := MixerEvent{Timestamp: time.Now().UTC(), Level: level, Message: msg, Source: source}
 	mixerLog.add(ev)
 	mixerBus.publish(ev)
 }
@@ -275,6 +281,7 @@ func runMixer(ctx context.Context, mixedAccount, mixedBranch, changeAccount uint
 			recordMixerEvent("error", fmt.Sprintf("Mixer stream error: %v", err))
 			return
 		}
-		recordMixerEvent("info", "Mix cycle event")
+		// Stream messages carry no fields; the mixpool tracker reports the
+		// rounds instead.
 	}
 }
