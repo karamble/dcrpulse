@@ -23,7 +23,8 @@ import {
   type DexAsset,
 } from '../../services/dcrdexApi';
 import type { DexRates } from '../../services/dcrdexApi';
-import { fmtAmt, fmtAmtParts, fmtUsd, usdRateFor } from './dexFormat';
+import { fmtAmt, fmtUsd, usdRateFor } from './dexFormat';
+import { BigAmount } from '../common/BigAmount';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { CoinIcon } from './CoinIcon';
 import { DexWalletSend } from './DexWalletSend';
@@ -256,16 +257,8 @@ export const DexWalletDetail = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <Card title="Balance">
           <div className="text-3xl font-semibold font-mono tabular-nums">
-            {(() => {
-              const parts = fmtAmtParts(wallet.available);
-              return (
-                <>
-                  {parts.integer}.{parts.mainDecimals}
-                  <span className="text-lg opacity-60">{parts.extraDecimals}</span>
-                  <span className="text-base text-muted-foreground"> {wallet.symbol}</span>
-                </>
-              );
-            })()}
+            <BigAmount amount={wallet.available} extraClassName="text-lg opacity-60" />
+            <span className="text-base text-muted-foreground"> {wallet.symbol}</span>
           </div>
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Spendable</div>
           {usdRateFor(wallet.symbol, rates) > 0 && (
