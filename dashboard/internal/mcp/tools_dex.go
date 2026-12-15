@@ -231,6 +231,50 @@ type dexCandlesInput struct {
 	BaseID  uint32 `json:"baseId" jsonschema:"base asset id"`
 	QuoteID uint32 `json:"quoteId" jsonschema:"quote asset id"`
 	Dur     string `json:"dur,omitempty" jsonschema:"candle bin duration, one of the market's candleDurs (e.g. 24h, 1h, 5m); defaults to 24h"`
+	Count   int    `json:"count,omitempty" jsonschema:"max candles to return, the newest ones (default all)"`
+	Since   int64  `json:"since,omitempty" jsonschema:"only candles that end at or after this unix-seconds value"`
+}
+
+// trimCandles cuts a candles payload down to the candles that end at or after
+// since (unix seconds) and then to the newest count of those. bisonw sends them
+// oldest first. The other fields pass through untouched, and the payload is
+// returned as it came when neither limit is set.
+func trimCandles(raw json.RawMessage, since int64, count int) (json.RawMessage, error) {
+	if since <= 0 && count <= 0 {
+		return raw, nil
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode candles: %w", err)
+	}
+	var candles []json.RawMessage
+	if err := json.Unmarshal(payload["candles"], &candles); err != nil {
+		return nil, fmt.Errorf("decode candles: %w", err)
+	}
+	if since > 0 {
+		kept := candles[:0]
+		for _, c := range candles {
+			var stamp struct {
+				EndStamp uint64 `json:"endStamp"`
+			}
+			if err := json.Unmarshal(c, &stamp); err != nil {
+				return nil, fmt.Errorf("decode candle: %w", err)
+			}
+			if stamp.EndStamp >= uint64(since)*1000 {
+				kept = append(kept, c)
+			}
+		}
+		candles = kept
+	}
+	if count > 0 && len(candles) > count {
+		candles = candles[len(candles)-count:]
+	}
+	list, err := json.Marshal(candles)
+	if err != nil {
+		return nil, err
+	}
+	payload["candles"] = list
+	return json.Marshal(payload)
 }
 
 type dexMMRunLogsInput struct {
@@ -717,7 +761,7 @@ var dexTools = []toolDef{
 			return trades, nil
 		}),
 	readTool("dex", "dex_candles",
-		"Get a market's candlestick (OHLC) history for a bin duration (default 24h, or one of the market's candleDurs such as 1h or 5m). Each candle reports start/end timestamps, start/end/high/low message-rates, and the match and quote volumes. Public market data; the DEX need not be unlocked.",
+		"Get a market's candlestick (OHLC) history for a bin duration (default 24h, or one of the market's candleDurs such as 1h or 5m), oldest first. Each candle reports start/end timestamps, start/end/high/low message-rates, and the match and quote volumes. Pass count for only the newest candles, or since (unix seconds) for only those ending at or after it; with neither, the whole history the server keeps is returned. Public market data; the DEX need not be unlocked.",
 		func(ctx context.Context, in dexCandlesInput) (any, error) {
 			dur := in.Dur
 			if dur == "" {
@@ -727,7 +771,7 @@ var dexTools = []toolDef{
 			if err != nil {
 				return nil, err
 			}
-			return raw, nil
+			return trimCandles(raw, in.Since, in.Count)
 		}),
 	readTool("dex", "dex_market_summary",
 		"Get a one-shot market summary: last trade rate (conventional, plus USD when the quote can be priced), 24h high/low/change, and 24h base volume. Built from the exchange spot data and the USD rate feed in a single call. With no host it summarizes every market; pass host (and optionally baseId+quoteId) to narrow to one. Public market data; the DEX need not be unlocked.",
