@@ -11,6 +11,7 @@ import { useDexBondPost } from './useDexBondPost';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const Card = ({ title, children }: { title: React.ReactNode; children: React.ReactNode }) => (
   <div className="p-4 rounded-xl bg-gradient-card border border-border/50 space-y-2">
@@ -197,7 +198,7 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
   if (!acct) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

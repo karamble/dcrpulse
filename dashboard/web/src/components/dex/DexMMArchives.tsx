@@ -10,6 +10,7 @@ import { fmtUsd } from './dexFormat';
 import { DexMMRunLogs } from './DexMMRunLogs';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 type AssetInfo = (assetID: number) => { symbol: string; convFactor: number };
 
@@ -77,7 +78,7 @@ export const DexMMArchives = ({
 
       {!err && runs === null && (
         <div className="min-h-[20vh] flex items-center justify-center">
-          <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary" />
+          <Spinner className="h-7 w-7" />
         </div>
       )}
 

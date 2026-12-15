@@ -10,6 +10,7 @@ import { MaturityBar } from './MaturityBar';
 import { shorten } from '../utils/text';
 import { DexStatusChip, DexSwapLine, TxCategoryIcon, formatTxAmount, isFoldedTx, txAmountColor, txCategoryLabel, txWhen } from './walletTxFormat';
 import { Clock, ChevronDown, ChevronUp, Shuffle } from 'lucide-react';
+import { Spinner } from './common/Spinner';
 
 export const TransactionHistory = () => {
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -162,7 +163,7 @@ export const TransactionHistory = () => {
           </div>
         </div>
         <div className="flex items-center justify-center py-8">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          <Spinner className="h-8 w-8" />
           <span className="ml-3 text-muted-foreground">Loading transactions...</span>
         </div>
       </div>
@@ -472,7 +473,7 @@ export const TransactionHistory = () => {
           >
             {loadingMore ? (
               <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
+                <Spinner className="h-4 w-4" />
                 Loading...
               </>
             ) : (

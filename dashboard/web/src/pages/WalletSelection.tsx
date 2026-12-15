@@ -16,6 +16,7 @@ import { apiError } from '../utils/apiError';
 import { Modal } from '../components/common/Modal';
 import { PassphraseModal } from '../components/wallet/PassphraseModal';
 import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
 
 interface WalletSelectionProps {
   // embedded is true when shown from an open wallet (the "Switch wallet"
@@ -113,7 +114,7 @@ export const WalletSelection = ({ embedded = false }: WalletSelectionProps) => {
 
         {wallets === null ? (
           <div className="flex justify-center py-8">
-            <div className="animate-spin rounded-full h-10 w-10 border-4 border-primary border-t-transparent" />
+            <Spinner className="h-10 w-10" />
           </div>
         ) : (
           <div className="space-y-3">

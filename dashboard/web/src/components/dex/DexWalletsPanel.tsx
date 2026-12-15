@@ -13,6 +13,7 @@ import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const statusDot = (w: DexWalletState) => {
   if (w.disabled || !w.running) return 'bg-muted-foreground/40';
@@ -57,7 +58,7 @@ export const DexWalletsPanel = () => {
   if (wallets === null) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

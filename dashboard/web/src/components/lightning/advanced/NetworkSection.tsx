@@ -10,6 +10,7 @@ import {
 } from '../../../services/lightningApi';
 import { apiError } from '../../../utils/apiError';
 import { formatAtomsDcr, parseDcrAmount } from '../../../utils/amounts';
+import { TabBar } from '../../common/TabBar';
 
 const fmtDate = (sec: number) => (!sec ? '-' : toYMDTime(new Date(sec * 1000)));
 
@@ -243,22 +244,15 @@ export const NetworkSection = () => {
           destination.
         </p>
       </div>
-      <nav className="flex gap-2 border-b border-border">
-        {(['node', 'routes'] as Sub[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setSub(s)}
-            className={`px-3 py-1.5 -mb-px border-b-2 text-sm transition-colors ${
-              sub === s
-                ? 'border-primary text-primary font-semibold'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {s === 'node' ? 'Query node' : 'Query routes'}
-          </button>
-        ))}
-      </nav>
+      <TabBar
+        tabs={(['node', 'routes'] as Sub[]).map((s) => ({
+          key: s,
+          label: s === 'node' ? 'Query node' : 'Query routes',
+        }))}
+        active={sub}
+        onSelect={setSub}
+        size="inline"
+      />
       {sub === 'node' ? <QueryNodePanel /> : <QueryRoutesPanel />}
     </div>
   );

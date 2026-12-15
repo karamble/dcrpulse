@@ -3,10 +3,11 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { VoteTrickleBadge, VoteTrickleOutletContext } from '../components/governance/VoteTrickleCard';
 import { VoteTrickleStatus, getVoteTrickleWorkers } from '../services/api';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
+import { TabBar } from '../components/common/TabBar';
 
 const tabs = [
   { path: 'consensus', label: 'Consensus' },
@@ -37,27 +38,16 @@ export const GovernancePage = () => {
   return (
     <div className="space-y-6">
 
-      <nav className="flex gap-2 border-b border-border overflow-x-auto overflow-y-hidden -mx-3 px-3 sm:mx-0 sm:px-0">
-        {tabs.map((tab) => {
-          const isActive = active === tab.path;
-          return (
-            <Link
-              key={tab.path}
-              to={tab.path}
-              className={`px-4 py-2 border-b-2 whitespace-nowrap shrink-0 transition-colors ${
-                isActive
-                  ? 'border-primary text-primary font-semibold'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-        <div className="ml-auto flex items-center pb-1.5 pl-2">
-          <VoteTrickleBadge workers={workers} />
-        </div>
-      </nav>
+      <TabBar
+        tabs={tabs.map((tab) => ({ key: tab.path, label: tab.label, to: tab.path }))}
+        active={active}
+        bleed
+        trailing={
+          <div className="pb-1.5 pl-2">
+            <VoteTrickleBadge workers={workers} />
+          </div>
+        }
+      />
 
       <Outlet context={{ workers, refreshWorkers } satisfies VoteTrickleOutletContext} />
     </div>

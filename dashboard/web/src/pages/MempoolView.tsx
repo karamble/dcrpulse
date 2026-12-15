@@ -9,6 +9,7 @@ import { getMempoolTransactions, MempoolTransactions } from '../services/explore
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import { formatBytes } from '../utils/bytes';
+import { Spinner } from '../components/common/Spinner';
 
 export const MempoolView = () => {
   const navigate = useNavigate();
@@ -39,7 +40,7 @@ export const MempoolView = () => {
   if (loading) {
     return (
       <div className="text-center py-20">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <Spinner className="inline-block h-12 w-12" />
         <p className="mt-4 text-muted-foreground">Loading mempool...</p>
       </div>
     );

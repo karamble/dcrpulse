@@ -7,6 +7,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Box, ChevronLeft, ChevronRight, ArrowRightLeft, FileJson } from 'lucide-react';
 import { getBlockByHash, getBlockByHeight, BlockDetail as BlockDetailType } from '../services/explorerApi';
 import { CopyButton } from '../components/common/CopyButton';
+import { Spinner } from '../components/common/Spinner';
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
 import { formatBytes } from '../utils/bytes';
@@ -49,7 +50,7 @@ export const BlockDetail = () => {
   if (loading) {
     return (
       <div className="text-center py-20">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <Spinner className="inline-block h-12 w-12" />
         <p className="mt-4 text-muted-foreground">Loading block...</p>
       </div>
     );

@@ -9,6 +9,7 @@ import { CopyButton } from '../components/common/CopyButton';
 import { AddressBookmarkButton } from '../components/explorer/AddressBookmarkButton';
 import { getAddressInfo, AddressInfo } from '../services/explorerApi';
 import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
 
 export const AddressView = () => {
   const { address } = useParams<{ address: string }>();
@@ -51,7 +52,7 @@ export const AddressView = () => {
           Back to Explorer
         </button>
         <div className="flex justify-center items-center py-12">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          <Spinner className="inline-block h-8 w-8" />
         </div>
       </div>
     );

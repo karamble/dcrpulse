@@ -2,7 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { ComponentType, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   FileText,
@@ -11,6 +11,7 @@ import {
   Phone,
   Rss,
   Settings,
+  type LucideIcon,
 } from 'lucide-react';
 import { BisonrelaySetupWizard } from './BisonrelaySetupWizard';
 import { BisonrelayMessagingPage } from './BisonrelayMessagingPage';
@@ -27,13 +28,14 @@ import { useWalletReady } from '../../hooks/useWalletReady';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { WalletSyncGate } from '../common/WalletSyncGate';
 import { WatchOnlyGate } from '../common/WatchOnlyGate';
+import { TabBar } from '../common/TabBar';
 
 type TabId = 'chat' | 'feed' | 'files' | 'stats' | 'realtime' | 'pages' | 'settings';
 
 interface TabDef {
   id: TabId;
   label: string;
-  icon: ComponentType<{ className?: string }>;
+  icon: LucideIcon;
   accessKey: string;
 }
 
@@ -138,32 +140,20 @@ export const BisonrelayPage = () => {
       {/* The bell lives OUTSIDE the scrollable tab wrapper: an absolutely
           positioned dropdown inside an overflow-x-auto container gets
           clipped on mobile (same fix as the DEX bell in DexShell). */}
-      <nav className="flex items-center gap-1 border-b border-border -mx-3 px-3 sm:mx-0 sm:px-0">
-        <div className="flex gap-1 overflow-x-auto overflow-y-hidden">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                accessKey={tab.accessKey}
-                title={`${tab.label} (access key ${tab.accessKey})`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 border-b-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0 text-sm transition-colors ${
-                  isActive
-                    ? 'border-primary text-primary font-semibold'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-        <BrNotifications />
-      </nav>
+      <TabBar
+        tabs={tabs.map((tab) => ({
+          key: tab.id,
+          label: tab.label,
+          icon: tab.icon,
+          accessKey: tab.accessKey,
+          title: `${tab.label} (access key ${tab.accessKey})`,
+        }))}
+        active={activeTab}
+        onSelect={setActiveTab}
+        size="section"
+        bleed
+        trailing={<BrNotifications />}
+      />
 
       {activeTab === 'chat' && <BisonrelayMessagingPage ownNick={ready.nick ?? ''} />}
       {activeTab === 'feed' && <BisonrelayFeed />}

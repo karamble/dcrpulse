@@ -35,6 +35,7 @@ import { BisonrelayLiveProvider } from './components/bisonrelay/BisonrelayLivePr
 import { AuthGate } from './components/auth/AuthGate';
 import { UnprotectedBanner } from './components/auth/UnprotectedWarning';
 import { RouteErrorBoundary } from './components/common/RouteErrorBoundary';
+import { Spinner } from './components/common/Spinner';
 import { getDashboardData } from './services/api';
 import { getLightningInfo } from './services/lightningApi';
 import { getBisonrelayVersion } from './services/bisonrelayApi';
@@ -106,7 +107,7 @@ const AlertsSection = lazyRoute(() => import('./components/settings/AlertsSectio
 
 const RouteFallback = () => (
   <div className="min-h-[40vh] flex items-center justify-center">
-    <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary" />
+    <Spinner className="h-10 w-10" />
   </div>
 );
 

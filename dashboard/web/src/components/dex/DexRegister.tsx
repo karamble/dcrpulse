@@ -29,6 +29,8 @@ import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 import { SecretInput } from '../common/SecretInput';
+import { Spinner } from '../common/Spinner';
+import { TabBar } from '../common/TabBar';
 
 interface DexRegisterProps {
   host: string;
@@ -189,7 +191,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   if (discovering) {
     return (
       <div className="flex flex-col items-center justify-center py-16 gap-3 text-sm text-muted-foreground">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
         Checking for an existing registration on {host}...
         <DexServerBanner host={host} />
         {conn && conn.status !== 1 && (
@@ -203,7 +205,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   if (!cfg || assetID == null) {
     return (
       <div className="flex justify-center py-16">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
@@ -366,25 +368,15 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
               ) : (
                 <>
                   {walletDefs.length > 1 && (
-                    <nav className="flex gap-2 border-b border-border">
-                      {walletDefs.map((d, i) => (
-                        <button
-                          key={d.type}
-                          type="button"
-                          onClick={() => {
-                            setWtypeIdx(i);
-                            setWconfig({});
-                          }}
-                          className={`px-3 py-1.5 -mb-px border-b-2 text-sm transition-colors ${
-                            i === wtypeIdx
-                              ? 'border-primary text-primary font-semibold'
-                              : 'border-transparent text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {d.tab}
-                        </button>
-                      ))}
-                    </nav>
+                    <TabBar
+                      tabs={walletDefs.map((d, i) => ({ key: String(i), label: d.tab }))}
+                      active={String(wtypeIdx)}
+                      onSelect={(k) => {
+                        setWtypeIdx(Number(k));
+                        setWconfig({});
+                      }}
+                      size="inline"
+                    />
                   )}
                   {wdef && <p className="text-xs text-muted-foreground">{wdef.description}</p>}
                   {wdef && (
@@ -503,7 +495,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
 
             {bondPost.phase === 'submitting' || bondPost.phase === 'broadcast' ? (
               <div className="flex items-center justify-center gap-3 rounded-lg bg-muted/10 border border-border/50 px-4 py-3 text-sm text-muted-foreground">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary" />
+                <Spinner className="h-4 w-4" />
                 {bondPost.phase === 'submitting'
                   ? <>Submitting bond to {host}. Waiting for it to broadcast...</>
                   : <>Bond broadcast. Waiting for {host} to register the account...</>}

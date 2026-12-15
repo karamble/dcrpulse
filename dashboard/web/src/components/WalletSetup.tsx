@@ -12,6 +12,7 @@ import { apiError } from '../utils/apiError';
 import { useClipboard } from '../hooks/useClipboard';
 import { Alert } from './common/Alert';
 import { SecretInput } from './common/SecretInput';
+import { Spinner } from './common/Spinner';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -316,7 +317,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   if (!walletsLoaded) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" />
+        <Spinner className="inline-block h-12 w-12" />
       </div>
     );
   }
@@ -1010,7 +1011,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {step === 'creating' && (
             <div className="text-center space-y-6">
               <div className="flex justify-center">
-                <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-primary"></div>
+                <Spinner className="h-16 w-16" />
               </div>
               <h2 className="text-2xl font-bold">Creating Your Wallet...</h2>
               <p className="text-muted-foreground">Please wait while we securely create your wallet</p>

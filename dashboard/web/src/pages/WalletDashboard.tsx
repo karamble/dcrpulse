@@ -21,6 +21,7 @@ import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import { shallowEqual } from '../utils/shallowEqual';
 import { apiError } from '../utils/apiError';
 import { useConfirm } from '../components/common/DialogProvider';
+import { Spinner } from '../components/common/Spinner';
 import { PassphraseModal } from '../components/wallet/PassphraseModal';
 
 export const WalletDashboard = () => {
@@ -246,7 +247,7 @@ export const WalletDashboard = () => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center space-y-4">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"></div>
+          <Spinner className="inline-block h-12 w-12" />
           <p className="text-muted-foreground">Checking wallet status...</p>
         </div>
       </div>
@@ -288,7 +289,7 @@ export const WalletDashboard = () => {
       {/* Preparing State - immediate feedback when rescan/import is clicked */}
       {isPreparingRescan && (
         <div className="p-8 rounded-lg bg-card border border-border text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent mb-4"></div>
+          <Spinner className="inline-block h-12 w-12 mb-4" />
           <h3 className="text-lg font-semibold mb-2">Preparing Rescan...</h3>
           <p className="text-muted-foreground">
             Discovering addresses and preparing blockchain scan. This may take a few moments.
@@ -316,7 +317,7 @@ export const WalletDashboard = () => {
       {/* Loading State - hide during rescan/preparing */}
       {loading && !data && !showSyncProgress && !isPreparingRescan && (
         <div className="text-center py-12">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"></div>
+          <Spinner className="inline-block h-12 w-12" />
           <p className="mt-4 text-muted-foreground">Loading wallet data...</p>
         </div>
       )}

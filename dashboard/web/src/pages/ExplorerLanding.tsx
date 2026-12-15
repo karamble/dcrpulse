@@ -12,6 +12,7 @@ import { startVisiblePoll } from '../hooks/useVisiblePoll';
 import { timeAgo } from '../utils/date';
 import { formatBytes } from '../utils/bytes';
 import { shorten } from '../utils/text';
+import { Spinner } from '../components/common/Spinner';
 
 export const ExplorerLanding = () => {
   const [recentBlocks, setRecentBlocks] = useState<BlockSummary[]>([]);
@@ -89,7 +90,7 @@ export const ExplorerLanding = () => {
 
           {loading ? (
             <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              <Spinner className="inline-block h-8 w-8" />
               <p className="mt-4 text-muted-foreground">Loading blocks...</p>
             </div>
           ) : (

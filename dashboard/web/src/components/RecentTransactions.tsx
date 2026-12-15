@@ -5,6 +5,7 @@ import { getWalletTransactions, WalletTransaction } from '../services/api';
 import { calculateTicketMaturity } from '../services/ticketService';
 import { MaturityBar } from './MaturityBar';
 import { DexRecentWhen, TxCategoryIcon, formatTxAmount, isFoldedTx, txAmountColor, txCategoryLabel } from './walletTxFormat';
+import { Spinner } from './common/Spinner';
 
 const RECENT_LIMIT = 5;
 // Folded DEX splits are skipped, so fetch a few more rows than are shown.
@@ -63,7 +64,7 @@ export const RecentTransactions = ({ hideViewAll = false }: { hideViewAll?: bool
 
       {loading ? (
         <div className="flex items-center justify-center py-8">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
+          <Spinner className="h-6 w-6" />
         </div>
       ) : error ? (
         <p className="text-center py-8 text-muted-foreground">{error}</p>

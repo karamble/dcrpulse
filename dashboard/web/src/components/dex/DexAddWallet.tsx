@@ -10,6 +10,7 @@ import { DexWalletConfigForm } from './DexWalletConfigForm';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 import { SecretInput } from '../common/SecretInput';
+import { TabBar } from '../common/TabBar';
 
 interface Creatable {
   id: number;
@@ -136,25 +137,15 @@ export const DexAddWallet = ({ catalog, existingIDs, onCreated, onCancel }: Prop
       </div>
 
       {sel.defs.length > 1 && (
-        <nav className="flex gap-2 border-b border-border">
-          {sel.defs.map((d, i) => (
-            <button
-              key={d.type}
-              type="button"
-              onClick={() => {
-                setTypeIdx(i);
-                setConfig({});
-              }}
-              className={`px-3 py-1.5 -mb-px border-b-2 text-sm transition-colors ${
-                i === typeIdx
-                  ? 'border-primary text-primary font-semibold'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {d.tab}
-            </button>
-          ))}
-        </nav>
+        <TabBar
+          tabs={sel.defs.map((d, i) => ({ key: String(i), label: d.tab }))}
+          active={String(typeIdx)}
+          onSelect={(k) => {
+            setTypeIdx(Number(k));
+            setConfig({});
+          }}
+          size="inline"
+        />
       )}
 
       <p className="text-sm text-muted-foreground">{def.description}</p>

@@ -22,6 +22,7 @@ import { useDexAccount } from './useDexAccount';
 import { mockMarkets, mockBook, mockStats, mockCandles, mockOrders } from './dexMockData';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const HOST = 'dex.decred.org:7232';
 const EMPTY_BOOK = { buys: [], sells: [], recentMatches: [] };
@@ -272,7 +273,7 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
     }
     return (
       <div className="min-h-[40vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

@@ -19,6 +19,7 @@ import { useDexCancel } from './DexCancelOrder';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const PAGE = 50;
 const STATUS_OPTIONS = ['epoch', 'booked', 'executed', 'canceled', 'revoked'];
@@ -132,7 +133,7 @@ export const DexOrdersHistoryPanel = ({ host }: { host: string }) => {
   if (orders === null) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

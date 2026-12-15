@@ -32,6 +32,7 @@ import { botTypeLabel, botTypeOf, cexMarketFor, needsCex } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
 import { useConfirm } from '../common/DialogProvider';
 import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const HOST = 'dex.decred.org:7232';
 
@@ -146,7 +147,7 @@ export const DexMMPanel = () => {
   if (!marketsLoaded || !status) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

@@ -17,6 +17,7 @@ import { WatchOnlyGate } from '../components/common/WatchOnlyGate';
 import { Modal } from '../components/common/Modal';
 import { apiError } from '../utils/apiError';
 import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
 
 export const DexPage = () => {
   const [status, setStatus] = useState<DexStatus | null>(null);
@@ -56,7 +57,7 @@ export const DexPage = () => {
   if (!status) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary" />
+        <Spinner className="h-10 w-10" />
       </div>
     );
   }

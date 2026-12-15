@@ -19,6 +19,7 @@ import { TorStrip, TorStripState, nodeWaitMessage } from '../components/tor/TorS
 import { getDashboardData, DashboardData } from '../services/api';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import { apiError } from '../utils/apiError';
+import { Spinner } from '../components/common/Spinner';
 
 interface NodeSync {
   status: string;
@@ -176,7 +177,7 @@ export const NodeDashboard = () => {
       {/* Loading State */}
       {loading && !data && (
         <div className="text-center py-12">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"></div>
+          <Spinner className="inline-block h-12 w-12" />
           <p className="mt-4 text-muted-foreground">Loading dashboard data...</p>
         </div>
       )}

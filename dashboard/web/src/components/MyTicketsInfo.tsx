@@ -12,6 +12,7 @@ import {
 } from '../services/api';
 import { VoteMaturity } from '../services/ticketService';
 import { TicketDetailRow } from './TicketDetailRow';
+import { Spinner } from './common/Spinner';
 
 interface MyTicketsInfoProps {
   ownMempoolTix: number;
@@ -132,7 +133,7 @@ export const MyTicketsInfo = ({
           </div>
         </div>
         <div className="flex items-center justify-center py-8">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          <Spinner className="h-8 w-8" />
           <span className="ml-3 text-muted-foreground">Loading tickets...</span>
         </div>
       </div>
@@ -303,7 +304,7 @@ export const MyTicketsInfo = ({
 
           {loading && (
             <div className="flex items-center justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              <Spinner className="h-8 w-8" />
               <span className="ml-3 text-muted-foreground">Loading ticket details...</span>
             </div>
           )}
