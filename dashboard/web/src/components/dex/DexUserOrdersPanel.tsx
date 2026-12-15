@@ -4,10 +4,11 @@
 
 import { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { convQty, convRate, fmtAge, fmtAmt, fmtPrice, isMarketBuy, orderQty } from './dexFormat';
+import { convQty, convRate, fmtAmt, fmtPrice, isMarketBuy, orderQty } from './dexFormat';
 import { isCancellable, orderStatusString, type DexMarket, type DexOrder } from '../../services/dcrdexApi';
 import { DexOrderDetail } from './DexOrderDetail';
 import { useSecondTick } from './useSecondTick';
+import { timeAgo } from '../../utils/date';
 
 interface Props {
   orders: DexOrder[];
@@ -109,7 +110,7 @@ export const DexUserOrdersPanel = ({ orders, market, preview, onCancel }: Props)
                 {open && (
                   <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-[11px]">
                     <Datum label="Type">{o.type}</Datum>
-                    <Datum label="Age">{fmtAge(o.submitTime || o.stamp)}</Datum>
+                    <Datum label="Age">{timeAgo(o.submitTime || o.stamp, { compact: true, maxDays: Infinity })}</Datum>
                     <Datum label="Filled">{filledPct}%</Datum>
                     <Datum label="Settled">
                       {mktBuy

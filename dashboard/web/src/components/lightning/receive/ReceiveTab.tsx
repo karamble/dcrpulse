@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import { AlertCircle, CheckCircle2, Copy, Inbox, Loader2, Search } from 'lucide-react';
 import {
   LightningInvoice,
@@ -13,8 +14,6 @@ import { useVisiblePoll } from '../../../hooks/useVisiblePoll';
 import { apiError } from '../../../utils/apiError';
 import { formatAtomsDcr, isDcrAmountInput, parseDcrAmount } from '../../../utils/amounts';
 import { useClipboard } from '../../../hooks/useClipboard';
-
-const truncHash = (s: string) => (s.length <= 18 ? s : `${s.slice(0, 10)}…${s.slice(-6)}`);
 
 type Filter = 'all' | 'open' | 'settled' | 'expired' | 'canceled';
 
@@ -239,7 +238,7 @@ export const ReceiveTab = () => {
                   : fmtExpiry(active.creationDate + active.expiry, now).text}
               </div>
               <div className="text-xs text-muted-foreground font-mono">
-                {truncHash(active.rHashHex)}
+                {shorten(active.rHashHex, 10, 6)}
               </div>
             </div>
           </div>

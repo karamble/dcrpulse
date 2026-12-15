@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import { X } from 'lucide-react';
 import { decodeLnPayReq } from '../../../services/lightningApi';
 import type { LightningPayment } from '../../../services/lightningApi';
@@ -7,8 +8,6 @@ import { formatAtomsDcr } from '../../../utils/amounts';
 import { Modal } from '../../common/Modal';
 import { DetailRow } from '../DetailRow';
 
-const trunc = (s: string, head = 12, tail = 8) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 const fmtDate = (sec: number) => {
   if (!sec) return '-';
   return toYMDTime(new Date(sec * 1000));
@@ -63,14 +62,14 @@ export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
         <DetailRow label="Date" value={fmtDate(payment.creationDate)} />
         <DetailRow
           label="Hash"
-          value={trunc(payment.paymentHash)}
+          value={shorten(payment.paymentHash, 12, 8)}
           copyValue={payment.paymentHash}
           mono
         />
         {payment.destination && (
           <DetailRow
             label="Destination"
-            value={trunc(payment.destination)}
+            value={shorten(payment.destination, 12, 8)}
             copyValue={payment.destination}
             mono
           />
@@ -79,7 +78,7 @@ export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
         {payment.paymentPreimage && (
           <DetailRow
             label="Preimage"
-            value={trunc(payment.paymentPreimage)}
+            value={shorten(payment.paymentPreimage, 12, 8)}
             copyValue={payment.paymentPreimage}
             mono
           />
@@ -114,7 +113,7 @@ export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
                   <ol className="text-xs space-y-1 list-decimal list-inside text-foreground/80">
                     {htlc.hops.map((hop, j) => (
                       <li key={j} className="font-mono">
-                        {trunc(hop.pubKey, 8, 6)} <span className="text-muted-foreground">
+                        {shorten(hop.pubKey, 8, 6)} <span className="text-muted-foreground">
                           fee {formatAtomsDcr(hop.feeAtoms)}
                         </span>
                       </li>

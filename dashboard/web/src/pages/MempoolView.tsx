@@ -8,6 +8,7 @@ import { Activity, ChevronLeft, ArrowRightLeft } from 'lucide-react';
 import { getMempoolTransactions, MempoolTransactions } from '../services/explorerApi';
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
+import { formatBytes } from '../utils/bytes';
 
 export const MempoolView = () => {
   const navigate = useNavigate();
@@ -29,12 +30,6 @@ export const MempoolView = () => {
 
   // Auto-refresh every 30 seconds.
   useVisiblePoll(fetchMempool, 30000);
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
 
   // Six full filter passes over the mempool; recompute only when it changes,
   // not on every render.
@@ -103,7 +98,7 @@ export const MempoolView = () => {
             {/* Mempool Size */}
             <div className="p-4 rounded-lg bg-background/50">
               <p className="text-sm text-muted-foreground mb-2">Total Size</p>
-              <p className="text-2xl font-bold">{formatSize(mempool.size)}</p>
+              <p className="text-2xl font-bold">{formatBytes(mempool.size)}</p>
             </div>
 
             {/* Transaction Types */}

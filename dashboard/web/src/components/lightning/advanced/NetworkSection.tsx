@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import { AlertCircle, Loader2, Search } from 'lucide-react';
 import {
   LightningNodeInfo,
@@ -10,8 +11,6 @@ import {
 import { apiError } from '../../../utils/apiError';
 import { formatAtomsDcr, parseDcrAmount } from '../../../utils/amounts';
 
-const trunc = (s: string, head = 10, tail = 6) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 const fmtDate = (sec: number) => (!sec ? '-' : toYMDTime(new Date(sec * 1000)));
 
 const isPubkey = (s: string) => /^[0-9a-fA-F]{66}$/.test(s);
@@ -110,7 +109,7 @@ const QueryNodePanel = () => {
                   <span className="text-muted-foreground">{formatAtomsDcr(c.capacity)}</span>
                 </div>
                 <div className="font-mono text-muted-foreground">
-                  {trunc(c.node1Pubkey)} — {trunc(c.node2Pubkey)}
+                  {shorten(c.node1Pubkey, 10, 6)} - {shorten(c.node2Pubkey, 10, 6)}
                 </div>
               </div>
             ))}
@@ -214,7 +213,7 @@ const QueryRoutesPanel = () => {
                   <ol className="text-xs space-y-1 list-decimal list-inside text-foreground/80">
                     {route.hops.map((h, j) => (
                       <li key={j} className="font-mono">
-                        {trunc(h.pubKey, 8, 6)}{' '}
+                        {shorten(h.pubKey, 8, 6)}{' '}
                         <span className="text-muted-foreground">fee {formatAtomsDcr(h.feeAtoms)}</span>
                       </li>
                     ))}

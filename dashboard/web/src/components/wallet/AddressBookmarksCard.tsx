@@ -14,6 +14,7 @@ import {
   AddressBookmark 
 } from '../../services/bookmarkService';
 import { useClipboard } from '../../hooks/useClipboard';
+import { shorten } from '../../utils/text';
 
 export const AddressBookmarksCard = () => {
   const navigate = useNavigate();
@@ -47,11 +48,6 @@ export const AddressBookmarksCard = () => {
 
   const handleAddressClick = (address: string) => {
     navigate(`/explorer/address/${address}`);
-  };
-
-  const formatAddress = (address: string) => {
-    if (address.length <= 16) return address;
-    return `${address.substring(0, 8)}...${address.substring(address.length - 8)}`;
   };
 
   const handleExport = () => {
@@ -151,7 +147,7 @@ export const AddressBookmarksCard = () => {
                       className="font-mono text-sm text-muted-foreground hover:text-primary transition-colors"
                       title={bookmark.address}
                     >
-                      {formatAddress(bookmark.address)}
+                      {shorten(bookmark.address)}
                     </button>
                     {bookmark.notes && (
                       <p className="text-xs text-muted-foreground mt-1 line-clamp-1">

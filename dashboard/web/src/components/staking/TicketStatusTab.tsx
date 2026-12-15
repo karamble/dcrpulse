@@ -28,6 +28,8 @@ import { VSPSelect } from './VSPSelect';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { formatDcr } from '../../utils/amounts';
+import { timeAgo } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { Alert } from '../common/Alert';
 
 const ACTIVE_STATES = new Set<TicketRecord['status']>(['UNMINED', 'IMMATURE', 'LIVE']);
@@ -39,16 +41,6 @@ const feeGroups: Array<{ key: TicketRecord['feeStatus'] | 'NONE'; label: string;
   { key: 'CONFIRMED', label: 'Confirmed Fee', tone: 'border-success/30 bg-success/5' },
   { key: 'NONE', label: 'Untracked', tone: 'border-border/50 bg-muted/5' },
 ];
-
-const truncateHash = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}…${h.slice(-8)}` : h);
-const formatAge = (unixSec: number) => {
-  if (!unixSec) return '-';
-  const seconds = Math.floor(Date.now() / 1000 - unixSec);
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
-};
 
 const statusBadge = (status: TicketRecord['status']) => {
   const styles: Record<TicketRecord['status'], string> = {
@@ -437,7 +429,7 @@ export const TicketStatusTab = () => {
                           to={`/explorer/tx/${t.hash}`}
                           className="text-primary hover:underline inline-flex items-center gap-1"
                         >
-                          {truncateHash(t.hash)}
+                          {shorten(t.hash)}
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                       </td>
@@ -451,7 +443,7 @@ export const TicketStatusTab = () => {
                       <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">
                         {t.blockHeight > 0 ? (
                           <>
-                            {t.blockHeight.toLocaleString()} · {formatAge(t.blockTime)}
+                            {t.blockHeight.toLocaleString()} · {timeAgo(t.blockTime * 1000, { maxDays: Infinity })}
                           </>
                         ) : (
                           'unmined'

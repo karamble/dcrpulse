@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import { Check, Copy, X } from 'lucide-react';
 import type { LightningInvoice } from '../../../services/lightningApi';
 import { cancelLnInvoice } from '../../../services/lightningApi';
@@ -9,8 +10,6 @@ import { Modal } from '../../common/Modal';
 import { useClipboard } from '../../../hooks/useClipboard';
 import { DetailRow } from '../DetailRow';
 
-const trunc = (s: string, head = 12, tail = 8) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 const fmtDate = (sec: number) => (!sec ? '-' : toYMDTime(new Date(sec * 1000)));
 
 const fmtExpiry = (creation: number, expiry: number): string => {
@@ -73,7 +72,7 @@ export const InvoiceDetailsModal = ({ invoice, onClose, onCanceled }: Props) => 
         {invoice.memo && <DetailRow label="Memo" value={invoice.memo} />}
         <DetailRow
           label="Hash"
-          value={trunc(invoice.rHashHex)}
+          value={shorten(invoice.rHashHex, 12, 8)}
           copyValue={invoice.rHashHex}
           mono
         />

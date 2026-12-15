@@ -13,10 +13,9 @@ import { OnionIcon } from './OnionIcon';
 import { StatusPill } from './StatusPill';
 import { formatBytes } from '../../utils/bytes';
 import { toYMDTime } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
-
-const shortKey = (k: string) => (k.length > 20 ? `${k.slice(0, 10)}...${k.slice(-6)}` : k);
 
 // PeersCard lists dcrlnd's connected peers and the channel peers that are not
 // connected, which can be reconnected at their channel-graph addresses.
@@ -101,7 +100,7 @@ export const PeersCard = () => {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium break-all">{p.alias || shortKey(p.pubkey)}</p>
+                        <p className="text-sm font-medium break-all">{p.alias || shorten(p.pubkey, 10, 6)}</p>
                         {p.hasChannel && (
                           <StatusPill tone="info" label="channel" icon={<Link2 className="h-3 w-3" />} />
                         )}
@@ -157,9 +156,9 @@ export const PeersCard = () => {
                 <div key={p.pubkey} className="p-4 rounded-lg bg-muted/10 border border-warning/30">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium break-all">{p.alias || shortKey(p.pubkey)}</p>
+                      <p className="text-sm font-medium break-all">{p.alias || shorten(p.pubkey, 10, 6)}</p>
                       <p className="text-xs text-muted-foreground font-mono break-all mt-0.5">
-                        {shortKey(p.pubkey)} · {p.channels} {p.channels === 1 ? 'channel' : 'channels'}
+                        {shorten(p.pubkey, 10, 6)} · {p.channels} {p.channels === 1 ? 'channel' : 'channels'}
                       </p>
                       <p className="text-xs text-muted-foreground font-mono break-all mt-0.5">
                         {p.addresses.length > 0 ? p.addresses.join(', ') : 'No address in the channel graph'}

@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { ComponentType, useCallback, useEffect, useRef, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import {
   Activity,
@@ -104,18 +104,6 @@ const formatDuration = (sec: number): string => {
   const days = Math.floor(sec / 86400);
   const hours = Math.floor((sec % 86400) / 3600);
   return `${days}d ${hours}h`;
-};
-
-export const relativeTime = (iso?: string): string => {
-  if (!iso) return '-';
-  const t = Date.parse(iso);
-  if (!t || Number.isNaN(t) || t < 0) return '-';
-  const now = Date.now();
-  const delta = Math.max(0, Math.floor((now - t) / 1000));
-  if (delta < 60) return 'just now';
-  if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
-  if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
-  return `${Math.floor(delta / 86400)}d ago`;
 };
 
 // Treat dates within a day of the epoch as zero. BR serialises uninitialized
@@ -562,7 +550,7 @@ const OverviewView = () => {
                 </div>
                 <div className="font-mono text-foreground/90">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
-                    ? relativeTime(data.connected_at)
+                    ? timeAgo(data.connected_at, { maxDays: Infinity })
                     : '-'}
                 </div>
               </div>
@@ -877,7 +865,7 @@ const NetworkView = () => {
                 </div>
                 <div className="text-sm font-mono">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
-                    ? relativeTime(data.connected_at)
+                    ? timeAgo(data.connected_at, { maxDays: Infinity })
                     : '-'}
                 </div>
               </div>
@@ -1045,7 +1033,7 @@ const BlockedContactsCard = () => {
                     {b.uid.slice(0, 16)}...
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Blocked {relativeTime(b.blockedAt)}
+                    Blocked {timeAgo(b.blockedAt, { maxDays: Infinity })}
                   </div>
                 </div>
                 <button
@@ -1162,15 +1150,15 @@ const ContactsView = () => {
                       {displayStatsNick(c)}
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
-                      KX since {relativeTime(c.first_created)}
+                      KX since {timeAgo(c.first_created, { maxDays: Infinity })}
                     </div>
                   </div>
                   <span className="text-[10px] text-muted-foreground font-mono tabular-nums text-right whitespace-nowrap">
                     {c.ratchet && isMeaningfulDate(c.ratchet.last_enc_time) && (
-                      <span className="block">sent {relativeTime(c.ratchet.last_enc_time)}</span>
+                      <span className="block">sent {timeAgo(c.ratchet.last_enc_time ?? '', { maxDays: Infinity })}</span>
                     )}
                     {c.ratchet && isMeaningfulDate(c.ratchet.last_dec_time) && (
-                      <span className="block">heard {relativeTime(c.ratchet.last_dec_time)}</span>
+                      <span className="block">heard {timeAgo(c.ratchet.last_dec_time ?? '', { maxDays: Infinity })}</span>
                     )}
                     {(c.ratchet?.nb_saved_keys ?? 0) > 0 && (
                       <span className="block text-amber-400">
@@ -1226,27 +1214,27 @@ const RatchetDetail = ({ contact }: { contact: BisonrelayStatsContact }) => {
     <div className="grid grid-cols-2 gap-3 text-xs">
       <Detail label="Identity" mono>{contact.uid}</Detail>
       <Detail label="Ignored">{contact.ignored ? 'Yes' : 'No'}</Detail>
-      <Detail label="KX since">{relativeTime(contact.first_created)}</Detail>
+      <Detail label="KX since">{timeAgo(contact.first_created, { maxDays: Infinity })}</Detail>
       <Detail label="Last completed KX">
         {isMeaningfulDate(contact.last_completed_kx)
-          ? relativeTime(contact.last_completed_kx)
+          ? timeAgo(contact.last_completed_kx, { maxDays: Infinity })
           : '-'}
       </Detail>
       <Detail label="Last handshake attempt">
         {isMeaningfulDate(contact.last_handshake_attempt)
-          ? relativeTime(contact.last_handshake_attempt!)
+          ? timeAgo(contact.last_handshake_attempt!, { maxDays: Infinity })
           : '-'}
       </Detail>
       <Detail label="Saved keys">{r ? `${r.nb_saved_keys}` : '-'}</Detail>
       <Detail label="Will ratchet">{r ? (r.will_ratchet ? 'Yes' : 'No') : '-'}</Detail>
       <Detail label="Last encrypted">
         {r?.last_enc_time && isMeaningfulDate(r.last_enc_time)
-          ? relativeTime(r.last_enc_time)
+          ? timeAgo(r.last_enc_time, { maxDays: Infinity })
           : '-'}
       </Detail>
       <Detail label="Last decrypted">
         {r?.last_dec_time && isMeaningfulDate(r.last_dec_time)
-          ? relativeTime(r.last_dec_time)
+          ? timeAgo(r.last_dec_time, { maxDays: Infinity })
           : '-'}
       </Detail>
       <Detail label="Send RV" mono>{r?.send_rv_plain || '-'}</Detail>
@@ -1361,11 +1349,11 @@ const ContentView = () => {
                       {p.title || '(untitled post)'}
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
-                      Published {relativeTime(p.date)}
+                      Published {timeAgo(p.date, { maxDays: Infinity })}
                       {p.last_status_ts && isMeaningfulDate(p.last_status_ts) && (
                         <>
                           <span className="mx-1.5 opacity-50">·</span>
-                          Last activity {relativeTime(p.last_status_ts)}
+                          Last activity {timeAgo(p.last_status_ts, { maxDays: Infinity })}
                         </>
                       )}
                     </div>

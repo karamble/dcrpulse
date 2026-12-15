@@ -16,6 +16,7 @@ import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { convQty, convRate, fmtAmt, fmtPrice, fmtUsd } from './dexFormat';
 import { dexCoinExplorer } from './dexExplorers';
 import { apiError } from '../../utils/apiError';
+import { shorten } from '../../utils/text';
 import { Modal } from '../common/Modal';
 
 type AssetInfo = (assetID: number) => { symbol: string; convFactor: number };
@@ -40,8 +41,6 @@ const txAssetID = (txType: number | undefined, sell: boolean, baseID: number, qu
       return null;
   }
 };
-
-const shortId = (id: string) => (id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id);
 
 // Event kinds the run-log feed can be filtered by. A bot event is exactly one of
 // a DEX order, a CEX order, a deposit, or a withdrawal; order events split by side.
@@ -90,7 +89,7 @@ const TxLink = ({ assetID, id }: { assetID: number | null; id: string }) => {
   if (assetID === DCR_ASSET_ID) {
     return (
       <Link to={`/explorer/tx/${id.split(':')[0]}`} title={id} className={cls}>
-        {shortId(id)}
+        {shorten(id, 8, 6)}
       </Link>
     );
   }
@@ -98,13 +97,13 @@ const TxLink = ({ assetID, id }: { assetID: number | null; id: string }) => {
   if (!url) {
     return (
       <span className="font-mono break-all text-muted-foreground" title={id}>
-        {shortId(id)}
+        {shorten(id, 8, 6)}
       </span>
     );
   }
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title={id} className={cls}>
-      {shortId(id)}
+      {shorten(id, 8, 6)}
     </a>
   );
 };

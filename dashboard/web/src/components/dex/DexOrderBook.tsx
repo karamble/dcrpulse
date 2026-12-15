@@ -3,9 +3,9 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { fmtAge, fmtAmt, fmtPrice } from './dexFormat';
+import { fmtAmt, fmtPrice } from './dexFormat';
 import type { DexMarket } from '../../services/dcrdexApi';
 import type { MiniOrder, OrderBookState } from './useDexFeed';
 import { DexDepthChart } from './DexDepthChart';
@@ -289,7 +289,7 @@ export const DexOrderBook = ({ market, book, mineTokens, onPick }: Props) => {
                   className="text-right text-muted-foreground/70"
                   title={toYMDTime(new Date(t.stamp))}
                 >
-                  {fmtAge(t.stamp)}
+                  {timeAgo(t.stamp, { compact: true, maxDays: Infinity })}
                 </span>
               </div>
             ))}

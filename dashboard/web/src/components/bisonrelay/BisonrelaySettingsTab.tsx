@@ -66,9 +66,9 @@ import {
   SectionCard,
   backupBtnCls,
   formatDCR,
-  relativeTime,
 } from './BisonrelayStats';
 import { formatBytes } from '../../utils/bytes';
+import { timeAgo } from '../../utils/date';
 import { avatarDataUrl } from './bisonrelayAvatar';
 import { BR_TEXT_SCALES, BrTextScale, setBrTextScale, useBrTextScale } from './brTextScale';
 import { ChannelList } from '../lightning/channels/ChannelList';
@@ -581,7 +581,7 @@ const KXListCard = () => {
                 <span className="px-1.5 py-0.5 rounded bg-warning/15 text-warning">reset</span>
               )}
               <span className="ml-auto text-muted-foreground">
-                {relativeTime(new Date(kx.timestamp * 1000).toISOString())}
+                {timeAgo(kx.timestamp * 1000, { maxDays: Infinity })}
               </span>
             </div>
           ))}
@@ -606,7 +606,7 @@ const KXListCard = () => {
                   manual
                 </span>
               )}
-              <span className="ml-auto text-muted-foreground">{relativeTime(m.date)}</span>
+              <span className="ml-auto text-muted-foreground">{timeAgo(m.date, { maxDays: Infinity })}</span>
               <button
                 type="button"
                 onClick={() => cancelMediation(m.mediator, m.target)}

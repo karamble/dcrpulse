@@ -3,10 +3,8 @@ import { AlertCircle, ChevronDown } from 'lucide-react';
 import type { LightningDecodedPayReq } from '../../../services/lightningApi';
 import { useVisiblePoll } from '../../../hooks/useVisiblePoll';
 import { formatAtomsDcr, isDcrAmountInput } from '../../../utils/amounts';
+import { shorten } from '../../../utils/text';
 import { DetailRow } from '../DetailRow';
-
-const trunc = (s: string, head = 10, tail = 8) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 
 const fmtExpiry = (endSec: number, nowMs: number): { text: string; expired: boolean } => {
   const endMs = endSec * 1000;
@@ -73,7 +71,7 @@ export const DecodedPayRequest = ({
           </span>
         )}
       </div>
-      <DetailRow label="Destination" value={trunc(decoded.destination)} copyValue={decoded.destination} mono />
+      <DetailRow label="Destination" value={shorten(decoded.destination, 10, 8)} copyValue={decoded.destination} mono />
       <DetailRow
         label="Expiration"
         value={
@@ -91,7 +89,7 @@ export const DecodedPayRequest = ({
       {decoded.description && <DetailRow label="Description" value={decoded.description} />}
       <DetailRow
         label="Payment hash"
-        value={trunc(decoded.paymentHash)}
+        value={shorten(decoded.paymentHash, 10, 8)}
         copyValue={decoded.paymentHash}
         mono
       />
@@ -115,7 +113,7 @@ export const DecodedPayRequest = ({
             <DetailRow label="Fallback addr" value={decoded.fallbackAddr} mono />
           )}
           {decoded.paymentAddr && (
-            <DetailRow label="Payment addr" value={trunc(decoded.paymentAddr)} mono />
+            <DetailRow label="Payment addr" value={shorten(decoded.paymentAddr, 10, 8)} mono />
           )}
         </div>
       )}

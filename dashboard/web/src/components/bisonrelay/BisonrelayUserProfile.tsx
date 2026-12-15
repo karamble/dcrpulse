@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -55,7 +55,6 @@ import {
   formatDCR,
   isMeaningfulDate,
   ratchetHealth,
-  relativeTime,
 } from './BisonrelayStats';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
@@ -70,7 +69,7 @@ const healthMeta: Record<RatchetHealth, { label: string; cls: string }> = {
 
 const pillCls = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] uppercase tracking-wide';
 
-const guardedTime = (iso?: string): string => (isMeaningfulDate(iso) ? relativeTime(iso) : '-');
+const guardedTime = (iso?: string): string => (isMeaningfulDate(iso) ? timeAgo(iso ?? '', { maxDays: Infinity }) : '-');
 
 // UserProfileView is the per-contact profile page (#feed/user/<uid>): the
 // aggregate of everything the daemon knows about one peer - identity, payment
@@ -267,7 +266,7 @@ export const UserProfileView = ({
                     isMeaningfulDate(statsContact.ratchet.last_dec_time) && (
                       <>
                         <span className="mx-1.5 opacity-50">·</span>
-                        Last activity {relativeTime(statsContact.ratchet.last_dec_time)}
+                        Last activity {timeAgo(statsContact.ratchet.last_dec_time, { maxDays: Infinity })}
                       </>
                     )}
                 </div>
@@ -350,7 +349,7 @@ export const UserProfileView = ({
           <HeroCard
             icon={Clock}
             label="Contact age"
-            value={isMeaningfulDate(kxSince) ? relativeTime(kxSince) : '-'}
+            value={isMeaningfulDate(kxSince) ? timeAgo(kxSince ?? '', { maxDays: Infinity }) : '-'}
             hint={`${statsContact?.ratchet?.nb_saved_keys ?? 0} saved keys`}
           />
         </div>

@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { parseEmbeds, toEmbedSegment } from './embedParser';
 import { EmbedRenderer, ImageViewerOpenFn } from './embedRender';
 import { linkifyChatText } from './chatLinkify';
@@ -29,7 +29,7 @@ import { BR_PROSE_CLASSES } from './bisonrelayProse';
 import { useBrNotifPrefs } from './brNotifPrefs';
 import { AuthorAvatar } from './AuthorAvatar';
 import { QuoteEmbedCard } from './QuoteEmbedCard';
-import { FeedCard, FeedCardSkeleton, relativeTime } from './FeedCard';
+import { FeedCard, FeedCardSkeleton } from './FeedCard';
 import {
   BisonrelayEditor,
   EditorEmbedMap,
@@ -1693,7 +1693,7 @@ const CommentNode = ({
                   : undefined
               }
             >
-              {comment.timestamp ? relativeTime(comment.timestamp) : ''}
+              {comment.timestamp ? timeAgo(comment.timestamp * 1000, { maxDays: Infinity, empty: '' }) : ''}
             </span>
             {/* Right-pinned actions stay put when the row is tight on mobile. */}
             <div className="ml-auto flex items-center gap-1.5 shrink-0">

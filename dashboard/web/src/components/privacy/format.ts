@@ -37,5 +37,3 @@ export const spokenCountdown = (secs: number): string => {
   if (m === 0) return plural(s, 'second');
   return s === 0 ? plural(m, 'minute') : `${plural(m, 'minute')} ${plural(s, 'second')}`;
 };
-
-export const shortHash = (h: string): string => (h.length > 16 ? `${h.slice(0, 8)}…${h.slice(-8)}` : h);

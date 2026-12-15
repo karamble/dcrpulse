@@ -10,7 +10,7 @@ import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { createTimestamp, type TimestampRecord } from '../../services/timestampApi';
 import { StatusBadge } from './StatusBadge';
 import { StageList, type Stage, type StageState } from './StageList';
-import { shortHash } from './util';
+import { shorten } from '../../utils/text';
 import { formatBytes } from '../../utils/bytes';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
@@ -129,7 +129,7 @@ export const StampView = ({ onStamped }: Props) => {
         phase === 'hashing'
           ? `${Math.round(progress * 100)}%`
           : digest
-            ? shortHash(digest, 12, 8)
+            ? shorten(digest, 12, 8)
             : 'The file never leaves your device.',
     });
     stages.push({

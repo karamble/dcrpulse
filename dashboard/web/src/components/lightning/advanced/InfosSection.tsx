@@ -3,9 +3,7 @@ import { CheckCircle2, Copy } from 'lucide-react';
 import { LightningInfo, getLightningInfo } from '../../../services/lightningApi';
 import { TorStatus, getTorStatus } from '../../../services/tor/client';
 import { useClipboard } from '../../../hooks/useClipboard';
-
-const trunc = (s: string, head = 14, tail = 8) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
+import { shorten } from '../../../utils/text';
 
 export const InfosSection = () => {
   const [info, setInfo] = useState<LightningInfo | null>(null);
@@ -56,7 +54,7 @@ export const InfosSection = () => {
               Identity pubkey
             </span>
             <span className="font-mono text-right break-all">
-              {trunc(info.identityPubkey)}
+              {shorten(info.identityPubkey, 14, 8)}
               <button
                 onClick={() => copy(info.identityPubkey, 'pubkey')}
                 className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"
@@ -77,7 +75,7 @@ export const InfosSection = () => {
                 Onion URI
               </span>
               <span className="font-mono text-right break-all">
-                {trunc(onionUri)}
+                {shorten(onionUri, 14, 8)}
                 <button
                   onClick={() => copy(onionUri, 'uri')}
                   className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"

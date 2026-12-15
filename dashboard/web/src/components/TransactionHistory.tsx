@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { getWalletTransactions, WalletTransaction } from '../services/api';
 import { calculateTicketMaturity } from '../services/ticketService';
 import { MaturityBar } from './MaturityBar';
+import { shorten } from '../utils/text';
 import { DexStatusChip, DexSwapLine, TxCategoryIcon, formatTxAmount, isFoldedTx, txAmountColor, txCategoryLabel, txWhen } from './walletTxFormat';
 import { Clock, ChevronDown, ChevronUp, Shuffle } from 'lucide-react';
 
@@ -73,10 +74,6 @@ export const TransactionHistory = () => {
       return (count / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
     }
     return count.toString();
-  };
-
-  const truncateTxid = (txid: string) => {
-    return `${txid.substring(0, 8)}...${txid.substring(txid.length - 8)}`;
   };
 
   // The list grows with every page loaded, and both of these walk all of it, so
@@ -421,7 +418,7 @@ export const TransactionHistory = () => {
                   {tx.dexSwap && <DexStatusChip swap={tx.dexSwap} />}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-                  <code className="font-mono text-xs">{truncateTxid(tx.txid)}</code>
+                  <code className="font-mono text-xs">{shorten(tx.txid)}</code>
                   <span>•</span>
                   <span>{txWhen(tx)}</span>
                   {tx.address && (

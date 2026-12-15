@@ -8,10 +8,9 @@ import {
 } from '../../../services/lightningApi';
 import { StatusPill } from '../StatusPill';
 import { apiError } from '../../../utils/apiError';
+import { shorten } from '../../../utils/text';
 import { useClipboard } from '../../../hooks/useClipboard';
 
-const trunc = (s: string, head = 12, tail = 8) =>
-  s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
 const isValidHex33 = (s: string) => /^[0-9a-fA-F]{66}$/.test(s);
 
 export const WatchtowersSection = () => {
@@ -144,7 +143,7 @@ export const WatchtowersSection = () => {
               >
                 <div className="min-w-0 space-y-1">
                   <div className="font-mono text-xs">
-                    {trunc(t.pubKeyHex)}
+                    {shorten(t.pubKeyHex, 12, 8)}
                     <button
                       onClick={() => copy(t.pubKeyHex, t.pubKeyHex)}
                       className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"

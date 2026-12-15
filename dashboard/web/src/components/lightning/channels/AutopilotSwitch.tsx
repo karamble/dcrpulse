@@ -12,9 +12,7 @@ import { getTorSettings } from '../../../services/tor/client';
 import { OnionIcon } from '../OnionIcon';
 import { ScoreMeter } from '../ScoreMeter';
 import { apiError } from '../../../utils/apiError';
-
-const truncate = (s: string, n = 10) =>
-  s.length > 2 * n + 3 ? `${s.slice(0, n)}...${s.slice(-n)}` : s;
+import { shorten } from '../../../utils/text';
 
 interface Suggestion {
   node: TopLightningNode;
@@ -124,7 +122,7 @@ export const AutopilotSwitch = () => {
                 <span className="text-sm font-medium truncate">{s.node.alias}</span>
               ) : (
                 <span className="font-mono text-xs text-muted-foreground truncate">
-                  {truncate(s.node.pubkey, 8)}
+                  {shorten(s.node.pubkey)}
                 </span>
               )}
               <span className="ml-auto shrink-0">

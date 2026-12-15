@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { listTimestamps, refreshTimestamps, exportUrl, type TimestampRecord } from '../../services/timestampApi';
 import { StatusBadge } from './StatusBadge';
-import { fromUnix, shortHash } from './util';
+import { fromUnix } from './util';
+import { shorten } from '../../utils/text';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
@@ -137,7 +138,7 @@ export const LibraryView = ({ onOpen, reloadKey }: Props) => {
                   >
                     <td className="py-2.5 px-3">
                       <div className="font-medium truncate max-w-[16rem]">{r.title || r.filename}</div>
-                      <div className="text-xs text-muted-foreground font-mono">{shortHash(r.digest)}</div>
+                      <div className="text-xs text-muted-foreground font-mono">{shorten(r.digest, 10, 6)}</div>
                     </td>
                     <td className="py-2.5 px-3">
                       <StatusBadge status={r.status} />

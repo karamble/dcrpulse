@@ -1,10 +1,9 @@
 import { ArrowUpRight, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import type { LightningPayment } from '../../../services/lightningApi';
 import { StatusPill, StatusTone } from '../StatusPill';
 import { formatAtomsDcr } from '../../../utils/amounts';
-
-const truncHash = (s: string) => (s.length <= 18 ? s : `${s.slice(0, 10)}…${s.slice(-6)}`);
 
 const fmtDate = (sec: number) => {
   if (!sec) return '-';
@@ -40,7 +39,7 @@ export const PaymentRow = ({ payment, onClick }: Props) => (
       <div className="min-w-0">
         <div className="text-sm font-medium truncate">Sent {formatAtomsDcr(payment.valueAtoms)}</div>
         <div className="text-xs text-muted-foreground font-mono truncate">
-          {truncHash(payment.paymentHash)}
+          {shorten(payment.paymentHash, 10, 6)}
         </div>
       </div>
     </div>

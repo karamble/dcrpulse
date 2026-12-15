@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { isImageMime } from './embedParser';
 import {
   Atom,
@@ -25,17 +25,6 @@ import { AuthorAvatar } from './AuthorAvatar';
 import { FeedCardQuote } from './QuoteEmbedCard';
 import { formatBytes } from '../../utils/bytes';
 import { formatAtomsTrimmed } from '../../utils/amounts';
-
-export const relativeTime = (ts: number): string => {
-  if (!ts) return '';
-  const now = Math.floor(Date.now() / 1000);
-  let delta = now - ts;
-  if (delta < 0) delta = 0;
-  if (delta < 60) return 'just now';
-  if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
-  if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
-  return `${Math.floor(delta / 86400)}d ago`;
-};
 
 // Placeholder titles brclientd derives for posts whose body is only embeds;
 // media-first cards suppress these instead of captioning the image with them.
@@ -166,7 +155,7 @@ export const FeedCard = ({
               )}
             </div>
             <div className="text-[11px] text-muted-foreground" title={fullDate}>
-              {relativeTime(publishedTs)}
+              {timeAgo(publishedTs * 1000, { maxDays: Infinity, empty: '' })}
             </div>
           </div>
           {hasActivity && (
@@ -236,11 +225,11 @@ export const FeedCard = ({
           )}
           {hasActivity && post.last_status_ts ? (
             <span className="text-primary/80 truncate min-w-0">
-              Last activity {relativeTime(post.last_status_ts)}
+              Last activity {timeAgo(post.last_status_ts * 1000, { maxDays: Infinity, empty: '' })}
             </span>
           ) : comments > 0 && post.last_comment_nick && post.last_comment_ts ? (
             <span className="text-muted-foreground truncate min-w-0">
-              {post.last_comment_nick} commented {relativeTime(post.last_comment_ts)}
+              {post.last_comment_nick} commented {timeAgo(post.last_comment_ts * 1000, { maxDays: Infinity, empty: '' })}
             </span>
           ) : null}
           {onQuote && (

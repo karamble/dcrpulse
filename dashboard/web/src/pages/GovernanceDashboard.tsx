@@ -163,14 +163,6 @@ export const GovernanceDashboard = () => {
     }
   };
 
-  const formatDate = (dateString: string) => {
-    try {
-      return toYMDTime(new Date(dateString));
-    } catch {
-      return dateString;
-    }
-  };
-
   return (
     <div className="space-y-6">
         {/* Statistics, charts + active votes (top) */}
@@ -213,7 +205,7 @@ export const GovernanceDashboard = () => {
               <div className="flex items-center gap-4">
                 <span>
                   {lastScanStatus.failedBlocks ? 'Last scan stopped early: ' : 'Last scanned: '}
-                  {formatDate(lastScanStatus.lastScanDate)}
+                  {toYMDTime(new Date(lastScanStatus.lastScanDate))}
                 </span>
                 <span>Height: {lastScanStatus.lastScanHeight.toLocaleString()}</span>
                 <span>Found: {lastScanStatus.totalTSpendsFound} TSpends</span>

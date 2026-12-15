@@ -30,7 +30,8 @@ import {
 } from '../../services/timestampApi';
 import { StatusBadge } from './StatusBadge';
 import { StageList, type Stage, type StageState } from './StageList';
-import { fromUnix, shortHash } from './util';
+import { fromUnix } from './util';
+import { shorten } from '../../utils/text';
 import { formatBytes } from '../../utils/bytes';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
@@ -279,7 +280,7 @@ export const RecordDetail = ({ digest, onClose, onChanged }: Props) => {
                 {rec.merkleRoot && (
                   <Row label="Merkle root">
                     <span className="inline-flex items-center gap-1.5">
-                      <code className="font-mono text-xs break-all">{shortHash(rec.merkleRoot, 16, 12)}</code>
+                      <code className="font-mono text-xs break-all">{shorten(rec.merkleRoot, 16, 12)}</code>
                       <CopyButton text={rec.merkleRoot} />
                     </span>
                   </Row>
@@ -287,7 +288,7 @@ export const RecordDetail = ({ digest, onClose, onChanged }: Props) => {
                 {rec.txId && (
                   <Row label="Anchor tx">
                     <Link to={`/explorer/tx/${rec.txId}`} className="inline-flex items-center gap-1 text-primary hover:underline font-mono text-xs break-all">
-                      {shortHash(rec.txId, 16, 12)}
+                      {shorten(rec.txId, 16, 12)}
                       <ExternalLink className="h-3 w-3 shrink-0" />
                     </Link>
                   </Row>

@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useState, useEffect } from 'react';
-import { toYMD } from '../../utils/date';
+import { timeAgo } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { 
   CheckCircle2,
   Coins,
@@ -89,37 +90,6 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
       console.error('Failed to clear treasury data:', error);
       void showAlert({ title: 'Clear failed', body: 'Failed to clear treasury database.' });
     }
-  };
-
-  const formatHash = (hash: string) => {
-    return `${hash.slice(0, 8)}...${hash.slice(-8)}`;
-  };
-
-  const formatAddress = (address: string) => {
-    return `${address.slice(0, 8)}...${address.slice(-6)}`;
-  };
-
-  const formatTime = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-
-    // Less than a day
-    if (diff < 86400000) {
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      if (hours > 0) return `${hours}h ago`;
-      const minutes = Math.floor(diff / (1000 * 60));
-      return `${minutes}m ago`;
-    }
-
-    // Less than a week
-    if (diff < 604800000) {
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      return `${days}d ago`;
-    }
-
-    // Show date
-    return toYMD(date);
   };
 
   return (
@@ -216,15 +186,15 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
                     className="p-3 rounded-lg bg-muted/5 border border-border/30 hover:bg-muted/10 transition-colors"
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <code className="text-sm font-mono">{formatHash(tspend.txHash)}</code>
+                      <code className="text-sm font-mono">{shorten(tspend.txHash)}</code>
                       <span className="text-sm font-semibold text-success">
                         <BigAmount amount={toDcr(tspend.amountAtoms)} extraClassName="text-xs opacity-70" />
                         {' DCR'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
-                      <span>To: {formatAddress(tspend.payee)}</span>
-                      <span>Block {tspend.blockHeight.toLocaleString()} • {formatTime(tspend.timestamp)}</span>
+                      <span>To: {shorten(tspend.payee, 8, 6)}</span>
+                      <span>Block {tspend.blockHeight.toLocaleString()} • {timeAgo(tspend.timestamp)}</span>
                     </div>
                   </div>
                 ))}

@@ -28,13 +28,11 @@ import { OnionIcon } from './OnionIcon';
 import { ScoreMeter } from './ScoreMeter';
 import { StatusPill } from './StatusPill';
 import { formatAtoms } from '../../utils/amounts';
+import { shorten } from '../../utils/text';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 
 const MAX_TOP_NODES = 50;
-
-const truncate = (s: string, n = 10) =>
-  s.length > 2 * n + 3 ? `${s.slice(0, n)}...${s.slice(-n)}` : s;
 
 interface StatCardProps {
   icon: React.ReactNode;
@@ -266,7 +264,7 @@ export const NetworkStats = () => {
                       )}
                     </td>
                     <td className="px-2 py-2 font-mono text-xs text-muted-foreground hidden sm:table-cell">
-                      {truncate(n.pubkey, 8)}
+                      {shorten(n.pubkey)}
                     </td>
                     {scores !== null && (
                       <td className="px-2 py-2 hidden md:table-cell">

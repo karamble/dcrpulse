@@ -16,6 +16,7 @@ import {
 import { PassphraseModal } from '../wallet/PassphraseModal';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
+import { shorten } from '../../utils/text';
 import { Alert } from '../common/Alert';
 
 const POLICIES = ['yes', 'no', 'abstain'] as const;
@@ -31,8 +32,6 @@ const policyStyle = (current: string, candidate: Policy) =>
   current === candidate
     ? 'border-primary/40 bg-primary/10 text-foreground'
     : 'border-border/50 bg-muted/10 hover:bg-muted/20';
-
-const truncateHex = (s: string) => (s.length > 20 ? `${s.slice(0, 10)}...${s.slice(-10)}` : s);
 
 interface PendingChange {
   kind: 'key' | 'tspend';
@@ -181,7 +180,7 @@ export const TreasuryTab = () => {
                 to={`/explorer/tx/${t.hash}`}
                 className="font-mono text-xs text-primary hover:underline inline-flex items-center gap-1 flex-1 break-all"
               >
-                {truncateHex(t.hash)}
+                {shorten(t.hash, 10)}
                 <ExternalLink className="h-3 w-3 shrink-0" />
               </Link>
               <div className="flex gap-2">

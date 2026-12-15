@@ -9,6 +9,7 @@ import { getBlockByHash, getBlockByHeight, BlockDetail as BlockDetailType } from
 import { CopyButton } from '../components/common/CopyButton';
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
+import { formatBytes } from '../utils/bytes';
 
 export const BlockDetail = () => {
   const { heightOrHash } = useParams<{ heightOrHash: string }>();
@@ -44,12 +45,6 @@ export const BlockDetail = () => {
       cancelled = true;
     };
   }, [heightOrHash]);
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
 
   if (loading) {
     return (
@@ -196,7 +191,7 @@ export const BlockDetail = () => {
               {/* Size */}
               <div className="p-4 rounded-lg bg-background/50">
                 <p className="text-sm text-muted-foreground mb-2">Size</p>
-                <p className="text-lg font-semibold">{formatSize(block.size)}</p>
+                <p className="text-lg font-semibold">{formatBytes(block.size)}</p>
               </div>
 
               {/* Transactions */}

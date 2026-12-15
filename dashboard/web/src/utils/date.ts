@@ -20,15 +20,27 @@ export const toYMDTime = (d: Date | number): string => {
   return `${toYMD(dt)} ${hh}:${mm}`;
 };
 
-// timeAgo renders a compact relative time ("just now", "5m ago", "3h ago"),
-// falling back to the date for anything older than a week.
-export const timeAgo = (d: Date | number | string): string => {
+export interface TimeAgoOptions {
+  // maxDays: after this many days print the date; Infinity keeps "Nd ago".
+  maxDays?: number;
+  // compact drops "ago" and shows seconds: "5s", "3m", "2h", "4d".
+  compact?: boolean;
+  // empty is returned for a missing, invalid or non-positive time.
+  empty?: string;
+}
+
+// timeAgo renders a relative time ("just now", "5m ago", "3h ago"), falling
+// back to the date after maxDays (a week by default).
+export const timeAgo = (d: Date | number | string, opts: TimeAgoOptions = {}): string => {
+  const { maxDays = 7, compact = false, empty = '-' } = opts;
   const t =
     typeof d === 'string' ? new Date(d).getTime() : typeof d === 'number' ? d : d.getTime();
-  const s = Math.floor((Date.now() - t) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
-  return toYMD(t);
+  if (!Number.isFinite(t) || t <= 0) return empty;
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s >= maxDays * 86400) return toYMD(t);
+  const suffix = compact ? '' : ' ago';
+  if (s < 60) return compact ? `${s}s` : 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m${suffix}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h${suffix}`;
+  return `${Math.floor(s / 86400)}d${suffix}`;
 };

@@ -8,7 +8,8 @@ import { ExternalLink, FileUp, Loader2, Search } from 'lucide-react';
 import { hashFile } from '../../utils/hashFile';
 import { verifyTimestamp, type VerifyResponse } from '../../services/timestampApi';
 import { StageList, type Stage, type StageState } from './StageList';
-import { fromUnix, shortHash } from './util';
+import { fromUnix } from './util';
+import { shorten } from '../../utils/text';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
@@ -167,7 +168,7 @@ export const VerifyView = () => {
             </div>
           </div>
         )}
-        {digest && !hashing && <div className="text-xs font-mono text-muted-foreground break-all">{shortHash(digest, 16, 12)}</div>}
+        {digest && !hashing && <div className="text-xs font-mono text-muted-foreground break-all">{shorten(digest, 16, 12)}</div>}
       </div>
 
       {error && (
