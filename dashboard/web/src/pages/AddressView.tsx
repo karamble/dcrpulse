@@ -8,6 +8,7 @@ import { ArrowLeft, AlertCircle, Ticket, CheckCircle, XCircle, Info } from 'luci
 import { CopyButton } from '../components/common/CopyButton';
 import { AddressBookmarkButton } from '../components/explorer/AddressBookmarkButton';
 import { getAddressInfo, AddressInfo } from '../services/explorerApi';
+import { Alert } from '../components/common/Alert';
 
 export const AddressView = () => {
   const { address } = useParams<{ address: string }>();
@@ -66,12 +67,7 @@ export const AddressView = () => {
           <ArrowLeft className="h-4 w-4" />
           Back to Explorer
         </button>
-        <div className="p-8 rounded-lg bg-destructive/10 border border-destructive/20">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="h-6 w-6 text-destructive" />
-            <p className="text-destructive">{error || 'Address not found'}</p>
-          </div>
-        </div>
+        <Alert tone="error" size="lg">{error || 'Address not found'}</Alert>
       </div>
     );
   }

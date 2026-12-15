@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
   CheckCircle2,
   ExternalLink,
   HelpCircle,
@@ -29,6 +28,7 @@ import { VSPSelect } from './VSPSelect';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { formatDcr } from '../../utils/amounts';
+import { Alert } from '../common/Alert';
 
 const ACTIVE_STATES = new Set<TicketRecord['status']>(['UNMINED', 'IMMATURE', 'LIVE']);
 
@@ -398,10 +398,7 @@ export const TicketStatusTab = () => {
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {!loading && active.length === 0 && !error && (

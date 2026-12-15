@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, ExternalLink, KeyRound, Landmark, Loader2 } from 'lucide-react';
+import { CheckCircle2, ExternalLink, KeyRound, Landmark, Loader2 } from 'lucide-react';
 import {
   TSpendPolicyEntry,
   TreasuryKeyPolicy,
@@ -16,6 +16,7 @@ import {
 import { PassphraseModal } from '../wallet/PassphraseModal';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const POLICIES = ['yes', 'no', 'abstain'] as const;
 type Policy = (typeof POLICIES)[number];
@@ -108,10 +109,7 @@ export const TreasuryTab = () => {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
       {feedback && (
         <div className="flex items-center gap-2 text-sm text-success">

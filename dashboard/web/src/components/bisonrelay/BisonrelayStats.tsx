@@ -61,6 +61,7 @@ import { formatBytes } from '../../utils/bytes';
 import { BrSidebar } from './BrSidebar';
 import { apiError } from '../../utils/apiError';
 import { displayStatsNick } from './bisonrelayNick';
+import { Alert } from '../common/Alert';
 
 type Section = 'overview' | 'payments' | 'network' | 'contacts' | 'content';
 
@@ -319,10 +320,7 @@ const Loading = ({ what }: { what: string }) => (
 );
 
 const ErrorBanner = ({ msg }: { msg: string }) => (
-  <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-    <span className="break-words">{msg}</span>
-  </div>
+  <Alert tone="error" className="break-words">{msg}</Alert>
 );
 
 export const HeroCard = ({

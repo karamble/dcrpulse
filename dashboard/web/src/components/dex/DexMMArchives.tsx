@@ -4,11 +4,12 @@
 
 import { useEffect, useState } from 'react';
 import { toYMDTime } from '../../utils/date';
-import { AlertCircle, ChevronLeft, ChevronRight, History } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History } from 'lucide-react';
 import { getMMArchivedRuns, type DexMarket, type MMArchivedRun } from '../../services/dcrdexApi';
 import { fmtUsd } from './dexFormat';
 import { DexMMRunLogs } from './DexMMRunLogs';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 type AssetInfo = (assetID: number) => { symbol: string; convFactor: number };
 
@@ -71,10 +72,7 @@ export const DexMMArchives = ({
       </div>
 
       {err && (
-        <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
 
       {!err && runs === null && (

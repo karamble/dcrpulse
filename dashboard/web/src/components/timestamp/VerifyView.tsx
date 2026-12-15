@@ -4,13 +4,14 @@
 
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, ExternalLink, FileUp, Loader2, Search } from 'lucide-react';
+import { ExternalLink, FileUp, Loader2, Search } from 'lucide-react';
 import { hashFile } from '../../utils/hashFile';
 import { verifyTimestamp, type VerifyResponse } from '../../services/timestampApi';
 import { StageList, type Stage, type StageState } from './StageList';
 import { fromUnix, shortHash } from './util';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -128,7 +129,7 @@ export const VerifyView = () => {
 
       <div className="p-4 rounded-xl bg-gradient-card border border-border/50 space-y-3">
         <p className="text-sm text-muted-foreground">
-          Drop a file (hashed locally) or paste a digest to check it against dcrtime and the Decred chain — verified
+          Drop a file (hashed locally) or paste a digest to check it against dcrtime and the Decred chain, verified
           entirely through this dashboard's own node.
         </p>
         <div className="flex flex-col sm:flex-row gap-2">
@@ -170,25 +171,16 @@ export const VerifyView = () => {
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{error}</span>
-        </div>
+        <Alert tone="error" className="break-words">{error}</Alert>
       )}
 
       {result && (
         <div className="space-y-4">
           {verified && (
-            <div className="p-4 rounded-xl bg-success/10 border border-success/30 flex items-start gap-3">
-              <CheckCircle2 className="h-5 w-5 text-success mt-0.5 shrink-0" />
-              <div>
-                <div className="font-semibold text-success">Verified</div>
-                <div className="text-sm text-muted-foreground">
-                  This exact file was timestamped on the Decred chain
-                  {result.validation?.blockTime ? ` on ${toYMDTime(fromUnix(result.validation.blockTime)!)}` : ''}.
-                </div>
-              </div>
-            </div>
+            <Alert tone="success" size="lg" title="Verified">
+              This exact file was timestamped on the Decred chain
+              {result.validation?.blockTime ? ` on ${toYMDTime(fromUnix(result.validation.blockTime)!)}` : ''}.
+            </Alert>
           )}
           <div className="p-4 rounded-xl bg-gradient-card border border-border/50">
             <h3 className="text-sm font-semibold mb-3">Checks</h3>

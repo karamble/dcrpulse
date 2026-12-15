@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, Bot, History, KeyRound, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react';
+import { Bot, History, KeyRound, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react';
 import {
   dexAssetForId,
   getDexAssetCatalog,
@@ -31,6 +31,7 @@ import { DexMMCexConfigForm } from './DexMMCexConfigForm';
 import { botTypeLabel, botTypeOf, cexMarketFor, needsCex } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
 import { useConfirm } from '../common/DialogProvider';
+import { Alert } from '../common/Alert';
 
 const HOST = 'dex.decred.org:7232';
 
@@ -181,10 +182,7 @@ export const DexMMPanel = () => {
   return (
     <div className="px-3 lg:px-4 space-y-4">
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       <section className="rounded-xl border border-border/60 bg-card p-4">

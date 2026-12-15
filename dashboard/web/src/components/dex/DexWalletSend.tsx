@@ -13,6 +13,7 @@ import {
 } from '../../services/dcrdexApi';
 import { fmtAmt } from './dexFormat';
 import { DexSendConfirmModal } from './DexSendConfirmModal';
+import { Alert } from '../common/Alert';
 
 interface Props {
   wallet: DexWalletState;
@@ -129,9 +130,9 @@ export const DexWalletSend = ({ wallet, asset, onSent }: Props) => {
       )}
 
       {sent && (
-        <div className="p-2.5 rounded-lg bg-success/10 border border-success/30 text-xs text-success break-all">
+        <Alert tone="success" size="sm" icon={null} className="break-all">
           Sent. Coin: {sent}
-        </div>
+        </Alert>
       )}
 
       <button

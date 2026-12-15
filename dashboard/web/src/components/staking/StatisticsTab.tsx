@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useMemo, useState } from 'react';
-import { AlertCircle, Award, Clock, Coins, Lock, Percent, Ticket, TrendingUp, XCircle } from 'lucide-react';
+import { Award, Clock, Coins, Lock, Percent, Ticket, TrendingUp, XCircle } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -17,6 +17,7 @@ import { TicketRecord, listTickets } from '../../services/api';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { formatDcr } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 interface StatCardProps {
   label: string;
@@ -117,10 +118,7 @@ export const StatisticsTab = () => {
         </div>
       )}
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
   ChevronDown,
   ChevronRight,
   Download,
@@ -36,6 +35,7 @@ import { formatBytes } from '../../utils/bytes';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 interface Props {
   digest: string;
@@ -191,10 +191,7 @@ export const RecordDetail = ({ digest, onClose, onChanged }: Props) => {
 
       <div className="p-5 space-y-4">
         {error && (
-          <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{error}</span>
-          </div>
+          <Alert tone="error" className="break-words">{error}</Alert>
         )}
 
         {!rec ? (

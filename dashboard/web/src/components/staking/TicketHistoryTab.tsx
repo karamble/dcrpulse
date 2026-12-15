@@ -4,12 +4,13 @@
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowDownUp, ExternalLink, Filter, History, Search } from 'lucide-react';
+import { ArrowDownUp, ExternalLink, Filter, History, Search } from 'lucide-react';
 import { TicketRecord, TicketLifecycleStatus, listTickets } from '../../services/api';
 import { ticketStatusBadgeClass } from '../../services/ticketService';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { formatDcr } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const ALL_STATES: TicketLifecycleStatus[] = [
   'UNMINED',
@@ -176,10 +177,7 @@ export const TicketHistoryTab = () => {
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {!loading && filtered.length === 0 && !error && (

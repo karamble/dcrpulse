@@ -74,6 +74,7 @@ import { identityToHex } from '../../utils/identity';
 import { apiError } from '../../utils/apiError';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
+import { Alert } from '../common/Alert';
 
 type Section = 'list' | 'yours' | 'subs' | 'new' | 'detail' | 'user';
 
@@ -391,10 +392,7 @@ const PostsListView = ({
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {filtered === null && !err ? (
         <>
@@ -545,10 +543,7 @@ const SubscriptionsView = () => {
       </div>
 
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {list === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1321,7 +1316,7 @@ const PostComments = ({
           const updated = [...prev];
           updated[idx] = {
             ...updated[idx],
-            comment: `${text}  —  Failed: ${msg}`,
+            comment: `${text} - Failed: ${msg}`,
             pending: false,
             commentKey: undefined,
           };

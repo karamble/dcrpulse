@@ -37,6 +37,7 @@ import { formatAtoms, parseDcrAmount, validateDcrAmount } from '../../utils/amou
 import { apiError } from '../../utils/apiError';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
+import { Alert } from '../common/Alert';
 
 // Above 1 DCR a fee is almost certainly a mistake; we soft-warn (non-blocking).
 const HIGH_FEE_ATOMS = 100_000_000;
@@ -599,10 +600,9 @@ const ImportSignedPanel = () => {
           </div>
 
           {highFee && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm text-warning">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.</span>
-            </div>
+            <Alert tone="warning" icon={AlertCircle}>
+              This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.
+            </Alert>
           )}
           {!preview.feeKnown && (
             <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/20 border border-border/50 text-sm text-muted-foreground">

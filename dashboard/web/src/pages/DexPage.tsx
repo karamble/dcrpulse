@@ -16,6 +16,7 @@ import { WalletSyncGate } from '../components/common/WalletSyncGate';
 import { WatchOnlyGate } from '../components/common/WatchOnlyGate';
 import { Modal } from '../components/common/Modal';
 import { apiError } from '../utils/apiError';
+import { Alert } from '../components/common/Alert';
 
 export const DexPage = () => {
   const [status, setStatus] = useState<DexStatus | null>(null);
@@ -49,10 +50,7 @@ export const DexPage = () => {
 
   if (!status && err) {
     return (
-      <div className="p-6 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-        <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-        <span>{err}</span>
-      </div>
+      <Alert tone="error" size="lg">{err}</Alert>
     );
   }
   if (!status) {

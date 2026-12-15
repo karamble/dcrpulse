@@ -35,6 +35,7 @@ import { BrSidebar, navigateTo } from './BrSidebar';
 import { contactByUid, displayNick } from './bisonrelayNick';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useConfirm } from '../common/DialogProvider';
+import { Alert } from '../common/Alert';
 
 type Section = 'add' | 'shared' | 'downloads';
 
@@ -362,10 +363,7 @@ const SharedListView = ({ contacts }: { contacts: BisonrelayContact[] }) => {
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {items === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -565,10 +563,7 @@ const DownloadsView = () => {
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {rows === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

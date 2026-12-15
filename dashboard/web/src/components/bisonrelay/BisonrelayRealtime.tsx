@@ -4,7 +4,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Coins,
   Loader2,
   Mic,
@@ -46,6 +45,7 @@ import { NewRoomModal } from './realtime/NewRoomModal';
 import { callPhase, hasOwnerKey } from './realtime/callPhase';
 import { shallowEqual } from '../../utils/shallowEqual';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const readHashRoom = (): string | null => {
   const h = window.location.hash.replace(/^#/, '');
@@ -935,7 +935,7 @@ const AllowanceTile = ({
         <Coins className="h-3 w-3" /> Allowance
       </div>
       <div className="text-xl font-semibold text-foreground tabular-nums mt-0.5">
-        {refreshes > 0 ? `+${dcr.toFixed(5).replace(/0+$/, '').replace(/\.$/, '')} DCR` : '—'}
+        {refreshes > 0 ? `+${dcr.toFixed(5).replace(/0+$/, '').replace(/\.$/, '')} DCR` : '-'}
       </div>
       <div className="text-[10px] text-muted-foreground mt-0.5">{sinceStr}</div>
     </div>
@@ -1112,10 +1112,7 @@ const CounterTile = ({
 );
 
 const ErrorBanner = ({ msg }: { msg: string }) => (
-  <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-    <span className="break-words">{msg}</span>
-  </div>
+  <Alert tone="error" className="break-words">{msg}</Alert>
 );
 
 const Loading = () => (

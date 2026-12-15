@@ -4,6 +4,7 @@
 
 import { Loader2, Phone, PhoneOff } from 'lucide-react';
 import { useIncomingCalls } from './IncomingCallsProvider';
+import { Alert } from '../../common/Alert';
 
 // IncomingInviteBanner stacks the waiting calls at the top of the Realtime tab.
 // It shares useIncomingCalls with the global pill, so a call that arrived while
@@ -29,9 +30,7 @@ export const IncomingInviteBanner = ({
   return (
     <div className="space-y-2">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-xs text-destructive break-words">
-          {err}
-        </div>
+        <Alert tone="error" icon={null} className="break-words">{err}</Alert>
       )}
       {visible.map((inv) => (
         <div

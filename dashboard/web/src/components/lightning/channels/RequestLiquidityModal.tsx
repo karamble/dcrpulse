@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, ChevronDown, Loader2, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Loader2, X } from 'lucide-react';
 import {
   LightningBalance,
   LiquidityConfirmEvent,
@@ -19,6 +19,7 @@ import {
 import { formatAtomsDcr, parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { Modal } from '../../common/Modal';
+import { Alert } from '../../common/Alert';
 
 interface Props {
   onClose: () => void;
@@ -193,10 +194,7 @@ export const RequestLiquidityModal = ({ onClose, onSuccess }: Props) => {
             </div>
           )}
           {balance && balance.channelLocal === 0 && (
-            <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-              <span>You need outbound capacity to pay the provider's fee.</span>
-            </div>
+            <Alert tone="warning">You need outbound capacity to pay the provider's fee.</Alert>
           )}
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Add Inbound Capacity (DCR)</label>
@@ -338,14 +336,11 @@ export const RequestLiquidityModal = ({ onClose, onSuccess }: Props) => {
             This is the provider's live quote. It is paid only if you accept,
             and the request is dropped in {secondsLeft}s if you do not answer.
           </p>
-          <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-            <span>
-              The provider may close the channel after the minimum lifetime
-              if not enough payments flow through it. The channel becomes
-              active after up to 6 confirmations.
-            </span>
-          </div>
+          <Alert tone="warning">
+            The provider may close the channel after the minimum lifetime
+            if not enough payments flow through it. The channel becomes
+            active after up to 6 confirmations.
+          </Alert>
           {error && (
             <div className="flex items-start gap-2 text-sm text-destructive">
               <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />

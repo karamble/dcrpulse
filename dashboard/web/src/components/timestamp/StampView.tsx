@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useRef, useState } from 'react';
-import { AlertCircle, FileUp, RotateCcw, ShieldCheck, UploadCloud } from 'lucide-react';
+import { FileUp, RotateCcw, ShieldCheck, UploadCloud } from 'lucide-react';
 import { CopyButton } from '../common/CopyButton';
 import { hashFile } from '../../utils/hashFile';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
@@ -13,6 +13,7 @@ import { StageList, type Stage, type StageState } from './StageList';
 import { shortHash } from './util';
 import { formatBytes } from '../../utils/bytes';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 type Phase = 'idle' | 'hashing' | 'ready' | 'submitting' | 'done' | 'error';
 
@@ -262,39 +263,31 @@ export const StampView = ({ onStamped }: Props) => {
             </div>
 
             {error && (
-              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span className="break-words">{error}</span>
-              </div>
+              <Alert tone="error" className="break-words">{error}</Alert>
             )}
 
             {duplicate && (
-              <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm">
-                <div className="font-medium text-warning">This file is already in your archive.</div>
-                <div className="mt-1 text-muted-foreground">
+              <Alert tone="warning" icon={null} title="This file is already in your archive.">
+                <div className="mt-1">
                   Stamped as <span className="text-foreground">{duplicate.title || duplicate.filename}</span>,{' '}
                   <StatusBadge status={duplicate.status} />
                 </div>
-              </div>
+              </Alert>
             )}
 
             {record && (
-              <div className="p-4 rounded-xl bg-success/10 border border-success/30 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-success">Timestamp recorded</span>
-                  <StatusBadge status={record.status} />
-                </div>
-                <p className="text-sm text-muted-foreground">
+              <Alert tone="success" size="lg" title="Timestamp recorded" action={<StatusBadge status={record.status} />}>
+                <p className="mt-1">
                   Your proof is saved locally and will finish anchoring within the hour. Track it in the Library.
                 </p>
                 <button
                   onClick={reset}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border/60 text-sm hover:bg-muted/20"
+                  className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border/60 text-sm text-foreground hover:bg-muted/20"
                 >
                   <UploadCloud className="h-4 w-4" />
                   Stamp another file
                 </button>
-              </div>
+              </Alert>
             )}
           </div>
         </div>

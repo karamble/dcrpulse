@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toYMD, toYMDTime } from '../../utils/date';
-import { AlertCircle, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import {
   getDexConfig,
   getDexOrders,
@@ -18,6 +18,7 @@ import { DexOrderDetail } from './DexOrderDetail';
 import { useDexCancel } from './DexCancelOrder';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const PAGE = 50;
 const STATUS_OPTIONS = ['epoch', 'booked', 'executed', 'canceled', 'revoked'];
@@ -123,10 +124,7 @@ export const DexOrdersHistoryPanel = ({ host }: { host: string }) => {
   if (err) {
     return (
       <div className="px-3 lg:px-4">
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="lg" className="break-words">{err}</Alert>
       </div>
     );
   }

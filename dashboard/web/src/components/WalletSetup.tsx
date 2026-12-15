@@ -11,6 +11,7 @@ import { SeedEntry } from './wallet/SeedEntry';
 import { apiError } from '../utils/apiError';
 import { secretFieldProps } from '../utils/secretField';
 import { useClipboard } from '../hooks/useClipboard';
+import { Alert } from './common/Alert';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -425,19 +426,13 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 Enter the seed phrase from your existing Decred wallet. The dashboard will rescan the blockchain to rebuild your address history.
               </p>
 
-              <div className="bg-warning/10 border border-warning/20 rounded-lg p-4 text-left space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-                  <div className="space-y-2 text-sm">
-                    <p className="font-semibold text-warning">What to expect</p>
-                    <ul className="space-y-1 text-muted-foreground">
-                      <li>• Decred seeds are 33 words. Or paste the raw hex (32 bytes) if you have that instead.</li>
-                      <li>• After restore, dcrwallet rescans the chain from genesis - this can take a while.</li>
-                      <li>• Keep the dashboard running during the rescan.</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
+              <Alert tone="warning" size="lg" icon={AlertCircle} title="What to expect" className="text-left">
+                <ul className="mt-2 space-y-1">
+                  <li>• Decred seeds are 33 words. Or paste the raw hex (32 bytes) if you have that instead.</li>
+                  <li>• After restore, dcrwallet rescans the chain from genesis - this can take a while.</li>
+                  <li>• Keep the dashboard running during the rescan.</li>
+                </ul>
+              </Alert>
 
               <div className="flex gap-4">
                 <button
@@ -522,20 +517,14 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 Let's create your Decred wallet. You'll receive a 33-word seed phrase that can recover your wallet.
               </p>
 
-              <div className="bg-warning/10 border border-warning/20 rounded-lg p-4 text-left space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-                  <div className="space-y-2 text-sm">
-                    <p className="font-semibold text-warning">Important Security Information</p>
-                    <ul className="space-y-1 text-muted-foreground">
-                      <li>• Your seed phrase is the ONLY way to recover your wallet</li>
-                      <li>• Write it down on paper and store it securely offline</li>
-                      <li>• Never share your seed phrase with anyone</li>
-                      <li>• You'll need to confirm your backup before proceeding</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
+              <Alert tone="warning" size="lg" icon={AlertCircle} title="Important Security Information" className="text-left">
+                <ul className="mt-2 space-y-1">
+                  <li>• Your seed phrase is the ONLY way to recover your wallet</li>
+                  <li>• Write it down on paper and store it securely offline</li>
+                  <li>• Never share your seed phrase with anyone</li>
+                  <li>• You'll need to confirm your backup before proceeding</li>
+                </ul>
+              </Alert>
 
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
                 <button

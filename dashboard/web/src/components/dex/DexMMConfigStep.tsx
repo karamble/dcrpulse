@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { AlertCircle, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import {
   getDexWallets,
   getMMAvailableBalances,
@@ -39,6 +39,7 @@ import {
   type QuickDraft,
 } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 // DexMMConfigStep is step 3 of the wizard: configure the strategy. It offers a
 // Quick mode (sliders that derive symmetric placements) and an Advanced mode
@@ -363,10 +364,7 @@ export const DexMMConfigStep = ({
       </div>
 
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       {running && (

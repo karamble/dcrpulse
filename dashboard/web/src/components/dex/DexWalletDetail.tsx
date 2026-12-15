@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Lock, Unlock, RefreshCw, Power, Plus, QrCode, X } from 'lucide-react';
+import { Lock, Unlock, RefreshCw, Power, Plus, QrCode, X } from 'lucide-react';
 import { CopyButton } from '../common/CopyButton';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -32,6 +32,7 @@ import { CoinIcon } from './CoinIcon';
 import { DexWalletSend } from './DexWalletSend';
 import { DexWalletTxHistory } from './DexWalletTxHistory';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="p-4 rounded-xl bg-gradient-card border border-border/50 space-y-2">
@@ -228,10 +229,7 @@ export const DexWalletDetail = ({
       </div>
 
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -269,13 +267,10 @@ export const DexWalletDetail = ({
                 <CopyButton text={addr} label="Copy" iconOnly className="p-1.5 rounded-md hover:bg-background/60 shrink-0" iconClassName="h-4 w-4" />
               </div>
               {canNewAddress && addrUsed && (
-                <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span>
-                    This address has already been used. Generate a new one to avoid address reuse,
-                    which harms your privacy.
-                  </span>
-                </div>
+                <Alert tone="warning" size="sm">
+                  This address has already been used. Generate a new one to avoid address reuse,
+                  which harms your privacy.
+                </Alert>
               )}
               {canNewAddress && (
                 <button

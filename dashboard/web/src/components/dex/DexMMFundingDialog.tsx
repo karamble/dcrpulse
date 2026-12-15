@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Wallet, X } from 'lucide-react';
+import { Wallet, X } from 'lucide-react';
 import {
   getDexWallets,
   getMMAvailableBalances,
@@ -19,6 +19,7 @@ import { fmtAmt } from './dexFormat';
 import { toAtoms } from './dexMMConfig';
 import { suggestedAllocation, autoRebalanceSettings } from './dexMMAlloc';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 // DexMMFundingDialog collects the allocation for starting a bot. Per v1.0.6,
 // allocation is supplied at start time (mm.StartConfig), not stored in the bot
@@ -224,10 +225,7 @@ export const DexMMFundingDialog = ({
       </div>
 
       {(err || error) && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err ?? error}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err ?? error}</Alert>
       )}
 
       <div className="flex gap-2 justify-end">

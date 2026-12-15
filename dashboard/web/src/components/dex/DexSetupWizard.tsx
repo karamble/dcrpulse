@@ -3,10 +3,11 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, KeyRound, ShieldCheck } from 'lucide-react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import { initDex, unlockDex } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
 
 interface DexSetupWizardProps {
   mode: 'needs-init' | 'needs-unlock';
@@ -127,10 +128,7 @@ export const DexSetupWizard = ({ mode, onReady }: DexSetupWizardProps) => {
           )}
 
           {err && (
-            <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
+            <Alert tone="error" className="break-words">{err}</Alert>
           )}
 
           <button

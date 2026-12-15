@@ -41,6 +41,7 @@ import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../bisonrelayNick';
 import { Modal } from '../../common/Modal';
+import { Alert } from '../../common/Alert';
 
 // GroupSubNav is the per-group sliding sidebar (mirror of
 // BisonrelayUserSubNav for contacts). Admin-only actions are gated on
@@ -154,10 +155,7 @@ export const GroupSubNav = ({
         </header>
 
         {err && (
-          <div className="m-3 p-2 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-1.5">
-            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            <span className="break-words">{err}</span>
-          </div>
+          <Alert tone="error" size="sm" className="m-3 break-words">{err}</Alert>
         )}
 
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-3">

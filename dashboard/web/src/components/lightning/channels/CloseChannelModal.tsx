@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AlertCircle, AlertTriangle, X } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import { LightningChannel, closeLightningChannel } from '../../../services/lightningApi';
 import { apiError } from '../../../utils/apiError';
 import { Modal } from '../../common/Modal';
+import { Alert } from '../../common/Alert';
 
 interface Props {
   channel: LightningChannel;
@@ -50,10 +51,7 @@ export const CloseChannelModal = ({ channel, onClose, onClosed }: Props) => {
             : 'Negotiate a cooperative close with the counterparty. Funds become spendable on-chain after the close transaction confirms.'}
         </p>
         {force && (
-          <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-            <span>Force-close is only appropriate when the peer is unreachable.</span>
-          </div>
+          <Alert tone="warning">Force-close is only appropriate when the peer is unreachable.</Alert>
         )}
         <div className="text-xs text-muted-foreground font-mono break-all">
           {channel.channelPoint}

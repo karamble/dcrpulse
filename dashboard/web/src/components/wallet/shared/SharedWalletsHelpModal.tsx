@@ -2,8 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { Info, Users, X } from 'lucide-react';
+import { Users, X } from 'lucide-react';
 import { Modal } from '../../common/Modal';
+import { Alert } from '../../common/Alert';
 
 // SharedWalletsHelpModal explains what shared wallets are and the
 // account limitation that applies when restoring a backup card on a
@@ -60,16 +61,13 @@ export const SharedWalletsHelpModal = ({ onClose }: { onClose: () => void }) => 
           </p>
         </div>
 
-        <div className="rounded-lg bg-primary/10 border border-primary/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-          <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-          <span>
-            <span className="font-medium">Good practice:</span> run shared
-            wallets in a wallet dedicated to them, and keep at most 10 per
-            wallet. Low account numbers restore effortlessly after a reseed;
-            import backup cards only after the wallet has finished account
-            discovery.
-          </span>
-        </div>
+        <Alert tone="info">
+          <span className="font-medium">Good practice:</span> run shared
+          wallets in a wallet dedicated to them, and keep at most 10 per
+          wallet. Low account numbers restore effortlessly after a reseed;
+          import backup cards only after the wallet has finished account
+          discovery.
+        </Alert>
       </div>
     </Modal>
   );

@@ -3,13 +3,14 @@
 // license that can be found in the LICENSE file.
 
 import { useState, useEffect } from 'react';
-import { X, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { X, CheckCircle, Loader2 } from 'lucide-react';
 import { importXpub, getAccounts } from '../services/api';
 import { useWalletReady } from '../hooks/useWalletReady';
 import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { apiError } from '../utils/apiError';
 import { Modal } from './common/Modal';
+import { Alert } from './common/Alert';
 
 // Reserved system accounts that other daemons / dcrwallet bind to by name and
 // must never be reused for an imported xpub. Mirrors services.IsReservedAccountName.
@@ -225,26 +226,16 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
         {/* Error Message */}
         {error && (
-          <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-red-500">Import Failed</p>
-              <p className="text-sm text-red-500/80 mt-1">{error}</p>
-            </div>
-          </div>
+          <Alert tone="error" size="lg" title="Import Failed">
+            <p className="mt-1">{error}</p>
+          </Alert>
         )}
 
         {/* Success Message */}
         {success && (
-          <div className="p-4 rounded-lg bg-success/10 border border-success/20 flex items-start gap-3">
-            <CheckCircle className="h-5 w-5 text-success flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-success">Import Successful!</p>
-              <p className="text-sm text-success/80 mt-1">
-                Starting blockchain rescan to find your transactions...
-              </p>
-            </div>
-          </div>
+          <Alert tone="success" size="lg" title="Import Successful!">
+            <p className="mt-1">Starting blockchain rescan to find your transactions...</p>
+          </Alert>
         )}
 
         {/* Info Box */}

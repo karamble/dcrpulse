@@ -7,6 +7,7 @@ import { X, Trash2, AlertTriangle } from 'lucide-react';
 import { CopyButton } from '../common/CopyButton';
 import { AddressBookmark, addBookmark, updateBookmark, deleteBookmark } from '../../services/bookmarkService';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 interface BookmarkModalProps {
   address: string;
@@ -135,41 +136,29 @@ export const BookmarkModal = ({ address, isOpen, onClose, existingBookmark, onSa
         </div>
 
         {/* Error Message */}
-        {error && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+        {error && <Alert tone="error">{error}</Alert>}
 
         {/* Delete Confirmation */}
         {showDeleteConfirm && (
-          <div className="p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-sm font-medium text-destructive mb-2">
-                  Are you sure you want to delete this bookmark?
-                </p>
-                <p className="text-xs text-muted-foreground mb-3">
-                  This action cannot be undone.
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleDelete}
-                    className="px-4 py-2 bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors text-sm font-medium"
-                  >
-                    Delete
-                  </button>
-                  <button
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="px-4 py-2 bg-muted/20 rounded-lg hover:bg-muted/30 transition-colors text-sm"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
+          <Alert tone="error" size="lg" icon={AlertTriangle} title="Are you sure you want to delete this bookmark?">
+            <p className="mt-2 mb-3 text-xs text-muted-foreground">
+              This action cannot be undone.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={handleDelete}
+                className="px-4 py-2 bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors text-sm font-medium"
+              >
+                Delete
+              </button>
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                className="px-4 py-2 bg-muted/20 rounded-lg hover:bg-muted/30 transition-colors text-sm"
+              >
+                Cancel
+              </button>
             </div>
-          </div>
+          </Alert>
         )}
       </div>
 

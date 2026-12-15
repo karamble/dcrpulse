@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowDownUp, X } from 'lucide-react';
+import { ArrowDownUp, X } from 'lucide-react';
 import {
   getMMAvailableBalances,
   updateRunningMMBotInventory,
@@ -16,6 +16,7 @@ import { fmtAmt } from './dexFormat';
 import { toAtoms } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 // DexMMInventoryDialog moves funds between a running bot's allocation and the
 // wallet without stopping it, which is the point: a stop cancels the bot's book
@@ -179,10 +180,7 @@ export const DexMMInventoryDialog = ({
       </p>
 
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       <div className="flex gap-2 justify-end">

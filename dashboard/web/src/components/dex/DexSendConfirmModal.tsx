@@ -3,12 +3,13 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, AlertTriangle, Loader2, Lock, X } from 'lucide-react';
+import { AlertCircle, Loader2, Lock, X } from 'lucide-react';
 import { estimateDexSendFee, sendDexWallet, type DexSendFee } from '../../services/dcrdexApi';
 import { fmtAmt } from './dexFormat';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 interface Props {
   assetID: number;
@@ -120,10 +121,7 @@ export const DexSendConfirmModal = ({ assetID, symbol, address, value, decimals,
           {fee && !fee.validAddress && <p className="text-[11px] text-warning">The address may be invalid.</p>}
         </div>
 
-        <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>This spends real funds and cannot be undone.</span>
-        </div>
+        <Alert tone="warning" size="sm">This spends real funds and cannot be undone.</Alert>
 
         <div>
           <label className="block text-xs text-muted-foreground mb-1" htmlFor="dex-send-pass">

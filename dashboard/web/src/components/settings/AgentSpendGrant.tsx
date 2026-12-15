@@ -25,6 +25,7 @@ import { ConfigSection, domainLabels, domainLabel } from './ConfigSection';
 import { isReservedAccount } from '../accounts/AccountRow';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
 
 interface Props {
   agentId: string;
@@ -240,9 +241,7 @@ export const AgentSpendGrant = ({ agentId, grant, accounts, scopes, onChanged }:
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/40 p-2 text-xs text-destructive">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> {error}
-        </div>
+        <Alert tone="error" size="sm" icon={AlertTriangle}>{error}</Alert>
       )}
 
       {!editing && !grant && (

@@ -10,6 +10,7 @@ import { LibraryView } from '../components/timestamp/LibraryView';
 import { VerifyView } from '../components/timestamp/VerifyView';
 import { RecordDetail } from '../components/timestamp/RecordDetail';
 import { NextAnchor } from '../components/timestamp/NextAnchor';
+import { Alert } from '../components/common/Alert';
 
 type Tab = 'stamp' | 'library' | 'verify';
 
@@ -67,9 +68,9 @@ export const TimestampPage = () => {
       </div>
 
       {status && !status.enabled && (
-        <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm text-warning">
-          dcrtime requests are disabled. Enable them under Settings → Privacy to submit and verify timestamps.
-        </div>
+        <Alert tone="warning" icon={null}>
+          dcrtime requests are disabled. Enable them under Settings &gt; Privacy to submit and verify timestamps.
+        </Alert>
       )}
 
       <div className="flex gap-1 overflow-x-auto -mx-3 px-3 pb-1">

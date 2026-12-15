@@ -16,6 +16,7 @@ import { convQty, fmtAmt } from './dexFormat';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
 import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 // DexAccelerateModal lifts an order's stuck swap chain by broadcasting a child
 // transaction that pays for its parents. Mirrors bisonw's accelerate form: the
@@ -180,14 +181,14 @@ export const DexAccelerateModal = ({
 
       {pre && !txID && early && (
         <div className="px-5 pb-5 space-y-4">
-          <div className="rounded-md bg-warning/10 border border-warning/40 p-3 text-xs text-foreground">
+          <Alert tone="warning" icon={null}>
             {pre.earlyAcceleration?.wasAccelerated
               ? `You accelerated this order only ${Math.floor((pre.earlyAcceleration?.timePast ?? 0) / 60)} minutes ago.`
               : `Your oldest unconfirmed swap was submitted only ${Math.floor((pre.earlyAcceleration?.timePast ?? 0) / 60)} minutes ago.`}{' '}
             Accelerating again will not harm the order, but it may waste money. It only helps if
             the rate is too low to be mined, not if blocks are just slow. Check a block explorer
             first.
-          </div>
+          </Alert>
           <div className="flex justify-between gap-2">
             <button
               type="button"

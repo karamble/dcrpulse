@@ -1,4 +1,5 @@
-import { AlertTriangle, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
+import { Alert } from '../../common/Alert';
 
 interface Props {
   onAcknowledge: () => void;
@@ -18,12 +19,8 @@ export const LightningDisclaimer = ({ onAcknowledge }: Props) => (
       please read the following carefully.
     </p>
 
-    <div className="rounded-lg bg-warning/10 border border-warning/30 p-4 space-y-2">
-      <div className="flex items-center gap-2 text-warning font-semibold text-sm">
-        <AlertTriangle className="h-4 w-4" />
-        Lightning is experimental
-      </div>
-      <ul className="text-xs text-foreground/80 list-disc list-inside space-y-1">
+    <Alert tone="warning" size="lg" title="Lightning is experimental">
+      <ul className="mt-2 text-xs list-disc list-inside space-y-1">
         <li>
           Funds locked into Lightning channels are at risk of partial or
           full loss if a counterparty misbehaves and you do not have a
@@ -43,7 +40,7 @@ export const LightningDisclaimer = ({ onAcknowledge }: Props) => (
           happens via the SCB backup mechanism.
         </li>
       </ul>
-    </div>
+    </Alert>
 
     <p className="text-sm text-muted-foreground">
       Continuing will create a new dcrwallet account named{' '}

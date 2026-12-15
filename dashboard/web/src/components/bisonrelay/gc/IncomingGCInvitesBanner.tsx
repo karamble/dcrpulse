@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Info, Loader2, LogOut, MessageSquare, Users, X } from 'lucide-react';
+import { Loader2, LogOut, MessageSquare, Users, X } from 'lucide-react';
 import {
   acceptBisonrelayGCInvite,
   dismissBisonrelayBlockedReinvite,
@@ -13,6 +13,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { useBisonrelayLive } from '../BisonrelayLiveProvider';
 import { apiError } from '../../../utils/apiError';
+import { Alert } from '../../common/Alert';
 
 interface PendingGCInvite {
   iid: number;
@@ -174,28 +175,25 @@ export const IncomingGCInvitesBanner = ({
   return (
     <div className="space-y-2 mb-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-xs text-destructive break-words">
-          {err}
-        </div>
+        <Alert tone="error" icon={null} className="break-words">{err}</Alert>
       )}
       {leftHints.map((b) => (
-        <div
+        <Alert
           key={`hint-${b.gcid}`}
-          className="rounded-lg bg-primary/10 border border-primary/30 p-3 flex items-center gap-3 text-xs"
+          tone="info"
+          action={
+            <button
+              type="button"
+              onClick={() => dismissHint(b.gcid)}
+              className="px-2.5 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30 inline-flex items-center gap-1.5"
+            >
+              <X className="h-3 w-3" /> Dismiss
+            </button>
+          }
         >
-          <Info className="h-4 w-4 text-primary shrink-0" />
-          <div className="flex-1 min-w-0">
-            Stale copy of {b.name || '(unnamed)'} removed. Ask{' '}
-            {b.fromNick || b.from.slice(0, 12)} for a new invite; it will show up here.
-          </div>
-          <button
-            type="button"
-            onClick={() => dismissHint(b.gcid)}
-            className="px-2.5 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30 inline-flex items-center gap-1.5"
-          >
-            <X className="h-3 w-3" /> Dismiss
-          </button>
-        </div>
+          Stale copy of {b.name || '(unnamed)'} removed. Ask{' '}
+          {b.fromNick || b.from.slice(0, 12)} for a new invite; it will show up here.
+        </Alert>
       ))}
       {blocked.map((b) => (
         <div
