@@ -14,6 +14,7 @@ import { PassphraseModal } from '../PassphraseModal';
 import { createMsigWallet, MsigInvitee } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../../bisonrelay/bisonrelayNick';
+import { Modal } from '../../common/Modal';
 
 type Step = 'scheme' | 'cosigners' | 'review';
 
@@ -120,8 +121,11 @@ export const SharedWalletCreateWizard = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-2xl mx-4 rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
+    <>
+      <Modal
+        onClose={onClose}
+        className="w-full max-w-2xl rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
+      >
         <div className="p-6 border-b border-border/50 flex items-center gap-3">
           <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
             <Users className="h-5 w-5 text-primary" />
@@ -395,7 +399,7 @@ export const SharedWalletCreateWizard = ({
             </button>
           )}
         </div>
-      </div>
+      </Modal>
 
       <PassphraseModal
         isOpen={askPass}
@@ -406,7 +410,7 @@ export const SharedWalletCreateWizard = ({
         onSubmit={submit}
         onClose={() => setAskPass(false)}
       />
-    </div>
+    </>
   );
 };
 

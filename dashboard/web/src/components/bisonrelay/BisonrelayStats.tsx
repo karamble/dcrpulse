@@ -56,7 +56,7 @@ import {
   getBisonrelayStatsPosts,
 } from '../../services/bisonrelayApi';
 import { avatarDataUrl } from './bisonrelayAvatar';
-import { ConfirmActionModal } from './BisonrelayUserSubNav';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { formatBytes } from '../../utils/bytes';
 import { BrSidebar } from './BrSidebar';
 import { apiError } from '../../utils/apiError';
@@ -89,7 +89,7 @@ export const formatDCR = (matoms: number, digits = 4): string => {
 };
 
 const formatNs = (ns: number): string => {
-  if (!ns) return '–';
+  if (!ns) return '-';
   if (ns < 1e3) return `${ns}ns`;
   if (ns < 1e6) return `${(ns / 1e3).toFixed(1)}µs`;
   if (ns < 1e9) return `${(ns / 1e6).toFixed(1)}ms`;
@@ -106,9 +106,9 @@ const formatDuration = (sec: number): string => {
 };
 
 export const relativeTime = (iso?: string): string => {
-  if (!iso) return '–';
+  if (!iso) return '-';
   const t = Date.parse(iso);
-  if (!t || Number.isNaN(t) || t < 0) return '–';
+  if (!t || Number.isNaN(t) || t < 0) return '-';
   const now = Date.now();
   const delta = Math.max(0, Math.floor((now - t) / 1000));
   if (delta < 60) return 'just now';
@@ -492,7 +492,7 @@ const OverviewView = () => {
         <HeroCard
           icon={Wifi}
           label="Uptime"
-          value={uptime > 0 ? formatDuration(uptime) : '–'}
+          value={uptime > 0 ? formatDuration(uptime) : '-'}
           hint={
             data.rmq_p50_ns > 0
               ? `p50 RTT ${formatNs(data.rmq_p50_ns)}`
@@ -546,7 +546,7 @@ const OverviewView = () => {
                 LN node
               </div>
               <div className="font-mono break-all text-[11px] text-foreground/90">
-                {data.server_node || '–'}
+                {data.server_node || '-'}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
@@ -565,7 +565,7 @@ const OverviewView = () => {
                 <div className="font-mono text-foreground/90">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
                     ? relativeTime(data.connected_at)
-                    : '–'}
+                    : '-'}
                 </div>
               </div>
             </div>
@@ -767,7 +767,7 @@ const PaymentsView = () => {
       )}
 
       {clearUid && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Reset payment stats for ${
             data.users.find((u) => u.uid === clearUid)?.nick || clearUid.slice(0, 12)
           }?`}
@@ -791,7 +791,7 @@ export const PaymentBreakdownDetail = ({
   breakdowns: BisonrelayPayStatsBreakdown[];
 }) => {
   // Split into "sent" (positive cost we paid out) and "received" (negative
-  // values in BR's convention) — but BR's PayStatsSummary uses positive
+  // values in BR's convention) - but BR's PayStatsSummary uses positive
   // totals for both, with the prefix being the payment-event class. We
   // surface them as a single ranked list keyed by abs(total) since the
   // prefix string already tells the user the direction.
@@ -851,7 +851,7 @@ const NetworkView = () => {
                 LN node pubkey
               </div>
               <div className="font-mono text-[11px] text-foreground/90 break-all">
-                {data.server_node || '–'}
+                {data.server_node || '-'}
               </div>
             </div>
             {data.recommended_peer && (
@@ -880,7 +880,7 @@ const NetworkView = () => {
                 <div className="text-sm font-mono">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
                     ? relativeTime(data.connected_at)
-                    : '–'}
+                    : '-'}
                 </div>
               </div>
             </div>
@@ -1064,7 +1064,7 @@ const BlockedContactsCard = () => {
       )}
 
       {confirmUid && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title="Unblock contact"
           body={`Unblock ${confirmUid.slice(0, 16)}...? This briefly reconnects Bison Relay so the change takes effect. It only clears your block list - the other person must also unblock you, and a new invite + key exchange is required to reconnect.`}
           confirmLabel="Unblock"
@@ -1203,7 +1203,7 @@ const ContactsView = () => {
 
       {openContact && (
         <SectionCard
-          title={`Ratchet details — ${displayStatsNick(openContact)}`}
+          title={`Ratchet details: ${displayStatsNick(openContact)}`}
           icon={Hash}
           action={
             <button
@@ -1232,28 +1232,28 @@ const RatchetDetail = ({ contact }: { contact: BisonrelayStatsContact }) => {
       <Detail label="Last completed KX">
         {isMeaningfulDate(contact.last_completed_kx)
           ? relativeTime(contact.last_completed_kx)
-          : '–'}
+          : '-'}
       </Detail>
       <Detail label="Last handshake attempt">
         {isMeaningfulDate(contact.last_handshake_attempt)
           ? relativeTime(contact.last_handshake_attempt!)
-          : '–'}
+          : '-'}
       </Detail>
-      <Detail label="Saved keys">{r ? `${r.nb_saved_keys}` : '–'}</Detail>
-      <Detail label="Will ratchet">{r ? (r.will_ratchet ? 'Yes' : 'No') : '–'}</Detail>
+      <Detail label="Saved keys">{r ? `${r.nb_saved_keys}` : '-'}</Detail>
+      <Detail label="Will ratchet">{r ? (r.will_ratchet ? 'Yes' : 'No') : '-'}</Detail>
       <Detail label="Last encrypted">
         {r?.last_enc_time && isMeaningfulDate(r.last_enc_time)
           ? relativeTime(r.last_enc_time)
-          : '–'}
+          : '-'}
       </Detail>
       <Detail label="Last decrypted">
         {r?.last_dec_time && isMeaningfulDate(r.last_dec_time)
           ? relativeTime(r.last_dec_time)
-          : '–'}
+          : '-'}
       </Detail>
-      <Detail label="Send RV" mono>{r?.send_rv_plain || '–'}</Detail>
-      <Detail label="Recv RV" mono>{r?.recv_rv_plain || '–'}</Detail>
-      <Detail label="Drain RV" mono>{r?.drain_rv_plain || '–'}</Detail>
+      <Detail label="Send RV" mono>{r?.send_rv_plain || '-'}</Detail>
+      <Detail label="Recv RV" mono>{r?.recv_rv_plain || '-'}</Detail>
+      <Detail label="Drain RV" mono>{r?.drain_rv_plain || '-'}</Detail>
     </div>
   );
 };

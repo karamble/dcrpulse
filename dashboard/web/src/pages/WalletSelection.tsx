@@ -14,6 +14,7 @@ import {
 import { WalletSetup } from '../components/WalletSetup';
 import { apiError } from '../utils/apiError';
 import { secretFieldProps } from '../utils/secretField';
+import { Modal } from '../components/common/Modal';
 
 interface WalletSelectionProps {
   // embedded is true when shown from an open wallet (the "Switch wallet"
@@ -76,6 +77,16 @@ export const WalletSelection = ({ embedded = false }: WalletSelectionProps) => {
     } catch (err: any) {
       setError(apiError(err, 'Failed to delete wallet.'));
     }
+  };
+
+  const cancelPassphrase = () => {
+    setPassphraseFor(null);
+    setPassphrase('');
+  };
+
+  const cancelDelete = () => {
+    setDeleting(null);
+    setDeleteConfirm('');
   };
 
   if (view === 'create') {
@@ -202,99 +213,89 @@ export const WalletSelection = ({ embedded = false }: WalletSelectionProps) => {
 
       {/* Public passphrase prompt (shown only when required) */}
       {passphraseFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-gradient-card border border-border/50 rounded-xl p-6 w-full max-w-md space-y-4">
-            <h3 className="text-lg font-semibold">Public passphrase required</h3>
-            <p className="text-sm text-muted-foreground">
-              Wallet "{passphraseFor}" is encrypted. Enter its public passphrase to open it.
-            </p>
-            <input
-              {...secretFieldProps}
-              type="password"
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              className="w-full px-4 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-              placeholder="Public passphrase"
-              autoFocus
-            />
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setPassphraseFor(null);
-                  setPassphrase('');
-                }}
-                className="flex-1 py-2 border border-border rounded-lg hover:bg-background/50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  const name = passphraseFor;
-                  setPassphraseFor(null);
-                  doSelect(name, passphrase);
-                }}
-                className="flex-1 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
-              >
-                Open
-              </button>
-            </div>
+        <Modal onClose={cancelPassphrase} className="bg-gradient-card border border-border/50 rounded-xl p-6 w-full max-w-md space-y-4">
+          <h3 className="text-lg font-semibold">Public passphrase required</h3>
+          <p className="text-sm text-muted-foreground">
+            Wallet "{passphraseFor}" is encrypted. Enter its public passphrase to open it.
+          </p>
+          <input
+            {...secretFieldProps}
+            type="password"
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+            className="w-full px-4 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+            placeholder="Public passphrase"
+            autoFocus
+          />
+          <div className="flex gap-3">
+            <button
+              onClick={cancelPassphrase}
+              className="flex-1 py-2 border border-border rounded-lg hover:bg-background/50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                const name = passphraseFor;
+                setPassphraseFor(null);
+                doSelect(name, passphrase);
+              }}
+              className="flex-1 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
+            >
+              Open
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Delete confirmation */}
       {deleting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-gradient-card border border-border/50 rounded-xl p-6 w-full max-w-md space-y-4">
-            <h3 className="text-lg font-semibold text-red-500">Delete wallet "{deleting.name}"?</h3>
-            <p className="text-sm text-muted-foreground">
-              This permanently deletes the following. It cannot be undone and nothing is backed up.
-            </p>
-            <ul className="text-sm text-muted-foreground list-disc pl-5 space-y-1">
-              <li>The wallet and all of its data. Make sure you have its seed phrase.</li>
-              {deleting.hasLightning && (
-                <li>Its Lightning node. Close its channels first, or the funds in them depend on the channel backup.</li>
-              )}
-              {deleting.hasBisonRelay && (
-                <li>Its Bison Relay identity. Its contacts, chats and the identity itself cannot be recovered.</li>
-              )}
-              {deleting.hasDex && (
-                <li>Its DCRDEX profile. Export the DEX app seed first, or any fidelity bond still locked is lost.</li>
-              )}
-            </ul>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">
-                Type DELETE to confirm
-              </label>
-              <input
-                type="text"
-                value={deleteConfirm}
-                onChange={(e) => setDeleteConfirm(e.target.value)}
-                placeholder="DELETE"
-                autoComplete="off"
-                className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/50"
-              />
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setDeleting(null);
-                  setDeleteConfirm('');
-                }}
-                className="flex-1 py-2 border border-border rounded-lg hover:bg-background/50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deleting.name)}
-                disabled={deleteConfirm !== 'DELETE'}
-                className="flex-1 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Delete
-              </button>
-            </div>
+        <Modal onClose={cancelDelete} className="bg-gradient-card border border-border/50 rounded-xl p-6 w-full max-w-md space-y-4">
+          <h3 className="text-lg font-semibold text-red-500">Delete wallet "{deleting.name}"?</h3>
+          <p className="text-sm text-muted-foreground">
+            This permanently deletes the following. It cannot be undone and nothing is backed up.
+          </p>
+          <ul className="text-sm text-muted-foreground list-disc pl-5 space-y-1">
+            <li>The wallet and all of its data. Make sure you have its seed phrase.</li>
+            {deleting.hasLightning && (
+              <li>Its Lightning node. Close its channels first, or the funds in them depend on the channel backup.</li>
+            )}
+            {deleting.hasBisonRelay && (
+              <li>Its Bison Relay identity. Its contacts, chats and the identity itself cannot be recovered.</li>
+            )}
+            {deleting.hasDex && (
+              <li>Its DCRDEX profile. Export the DEX app seed first, or any fidelity bond still locked is lost.</li>
+            )}
+          </ul>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted-foreground">
+              Type DELETE to confirm
+            </label>
+            <input
+              type="text"
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              placeholder="DELETE"
+              autoComplete="off"
+              className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/50"
+            />
           </div>
-        </div>
+          <div className="flex gap-3">
+            <button
+              onClick={cancelDelete}
+              className="flex-1 py-2 border border-border rounded-lg hover:bg-background/50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => handleDelete(deleting.name)}
+              disabled={deleteConfirm !== 'DELETE'}
+              className="flex-1 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Delete
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

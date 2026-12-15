@@ -14,7 +14,7 @@ import {
 } from '../../services/bisonrelayApi';
 import { useBisonrelayLive } from './BisonrelayLiveProvider';
 import { apiError } from '../../utils/apiError';
-import { Modal } from './Modal';
+import { Modal } from '../common/Modal';
 
 const inputCls =
   'w-full px-2 py-1.5 rounded-lg bg-background border border-border/50 text-sm focus:outline-none focus:border-primary/50';
@@ -62,6 +62,7 @@ export const ContactGroupModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl p-5 space-y-4"
     >
@@ -157,6 +158,7 @@ export const GroupManagementModal = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl p-5 space-y-4"
     >

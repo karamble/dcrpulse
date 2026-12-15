@@ -7,6 +7,7 @@ import { AlertCircle, X } from 'lucide-react';
 import { cancelDexOrder, type DexMarket, type DexOrder } from '../../services/dcrdexApi';
 import { convQty, fmtAmt } from './dexFormat';
 import { apiError } from '../../utils/apiError';
+import { Modal } from '../common/Modal';
 
 const serverMsg = (e: any): string =>
   apiError(e, 'Cancel failed');
@@ -28,56 +29,54 @@ const DexCancelModal = ({ order, market, busy, err, onConfirm, onDismiss }: Moda
   const baseSym = market?.base || order.marketName.split('_')[0]?.toUpperCase() || '';
   const remaining = convQty(Math.max(0, order.quantity - order.filled), baseConv);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={busy ? undefined : onDismiss}>
-      <div className="w-full max-w-md mx-4 rounded-xl bg-card border border-border/50 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-border/50">
-          <h3 className="text-lg font-semibold">Cancel order</h3>
+    <Modal onClose={onDismiss} busy={busy} closeOnBackdrop className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-xl">
+      <div className="flex items-center justify-between p-5 border-b border-border/50">
+        <h3 className="text-lg font-semibold">Cancel order</h3>
+        <button
+          type="button"
+          onClick={onDismiss}
+          disabled={busy}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="p-5 space-y-3 text-sm">
+        <p>
+          Submit a cancel order for the remaining{' '}
+          <span className="font-mono tabular-nums font-semibold">{fmtAmt(remaining, 8)} {baseSym}</span>.
+        </p>
+        <p className="text-muted-foreground">The remaining amount may change before the cancel order is matched.</p>
+
+        {err && (
+          <div className="flex items-start gap-2 text-destructive">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span className="break-words">{err}</span>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={onDismiss}
             disabled={busy}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
+            className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
           >
-            <X className="h-5 w-5" />
+            Dismiss
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={busy}
+            className="px-4 py-2 rounded-lg bg-destructive hover:bg-destructive/90 text-white font-semibold transition-colors text-sm disabled:opacity-50"
+          >
+            {busy ? 'Submitting…' : 'Submit cancel'}
           </button>
         </div>
-
-        <div className="p-5 space-y-3 text-sm">
-          <p>
-            Submit a cancel order for the remaining{' '}
-            <span className="font-mono tabular-nums font-semibold">{fmtAmt(remaining, 8)} {baseSym}</span>.
-          </p>
-          <p className="text-muted-foreground">The remaining amount may change before the cancel order is matched.</p>
-
-          {err && (
-            <div className="flex items-start gap-2 text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onDismiss}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
-            >
-              Dismiss
-            </button>
-            <button
-              type="button"
-              onClick={onConfirm}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg bg-destructive hover:bg-destructive/90 text-white font-semibold transition-colors text-sm disabled:opacity-50"
-            >
-              {busy ? 'Submitting…' : 'Submit cancel'}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 };
 

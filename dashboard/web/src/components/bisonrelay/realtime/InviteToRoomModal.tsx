@@ -10,7 +10,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
 import { ContactList, filterContacts, useContacts, useUidSelection } from '../ContactList';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 // InviteToRoomModal lets an admin invite additional contacts to an
 // existing RTDT session, filtering out any contact already in the
@@ -50,6 +50,7 @@ export const InviteToRoomModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[85vh]"

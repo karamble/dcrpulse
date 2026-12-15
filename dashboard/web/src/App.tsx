@@ -13,6 +13,7 @@ import { IncomingCallPill } from './components/bisonrelay/realtime/IncomingCallP
 import { RealtimeToast } from './components/bisonrelay/realtime/RealtimeToast';
 import { IncomingCallsProvider } from './components/bisonrelay/realtime/IncomingCallsProvider';
 import { ThemeProvider } from './services/themes/ThemeProvider';
+import { DialogProvider } from './components/common/DialogProvider';
 import { NodeDashboard } from './pages/NodeDashboard';
 import { WalletDashboard } from './pages/WalletDashboard';
 import { WalletLayout } from './components/wallet/WalletLayout';
@@ -269,15 +270,17 @@ function AppContent() {
 function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <AuthGate>
-          <BisonrelayLiveProvider>
-            <IncomingCallsProvider>
-              <AppContent />
-            </IncomingCallsProvider>
-          </BisonrelayLiveProvider>
-        </AuthGate>
-      </BrowserRouter>
+      <DialogProvider>
+        <BrowserRouter>
+          <AuthGate>
+            <BisonrelayLiveProvider>
+              <IncomingCallsProvider>
+                <AppContent />
+              </IncomingCallsProvider>
+            </BisonrelayLiveProvider>
+          </AuthGate>
+        </BrowserRouter>
+      </DialogProvider>
     </ThemeProvider>
   );
 }

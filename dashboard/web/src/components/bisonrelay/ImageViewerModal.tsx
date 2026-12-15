@@ -2,9 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useId, useState } from 'react';
 import { Download, X } from 'lucide-react';
+import { Modal } from '../common/Modal';
 
 export interface ViewerImage {
   src: string;
@@ -22,26 +22,11 @@ export const ImageViewerModal = ({
   onClose: () => void;
 }) => {
   const [zoomed, setZoomed] = useState(false);
+  const imgId = useId();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  // Render through a portal to document.body: the lightbox is position:fixed,
-  // and any ancestor with a backdrop-filter or transform creates a containing
-  // block that would trap the overlay inside the card instead of covering the
-  // viewport.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
-      role="dialog"
-      aria-label={image.name}
-    >
+  // A display:contents panel lays the image out on the backdrop; a click beside it closes.
+  return (
+    <Modal onClose={onClose} closeOnBackdrop backdrop="dark" labelledBy={imgId} className="contents">
       {zoomed ? (
         <div className="absolute inset-0 overflow-auto" onClick={onClose}>
           <div
@@ -49,6 +34,7 @@ export const ImageViewerModal = ({
             onClick={onClose}
           >
             <img
+              id={imgId}
               src={image.src}
               alt={image.name}
               onClick={(e) => {
@@ -61,6 +47,7 @@ export const ImageViewerModal = ({
         </div>
       ) : (
         <img
+          id={imgId}
           src={image.src}
           alt={image.name}
           onClick={(e) => {
@@ -90,7 +77,6 @@ export const ImageViewerModal = ({
           <X className="h-4 w-4" />
         </button>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 };

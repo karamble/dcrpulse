@@ -18,6 +18,7 @@ import {
 } from '../../../services/lightningApi';
 import { formatAtomsDcr, parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
+import { Modal } from '../../common/Modal';
 
 interface Props {
   onClose: () => void;
@@ -155,271 +156,273 @@ export const RequestLiquidityModal = ({ onClose, onSuccess }: Props) => {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-lg mx-4 rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <h3 className="text-lg font-semibold">
-            {step === 'confirm'
-              ? 'Confirm LN Payment to Open Receive Channel'
-              : 'Request Inbound Channel'}
-          </h3>
-          <button
-            onClick={onClose}
-            disabled={submitting}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+    <Modal
+      onClose={onClose}
+      busy={submitting}
+      className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
+    >
+      <div className="flex items-center justify-between p-6 border-b border-border/50">
+        <h3 className="text-lg font-semibold">
+          {step === 'confirm'
+            ? 'Confirm LN Payment to Open Receive Channel'
+            : 'Request Inbound Channel'}
+        </h3>
+        <button
+          onClick={onClose}
+          disabled={submitting}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {step === 'form' && (
-          <div className="p-6 space-y-4">
-            <p className="text-sm text-muted-foreground">
-              The wallet needs channels with inbound capacity to receive
-              payments from other users. A liquidity provider opens a channel
-              back to this node for a small fee.
-            </p>
-            {balance && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {stat('Outbound', formatAtomsDcr(balance.channelLocal))}
-                {stat('Inbound', formatAtomsDcr(balance.channelRemote))}
-                {stat('Pending', formatAtomsDcr(balance.channelPending))}
-                {stat('Channels', openChannels === null ? '...' : String(openChannels))}
-              </div>
-            )}
-            {balance && balance.channelLocal === 0 && (
-              <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-                <span>You need outbound capacity to pay the provider's fee.</span>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Add Inbound Capacity (DCR)</label>
-              <input
-                type="number"
-                step="0.00000001"
-                min="0.00001"
-                value={amountDcr}
-                onChange={(e) => setAmountDcr(e.target.value)}
-                placeholder="0.01"
-                disabled={submitting}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-50"
-              />
-              {amountDcr && amount.error && (
-                <p className="mt-1 text-xs text-destructive">{amount.error}</p>
-              )}
+      {step === 'form' && (
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            The wallet needs channels with inbound capacity to receive
+            payments from other users. A liquidity provider opens a channel
+            back to this node for a small fee.
+          </p>
+          {balance && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {stat('Outbound', formatAtomsDcr(balance.channelLocal))}
+              {stat('Inbound', formatAtomsDcr(balance.channelRemote))}
+              {stat('Pending', formatAtomsDcr(balance.channelPending))}
+              {stat('Channels', openChannels === null ? '...' : String(openChannels))}
             </div>
-            <button
-              type="button"
-              onClick={() => setAdvancedOpen((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
-              />
-              Advanced
-            </button>
-            {advancedOpen && (
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">LP Server Address</label>
-                  <input
-                    type="text"
-                    value={server}
-                    onChange={(e) => setServer(e.target.value)}
-                    placeholder="https://lpd-server:port"
-                    disabled={submitting}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm font-mono focus:outline-none focus:border-primary disabled:opacity-50"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">LP Server Cert (PEM)</label>
-                  <textarea
-                    rows={6}
-                    value={certPem}
-                    onChange={(e) => setCertPem(e.target.value)}
-                    disabled={submitting}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-xs font-mono focus:outline-none focus:border-primary disabled:opacity-50 resize-y"
-                  />
-                </div>
-              </div>
-            )}
-            {error && (
-              <div className="flex items-start gap-2 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span className="break-words">{error}</span>
-              </div>
-            )}
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={onClose}
-                disabled={submitting}
-                className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={runRequest}
-                disabled={submitting || !!amount.error || chanSizeAtoms < 1000}
-                className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-              >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {submitting ? 'Fetching policy...' : 'Continue'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 'waiting' && (
-          <div className="p-6 space-y-4">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Fetching the provider's policy. Nothing is paid yet.</span>
-            </div>
-            {error && (
-              <div className="flex items-start gap-2 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span className="break-words">{error}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {step === 'confirm' && prompt && (
-          <div className="p-6 space-y-4">
-            <p className="text-sm">
-              You pay the provider{' '}
-              <span className="font-semibold tabular-nums">
-                {formatAtomsDcr(prompt.quote.estimatedFeeAtoms)}
-              </span>{' '}
-              over Lightning, plus the routing fee to reach it. In return the
-              provider opens a{' '}
-              <span className="font-semibold tabular-nums">
-                {formatAtomsDcr(prompt.quote.chanSizeAtoms)}
-              </span>{' '}
-              channel back to this node. The channel amount is the provider's
-              own funds and is not taken from your balance.
-            </p>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Leaves your balance</span>
-                <span className="font-semibold tabular-nums">
-                  {formatAtomsDcr(prompt.quote.estimatedFeeAtoms)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Inbound capacity gained</span>
-                <span className="font-medium tabular-nums">{formatAtomsDcr(prompt.quote.chanSizeAtoms)}</span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Minimum channel lifetime</span>
-                <span className="font-medium">
-                  {humanizeSeconds(prompt.quote.minChanLifetimeSeconds)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span className="text-muted-foreground">Max channels per node</span>
-                <span className="font-medium tabular-nums">{prompt.quote.maxNbChannels}</span>
-              </div>
-            </div>
-            <div className="space-y-1 text-xs text-muted-foreground">
-              <div>Server node</div>
-              <div className="font-mono break-all text-foreground/80">{prompt.quote.node}</div>
-              {prompt.quote.addresses.length > 0 && (
-                <div className="font-mono break-all">{prompt.quote.addresses.join(', ')}</div>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              This is the provider's live quote. It is paid only if you accept,
-              and the request is dropped in {secondsLeft}s if you do not answer.
-            </p>
+          )}
+          {balance && balance.channelLocal === 0 && (
             <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
               <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-              <span>
-                The provider may close the channel after the minimum lifetime
-                if not enough payments flow through it. The channel becomes
-                active after up to 6 confirmations.
+              <span>You need outbound capacity to pay the provider's fee.</span>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Add Inbound Capacity (DCR)</label>
+            <input
+              type="number"
+              step="0.00000001"
+              min="0.00001"
+              value={amountDcr}
+              onChange={(e) => setAmountDcr(e.target.value)}
+              placeholder="0.01"
+              disabled={submitting}
+              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-50"
+            />
+            {amountDcr && amount.error && (
+              <p className="mt-1 text-xs text-destructive">{amount.error}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+            />
+            Advanced
+          </button>
+          {advancedOpen && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">LP Server Address</label>
+                <input
+                  type="text"
+                  value={server}
+                  onChange={(e) => setServer(e.target.value)}
+                  placeholder="https://lpd-server:port"
+                  disabled={submitting}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm font-mono focus:outline-none focus:border-primary disabled:opacity-50"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">LP Server Cert (PEM)</label>
+                <textarea
+                  rows={6}
+                  value={certPem}
+                  onChange={(e) => setCertPem(e.target.value)}
+                  disabled={submitting}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-xs font-mono focus:outline-none focus:border-primary disabled:opacity-50 resize-y"
+                />
+              </div>
+            </div>
+          )}
+          {error && (
+            <div className="flex items-start gap-2 text-sm text-destructive">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="break-words">{error}</span>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              onClick={onClose}
+              disabled={submitting}
+              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={runRequest}
+              disabled={submitting || !!amount.error || chanSizeAtoms < 1000}
+              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {submitting ? 'Fetching policy...' : 'Continue'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'waiting' && (
+        <div className="p-6 space-y-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Fetching the provider's policy. Nothing is paid yet.</span>
+          </div>
+          {error && (
+            <div className="flex items-start gap-2 text-sm text-destructive">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="break-words">{error}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 'confirm' && prompt && (
+        <div className="p-6 space-y-4">
+          <p className="text-sm">
+            You pay the provider{' '}
+            <span className="font-semibold tabular-nums">
+              {formatAtomsDcr(prompt.quote.estimatedFeeAtoms)}
+            </span>{' '}
+            over Lightning, plus the routing fee to reach it. In return the
+            provider opens a{' '}
+            <span className="font-semibold tabular-nums">
+              {formatAtomsDcr(prompt.quote.chanSizeAtoms)}
+            </span>{' '}
+            channel back to this node. The channel amount is the provider's
+            own funds and is not taken from your balance.
+          </p>
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Leaves your balance</span>
+              <span className="font-semibold tabular-nums">
+                {formatAtomsDcr(prompt.quote.estimatedFeeAtoms)}
               </span>
             </div>
-            {error && (
+            <div className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Inbound capacity gained</span>
+              <span className="font-medium tabular-nums">{formatAtomsDcr(prompt.quote.chanSizeAtoms)}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Minimum channel lifetime</span>
+              <span className="font-medium">
+                {humanizeSeconds(prompt.quote.minChanLifetimeSeconds)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Max channels per node</span>
+              <span className="font-medium tabular-nums">{prompt.quote.maxNbChannels}</span>
+            </div>
+          </div>
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <div>Server node</div>
+            <div className="font-mono break-all text-foreground/80">{prompt.quote.node}</div>
+            {prompt.quote.addresses.length > 0 && (
+              <div className="font-mono break-all">{prompt.quote.addresses.join(', ')}</div>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            This is the provider's live quote. It is paid only if you accept,
+            and the request is dropped in {secondsLeft}s if you do not answer.
+          </p>
+          <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+            <span>
+              The provider may close the channel after the minimum lifetime
+              if not enough payments flow through it. The channel becomes
+              active after up to 6 confirmations.
+            </span>
+          </div>
+          {error && (
+            <div className="flex items-start gap-2 text-sm text-destructive">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="break-words">{error}</span>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              onClick={() => {
+                setError(null);
+                answerPrompt(false);
+              }}
+              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm"
+            >
+              Back
+            </button>
+            <button
+              onClick={() => answerPrompt(true)}
+              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition"
+            >
+              Pay
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'progress' && (
+        <div className="p-6 space-y-4">
+          {submitting ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Paying invoice and waiting for the provider's channel...</span>
+            </div>
+          ) : result ? (
+            <div className="space-y-3">
+              <p className="text-sm font-medium text-success">Inbound channel requested</p>
+              <div className="text-xs text-muted-foreground font-mono break-all">
+                {result.channelPoint}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Capacity {formatAtomsDcr(result.capacityAtoms)}. The channel becomes
+                active after confirmations.
+              </p>
+            </div>
+          ) : (
+            error && (
               <div className="flex items-start gap-2 text-sm text-destructive">
                 <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
                 <span className="break-words">{error}</span>
               </div>
-            )}
-            <div className="flex justify-end gap-2 pt-2">
+            )
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            {!submitting && !result && (
               <button
                 onClick={() => {
+                  // Back to the form, not to the confirmation: that prompt
+                  // belonged to a request that has already ended.
                   setError(null);
-                  answerPrompt(false);
+                  setStep('form');
                 }}
                 className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm"
               >
                 Back
               </button>
-              <button
-                onClick={() => answerPrompt(true)}
-                className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition"
-              >
-                Pay
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 'progress' && (
-          <div className="p-6 space-y-4">
-            {submitting ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Paying invoice and waiting for the provider's channel...</span>
-              </div>
-            ) : result ? (
-              <div className="space-y-3">
-                <p className="text-sm font-medium text-success">Inbound channel requested</p>
-                <div className="text-xs text-muted-foreground font-mono break-all">
-                  {result.channelPoint}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Capacity {formatAtomsDcr(result.capacityAtoms)}. The channel becomes
-                  active after confirmations.
-                </p>
-              </div>
-            ) : (
-              error && (
-                <div className="flex items-start gap-2 text-sm text-destructive">
-                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span className="break-words">{error}</span>
-                </div>
-              )
             )}
-            <div className="flex justify-end gap-2 pt-2">
-              {!submitting && !result && (
-                <button
-                  onClick={() => {
-                    // Back to the form, not to the confirmation: that prompt
-                    // belonged to a request that has already ended.
-                    setError(null);
-                    setStep('form');
-                  }}
-                  className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm"
-                >
-                  Back
-                </button>
-              )}
-              {!submitting && (
-                <button
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
-                >
-                  Done
-                </button>
-              )}
-            </div>
+            {!submitting && (
+              <button
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
+              >
+                Done
+              </button>
+            )}
           </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </Modal>
   );
 };

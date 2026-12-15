@@ -22,6 +22,7 @@ import {
 import { downloadBlob } from '../../utils/files';
 import { toDcr } from '../../utils/amounts';
 import { BigAmount } from '../common/BigAmount';
+import { useAlert, useConfirm } from '../common/DialogProvider';
 
 interface TreasuryPaymentsCardProps {
   // Bumped when a scan or snapshot sync writes new TSpends to localStorage.
@@ -29,6 +30,8 @@ interface TreasuryPaymentsCardProps {
 }
 
 export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardProps) => {
+  const confirmAction = useConfirm();
+  const showAlert = useAlert();
   const [localStats, setLocalStats] = useState(() => getTreasuryStats());
   const [storedTSpends, setStoredTSpends] = useState<TSpendRecord[]>(() => getAllTSpends());
   const [importText, setImportText] = useState('');
@@ -52,35 +55,39 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
 
   const handleImport = () => {
     if (!importText.trim()) {
-      alert('Please paste JSON data to import');
+      void showAlert({ title: 'Nothing to import', body: 'Paste JSON data to import.' });
       return;
     }
 
     const result = importTreasuryData(importText);
     if (result.success) {
-      alert('Treasury data imported');
+      void showAlert({ title: 'Import complete', body: 'Treasury data imported.' });
       setImportText('');
       setShowImport(false);
       setLocalStats(getTreasuryStats());
       setStoredTSpends(getAllTSpends());
     } else {
-      alert(`Import failed: ${result.error}`);
+      void showAlert({ title: 'Import failed', body: `Import failed: ${result.error}` });
     }
   };
 
-  const handleClearDatabase = () => {
-    if (!confirm('Are you sure you want to clear all stored treasury data?\n\nThis deletes the locally stored treasury records; the shipped snapshot reloads with the page. This action cannot be undone.')) {
-      return;
-    }
+  const handleClearDatabase = async () => {
+    const ok = await confirmAction({
+      title: 'Clear treasury data?',
+      body: 'This deletes the locally stored treasury records; the shipped snapshot reloads with the page. This action cannot be undone.',
+      confirmLabel: 'Clear',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     try {
       clearTreasuryData();
       setLocalStats(getTreasuryStats());
       setStoredTSpends(getAllTSpends());
-      alert('Treasury database cleared successfully');
+      void showAlert({ title: 'Treasury data cleared', body: 'Treasury database cleared successfully.' });
     } catch (error) {
       console.error('Failed to clear treasury data:', error);
-      alert('Failed to clear treasury database');
+      void showAlert({ title: 'Clear failed', body: 'Failed to clear treasury database.' });
     }
   };
 

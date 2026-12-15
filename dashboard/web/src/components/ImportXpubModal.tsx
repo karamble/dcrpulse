@@ -9,6 +9,7 @@ import { useWalletReady } from '../hooks/useWalletReady';
 import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { apiError } from '../utils/apiError';
+import { Modal } from './common/Modal';
 
 // Reserved system accounts that other daemons / dcrwallet bind to by name and
 // must never be reused for an imported xpub. Mirrors services.IsReservedAccountName.
@@ -196,223 +197,225 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-background border border-border/50 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <div>
-            <h2 className="text-2xl font-bold bg-gradient-primary bg-clip-text text-transparent">
-              Import Extended Public Key
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Import your xpub for watch-only wallet monitoring
-            </p>
+    <Modal
+      onClose={handleClose}
+      busy={loading}
+      className="bg-background border border-border/50 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between p-6 border-b border-border/50">
+        <div>
+          <h2 className="text-2xl font-bold bg-gradient-primary bg-clip-text text-transparent">
+            Import Extended Public Key
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Import your xpub for watch-only wallet monitoring
+          </p>
+        </div>
+        <button
+          onClick={handleClose}
+          disabled={loading}
+          className="p-2 rounded-lg hover:bg-muted/20 transition-colors disabled:opacity-50"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Content */}
+      <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        {/* Error Message */}
+        {error && (
+          <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20 flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-medium text-red-500">Import Failed</p>
+              <p className="text-sm text-red-500/80 mt-1">{error}</p>
+            </div>
           </div>
-          <button
-            onClick={handleClose}
-            disabled={loading}
-            className="p-2 rounded-lg hover:bg-muted/20 transition-colors disabled:opacity-50"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        )}
+
+        {/* Success Message */}
+        {success && (
+          <div className="p-4 rounded-lg bg-success/10 border border-success/20 flex items-start gap-3">
+            <CheckCircle className="h-5 w-5 text-success flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-medium text-success">Import Successful!</p>
+              <p className="text-sm text-success/80 mt-1">
+                Starting blockchain rescan to find your transactions...
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Info Box */}
+        <div className="p-4 rounded-lg bg-primary/5 border border-primary/10">
+          <h4 className="font-semibold text-primary mb-2">What is an Extended Public Key (xpub)?</h4>
+          <p className="text-sm text-muted-foreground">
+            An xpub allows you to monitor your wallet's balances and transactions without exposing your private keys. 
+            This wallet operates in watch-only mode and cannot spend funds.
+          </p>
+          <p className="text-sm text-muted-foreground mt-2">
+            <strong>Format:</strong> Decred mainnet xpubs start with <code className="px-1 py-0.5 rounded bg-muted/20 font-mono text-xs">dpub</code>
+          </p>
         </div>
 
-        {/* Content */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Error Message */}
-          {error && (
-            <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20 flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-medium text-red-500">Import Failed</p>
-                <p className="text-sm text-red-500/80 mt-1">{error}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Success Message */}
-          {success && (
-            <div className="p-4 rounded-lg bg-success/10 border border-success/20 flex items-start gap-3">
-              <CheckCircle className="h-5 w-5 text-success flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="font-medium text-success">Import Successful!</p>
-                <p className="text-sm text-success/80 mt-1">
-                  Starting blockchain rescan to find your transactions...
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Info Box */}
-          <div className="p-4 rounded-lg bg-primary/5 border border-primary/10">
-            <h4 className="font-semibold text-primary mb-2">What is an Extended Public Key (xpub)?</h4>
-            <p className="text-sm text-muted-foreground">
-              An xpub allows you to monitor your wallet's balances and transactions without exposing your private keys. 
-              This wallet operates in watch-only mode and cannot spend funds.
-            </p>
-            <p className="text-sm text-muted-foreground mt-2">
-              <strong>Format:</strong> Decred mainnet xpubs start with <code className="px-1 py-0.5 rounded bg-muted/20 font-mono text-xs">dpub</code>
-            </p>
+        {/* Import from a device account-export file */}
+        {!success && (
+          <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-2">
+            <h4 className="text-sm font-semibold">From the hardware wallet's SD card</h4>
+            <AccountExportPicker disabled={loading} onSelectionChange={setFileSelected} />
           </div>
+        )}
 
-          {/* Import from a device account-export file */}
-          {!success && (
-            <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-2">
-              <h4 className="text-sm font-semibold">From the hardware wallet's SD card</h4>
-              <AccountExportPicker disabled={loading} onSelectionChange={setFileSelected} />
+        {queue && (
+          <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-1">
+            <h4 className="text-sm font-semibold mb-1">Import progress</h4>
+            {fileSelected.map((en) => (
+              <div key={en.account} className="flex justify-between gap-3 text-sm">
+                <span className="truncate">
+                  {en.editedName} (m/44'/42'/{en.account}')
+                </span>
+                <span className="text-muted-foreground shrink-0">{queue[en.account]}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {fileSelected.length === 0 && !queue && (
+        <>
+        {/* Xpub Input */}
+        <div>
+          <label htmlFor="xpub" className="block text-sm font-medium mb-2">
+            Extended Public Key (xpub) <span className="text-red-500">*</span>
+          </label>
+          <textarea
+            id="xpub"
+            value={xpub}
+            onChange={(e) => setXpub(e.target.value)}
+            disabled={loading || success}
+            placeholder="dpub..."
+            rows={3}
+            className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50 font-mono text-sm"
+          />
+          <p className="text-xs text-muted-foreground mt-1">
+            Paste your extended public key here
+          </p>
+          {validateXpub(xpub.trim()) && xpub.trim().length > 30 && (
+            <div className="mt-2 p-3 rounded-lg bg-muted/5 border border-border/50">
+              <p className="text-xs text-muted-foreground mb-1">Verify against your device</p>
+              <KeyEnds value={xpub} className="text-sm" />
             </div>
           )}
+        </div>
 
-          {queue && (
-            <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-1">
-              <h4 className="text-sm font-semibold mb-1">Import progress</h4>
-              {fileSelected.map((en) => (
-                <div key={en.account} className="flex justify-between gap-3 text-sm">
-                  <span className="truncate">
-                    {en.editedName} (m/44'/42'/{en.account}')
-                  </span>
-                  <span className="text-muted-foreground shrink-0">{queue[en.account]}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {fileSelected.length === 0 && !queue && (
-          <>
-          {/* Xpub Input */}
-          <div>
-            <label htmlFor="xpub" className="block text-sm font-medium mb-2">
-              Extended Public Key (xpub) <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              id="xpub"
-              value={xpub}
-              onChange={(e) => setXpub(e.target.value)}
-              disabled={loading || success}
-              placeholder="dpub..."
-              rows={3}
-              className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50 font-mono text-sm"
-            />
+        {/* Account Name Input */}
+        <div>
+          <label htmlFor="accountName" className="block text-sm font-medium mb-2">
+            Account Name <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="accountName"
+            type="text"
+            maxLength={50}
+            value={accountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            disabled={loading || success}
+            placeholder="e.g. savings-xpub"
+            className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50"
+          />
+          {nameError ? (
+            <p className="text-xs text-destructive mt-1">{nameError}</p>
+          ) : (
             <p className="text-xs text-muted-foreground mt-1">
-              Paste your extended public key here
+              A friendly name for this account
             </p>
-            {validateXpub(xpub.trim()) && xpub.trim().length > 30 && (
-              <div className="mt-2 p-3 rounded-lg bg-muted/5 border border-border/50">
-                <p className="text-xs text-muted-foreground mb-1">Verify against your device</p>
-                <KeyEnds value={xpub} className="text-sm" />
-              </div>
-            )}
-          </div>
-
-          {/* Account Name Input */}
-          <div>
-            <label htmlFor="accountName" className="block text-sm font-medium mb-2">
-              Account Name <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="accountName"
-              type="text"
-              maxLength={50}
-              value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
-              disabled={loading || success}
-              placeholder="e.g. savings-xpub"
-              className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50"
-            />
-            {nameError ? (
-              <p className="text-xs text-destructive mt-1">{nameError}</p>
-            ) : (
-              <p className="text-xs text-muted-foreground mt-1">
-                A friendly name for this account
-              </p>
-            )}
-          </div>
-
-          {/* Account Index Input - watch-only wallets only (needed for offline signing) */}
-          {isWatchOnly && (
-          <div>
-            <label htmlFor="accountIndex" className="block text-sm font-medium mb-2">
-              Account Index <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-            </label>
-            <input
-              id="accountIndex"
-              type="text"
-              inputMode="numeric"
-              value={accountIndex}
-              onChange={(e) => setAccountIndex(e.target.value)}
-              disabled={loading || success}
-              placeholder="Leave empty for a monitor-only xpub"
-              className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50"
-            />
-            {indexError ? (
-              <p className="text-xs text-destructive mt-1">{indexError}</p>
-            ) : (
-              <p className="text-xs text-muted-foreground mt-1">
-                Only needed to spend from this account via offline signing on a hardware wallet.
-                Leave empty for a monitor-only xpub; otherwise enter the BIP44 account number you
-                exported from the device (0, 1, 2, ...).
-              </p>
-            )}
-          </div>
           )}
+        </div>
 
-          {/* Info about automatic rescan */}
-          <div className="p-4 rounded-lg bg-info/5 border border-info/10">
-            <p className="text-sm text-muted-foreground">
-              <strong>Note:</strong> After import, the wallet will automatically rescan the blockchain from block 0 
-              to find all your historical transactions. This typically takes 5-30 minutes depending on blockchain size.
+        {/* Account Index Input - watch-only wallets only (needed for offline signing) */}
+        {isWatchOnly && (
+        <div>
+          <label htmlFor="accountIndex" className="block text-sm font-medium mb-2">
+            Account Index <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+          </label>
+          <input
+            id="accountIndex"
+            type="text"
+            inputMode="numeric"
+            value={accountIndex}
+            onChange={(e) => setAccountIndex(e.target.value)}
+            disabled={loading || success}
+            placeholder="Leave empty for a monitor-only xpub"
+            className="w-full px-4 py-3 rounded-lg bg-muted/5 border border-border/50 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 transition disabled:opacity-50"
+          />
+          {indexError ? (
+            <p className="text-xs text-destructive mt-1">{indexError}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground mt-1">
+              Only needed to spend from this account via offline signing on a hardware wallet.
+              Leave empty for a monitor-only xpub; otherwise enter the BIP44 account number you
+              exported from the device (0, 1, 2, ...).
             </p>
-          </div>
-
-          {/* Example */}
-          <div className="p-4 rounded-lg bg-muted/5 border border-muted/10">
-            <h4 className="text-xs font-semibold text-muted-foreground mb-2">Example xpub:</h4>
-            <code className="text-xs font-mono text-muted-foreground break-all">
-              dpubZF4LSCdF7y8x8CX1mGz4DEKHGTy9Jd5jMmhJPfTqPqTc...
-            </code>
-          </div>
-          </>
           )}
+        </div>
+        )}
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-border/50">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={loading}
-              className="px-6 py-3 rounded-lg border border-border/50 hover:bg-muted/20 transition disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={
-                loading ||
-                success ||
-                (fileSelected.length === 0 && (trimmedName.length === 0 || !!nameError || !!indexError))
-              }
-              className="px-6 py-3 rounded-lg bg-gradient-primary text-white font-semibold transition disabled:opacity-50 flex items-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Importing...
-                </>
-              ) : success ? (
-                <>
-                  <CheckCircle className="h-4 w-4" />
-                  Imported!
-                </>
-              ) : fileSelected.length > 0 ? (
-                `Import ${fileSelected.length} account${fileSelected.length === 1 ? '' : 's'}`
-              ) : (
-                'Import Xpub'
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {/* Info about automatic rescan */}
+        <div className="p-4 rounded-lg bg-info/5 border border-info/10">
+          <p className="text-sm text-muted-foreground">
+            <strong>Note:</strong> After import, the wallet will automatically rescan the blockchain from block 0 
+            to find all your historical transactions. This typically takes 5-30 minutes depending on blockchain size.
+          </p>
+        </div>
+
+        {/* Example */}
+        <div className="p-4 rounded-lg bg-muted/5 border border-muted/10">
+          <h4 className="text-xs font-semibold text-muted-foreground mb-2">Example xpub:</h4>
+          <code className="text-xs font-mono text-muted-foreground break-all">
+            dpubZF4LSCdF7y8x8CX1mGz4DEKHGTy9Jd5jMmhJPfTqPqTc...
+          </code>
+        </div>
+        </>
+        )}
+
+        {/* Actions */}
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-border/50">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={loading}
+            className="px-6 py-3 rounded-lg border border-border/50 hover:bg-muted/20 transition disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={
+              loading ||
+              success ||
+              (fileSelected.length === 0 && (trimmedName.length === 0 || !!nameError || !!indexError))
+            }
+            className="px-6 py-3 rounded-lg bg-gradient-primary text-white font-semibold transition disabled:opacity-50 flex items-center gap-2"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Importing...
+              </>
+            ) : success ? (
+              <>
+                <CheckCircle className="h-4 w-4" />
+                Imported!
+              </>
+            ) : fileSelected.length > 0 ? (
+              `Import ${fileSelected.length} account${fileSelected.length === 1 ? '' : 's'}`
+            ) : (
+              'Import Xpub'
+            )}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 };
 

@@ -58,7 +58,8 @@ import { usePaidDownload } from './usePaidDownload';
 import { formatAtomsTrimmed } from '../../utils/amounts';
 import { formatBytes as formatBytesPretty } from '../../utils/bytes';
 import { ContactList, filterContacts } from './ContactList';
-import { Modal } from './Modal';
+import { Modal } from '../common/Modal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 // Layout + action ordering mirrors bruig's chat_side_menu / user_context_menu
 // (companyzero/bisonrelay, ISC). "User Profile" is collapsed into the header
@@ -219,7 +220,7 @@ export const BisonrelayUserSubNav = ({
         <ContactGroupModal uid={uid} nick={nick} onClose={() => setModal(null)} />
       )}
       {modal === 'kx-reset' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Request ratchet reset with ${nick}?`}
           body="Both sides derive new ratchet keys. Use this when messages stop arriving in either direction; the user is not notified out-of-band."
           confirmLabel="Reset ratchet"
@@ -229,7 +230,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'handshake' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Send handshake to ${nick}?`}
           body="Starts a 3-way handshake. When the SYNACK comes back you know the connection is fully operational."
           confirmLabel="Send handshake"
@@ -239,7 +240,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'ignore' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={ignored ? `Un-ignore ${nick}?` : `Ignore ${nick}?`}
           body={
             ignored
@@ -256,7 +257,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'block' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Block ${nick}?`}
           body={`This notifies ${nick} that you blocked them and removes the contact and your message history locally. It cannot be undone without a fresh invite/KX.`}
           confirmLabel="Block user"
@@ -269,7 +270,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'clear-history' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Clear chat history with ${nick}?`}
           body={`Permanently deletes your local message history and any inline media for ${nick}. This CANNOT be undone. The contact and your ability to message them remain - only your local copy is removed; ${nick} keeps theirs.`}
           confirmLabel="Delete history"
@@ -309,7 +310,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'subscribe-posts' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Subscribe to ${nick}'s posts?`}
           body={`Asks ${nick} to send their existing and future posts. The subscription becomes active once their client replies, which may take a while if they're offline.`}
           confirmLabel="Subscribe"
@@ -323,7 +324,7 @@ export const BisonrelayUserSubNav = ({
         />
       )}
       {modal === 'unsubscribe-posts' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Unsubscribe from ${nick}'s posts?`}
           body={`Tells ${nick}'s client to stop sending you their posts. Existing posts in your history stay.`}
           confirmLabel="Unsubscribe"
@@ -402,6 +403,7 @@ const RenameModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       as="form"
       onSubmit={handleSubmit}
@@ -562,6 +564,7 @@ export const ContentListModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[80vh]"
     >
@@ -850,6 +853,7 @@ const PostsListModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[80vh]"
     >
@@ -969,6 +973,7 @@ const ContactPickerModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[80vh]"
     >
@@ -1021,126 +1026,6 @@ const ContactPickerModal = ({
           className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors disabled:opacity-50"
         >
           Cancel
-        </button>
-      </div>
-    </Modal>
-  );
-};
-
-export const ConfirmActionModal = ({
-  title,
-  body,
-  confirmLabel,
-  onClose,
-  onConfirm,
-  onSuccess,
-  optimistic,
-  confirmWord,
-}: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  onClose: () => void;
-  onConfirm: () => Promise<void> | void;
-  onSuccess?: () => void;
-  // optimistic=true: don't await onConfirm and skip the modal-local error
-  // state. The caller is responsible for showing in-flight + outcome
-  // feedback elsewhere (e.g. as a placeholder message in the chat). Used
-  // by posts subscribe/unsubscribe where the BR round-trip can take an
-  // unbounded amount of time depending on the remote's reachability.
-  optimistic?: boolean;
-  // confirmWord (optional): require the user to type this exact word before the
-  // confirm button enables. Used to gate irreversible/destructive actions.
-  confirmWord?: string;
-}) => {
-  const [submitting, setSubmitting] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [typed, setTyped] = useState('');
-  const needsTyped = !!confirmWord;
-  const typedOk = !needsTyped || typed === confirmWord;
-
-  const handleConfirm = async () => {
-    if (optimistic) {
-      try {
-        onConfirm();
-      } catch {
-        // Optimistic callers handle errors via the placeholder; swallow
-        // anything thrown synchronously here so the modal still closes.
-      }
-      onClose();
-      onSuccess?.();
-      return;
-    }
-    setSubmitting(true);
-    setErr(null);
-    try {
-      await onConfirm();
-      onClose();
-      onSuccess?.();
-    } catch (e: any) {
-      setErr(apiError(e, 'Action failed'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Modal
-      onClose={onClose}
-      className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl p-5 space-y-4"
-    >
-      <div className="flex items-start justify-between">
-        <h3 className="text-base font-semibold pr-4">{title}</h3>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 -mt-1 -mr-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors"
-          aria-label="Close"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <p className="text-xs text-muted-foreground">{body}</p>
-      {err && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
-      )}
-      {needsTyped && (
-        <div className="space-y-1">
-          <label className="text-xs text-muted-foreground">
-            Type{' '}
-            <span className="font-mono font-semibold text-foreground">{confirmWord}</span> to
-            confirm
-          </label>
-          <input
-            type="text"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            className="w-full px-3 py-1.5 rounded-lg bg-background border border-border/50 text-sm font-mono focus:outline-none focus:border-primary/50"
-          />
-        </div>
-      )}
-      <div className="flex justify-end gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={submitting}
-          className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={submitting || !typedOk}
-          className="px-3 py-1.5 rounded-lg bg-gradient-primary text-white text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {submitting ? 'Working…' : confirmLabel}
         </button>
       </div>
     </Modal>

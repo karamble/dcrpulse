@@ -9,6 +9,7 @@ import { hslChannelsToHex } from '../../../services/themes/themeMath';
 import { useTheme } from '../../../services/themes/ThemeProvider';
 import { ThemeEditor } from './ThemeEditor';
 import { downloadBlob } from '../../../utils/files';
+import { useConfirm } from '../../common/DialogProvider';
 
 const SWATCH_KEYS: (keyof Theme['colors'])[] = [
   'background',
@@ -20,6 +21,7 @@ const SWATCH_KEYS: (keyof Theme['colors'])[] = [
 ];
 
 export const ThemesSection = () => {
+  const confirmAction = useConfirm();
   const {
     activeThemeId,
     builtins,
@@ -64,7 +66,13 @@ export const ThemesSection = () => {
   };
 
   const handleDelete = async (t: Theme) => {
-    if (!window.confirm(`Delete theme "${t.name}"? This cannot be undone.`)) return;
+    const ok = await confirmAction({
+      title: 'Delete theme?',
+      body: `Delete theme "${t.name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await deleteCustomTheme(t.id);
       flash('info', `Deleted "${t.name}".`);

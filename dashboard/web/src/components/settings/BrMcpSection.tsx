@@ -19,6 +19,7 @@ import { McpHelpModal } from './McpHelpModal';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
+import { useConfirm } from '../common/DialogProvider';
 
 const UID_RE = /^[0-9a-f]{64}$/i;
 
@@ -36,6 +37,7 @@ const fmtDcr = (v: number) =>
 // the listener, the payment mode (approval vs auto-pay), the caps, and the
 // callable-bot allowlist, and resolves payments parked for approval.
 export const BrMcpSection = () => {
+  const confirmAction = useConfirm();
   const [settings, setSettings] = useState<BrMcpSettings | null>(null);
   // The plaintext-token warning, shown on every off-to-on switch.
   const [confirmOn, setConfirmOn] = useState(false);
@@ -140,15 +142,15 @@ export const BrMcpSection = () => {
   // Recycle the bearer token: brclientd mints a fresh one and live-restarts the
   // listener. Any agent still using the old token is cut off, so confirm first.
   // This is also the only way to see a token again, since it is never read back.
-  const recycleToken = () => {
+  const recycleToken = async () => {
     if (!draft) return;
-    if (
-      !window.confirm(
-        'Generate a new bearer token? Any agent using the current token will stop working until you give it the new one. This is the only time the new token is shown.',
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: 'Generate a new token?',
+      body: 'Any agent using the current token will stop working until you give it the new one. This is the only time the new token is shown.',
+      confirmLabel: 'Generate',
+      tone: 'danger',
+    });
+    if (!ok) return;
     apply({ ...draft, recycleToken: true });
   };
 

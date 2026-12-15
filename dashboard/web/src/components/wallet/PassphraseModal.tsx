@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, Lock, X } from 'lucide-react';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
+import { Modal } from '../common/Modal';
 
 interface PassphraseModalProps {
   isOpen: boolean;
@@ -57,73 +58,75 @@ export const PassphraseModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-md mx-4 rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            <Lock className="h-5 w-5 text-primary" />
-            {title}
-          </h3>
-          <button
-            onClick={handleClose}
-            disabled={submitting}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
+    <Modal
+      onClose={handleClose}
+      busy={submitting}
+      className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
+    >
+      <div className="flex items-center justify-between p-6 border-b border-border/50">
+        <h3 className="text-lg font-semibold flex items-center gap-2">
+          <Lock className="h-5 w-5 text-primary" />
+          {title}
+        </h3>
+        <button
+          onClick={handleClose}
+          disabled={submitting}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        {description && (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        )}
+
+        <div>
+          <label
+            className="block text-sm text-muted-foreground mb-1"
+            htmlFor="passphrase-modal-input"
           >
-            <X className="h-5 w-5" />
-          </button>
+            Wallet passphrase
+          </label>
+          <input
+            {...secretFieldProps}
+            id="passphrase-modal-input"
+            type="password"
+            autoFocus
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {description && (
-            <p className="text-sm text-muted-foreground">{description}</p>
-          )}
-
-          <div>
-            <label
-              className="block text-sm text-muted-foreground mb-1"
-              htmlFor="passphrase-modal-input"
-            >
-              Wallet passphrase
-            </label>
-            <input
-              {...secretFieldProps}
-              id="passphrase-modal-input"
-              type="password"
-              autoFocus
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              disabled={submitting}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
+        {error && (
+          <div className="flex items-start gap-2 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{error}</span>
           </div>
+        )}
 
-          {error && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!passphrase || submitting}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? busyLabel || `${submitLabel}…` : submitLabel}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={submitting}
+            className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!passphrase || submitting}
+            className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? busyLabel || `${submitLabel}…` : submitLabel}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 };

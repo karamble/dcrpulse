@@ -10,7 +10,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
 import { ContactList, filterContacts, useContacts } from '../ContactList';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 // InstantCallModal lets the user pick a single contact to start a 1:1
 // instant call. On success, the wrapper component routes to the active
@@ -48,6 +48,7 @@ export const InstantCallModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[80vh]"

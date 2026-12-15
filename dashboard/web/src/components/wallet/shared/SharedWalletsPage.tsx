@@ -21,6 +21,7 @@ import { SharedWalletsHelpModal } from './SharedWalletsHelpModal';
 import { SharedWalletCreateWizard } from './SharedWalletCreateWizard';
 import { formatAtoms } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
+import { Modal } from '../../common/Modal';
 
 const statusTone = (status: string): string => {
   switch (status) {
@@ -296,80 +297,78 @@ export const SharedWalletsPage = () => {
       {showHelp && <SharedWalletsHelpModal onClose={() => setShowHelp(false)} />}
 
       {importing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl">
-            <div className="p-6 border-b border-border/50 flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-semibold">Import an invitation</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Paste the shared wallet invitation someone handed you and name its sender.
-                  Later messages for that wallet are imported from its Coordination card.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeImport}
-                className="p-1 rounded-lg hover:bg-muted/30"
-              >
-                <X className="h-5 w-5" />
-              </button>
+        <Modal onClose={closeImport} className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl">
+          <div className="p-6 border-b border-border/50 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">Import an invitation</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Paste the shared wallet invitation someone handed you and name its sender.
+                Later messages for that wallet are imported from its Coordination card.
+              </p>
             </div>
-            <div className="p-6 space-y-3">
-              <textarea
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-                placeholder="Paste a --msig[...]-- invitation message..."
-                className="w-full h-28 px-3 py-2 rounded-lg bg-background border border-border font-mono text-xs focus:outline-none focus:border-primary"
-              />
-              <input
-                ref={importFileRef}
-                type="file"
-                accept=".txt,.msig,text/plain"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) setImportText((await file.text()).trim());
-                }}
-              />
-              <div>
-                <label className="block text-sm font-medium mb-1">Sender's name</label>
-                <input
-                  type="text"
-                  value={fromLabel}
-                  maxLength={64}
-                  onChange={(e) => setFromLabel(e.target.value)}
-                  placeholder="Who handed you this invitation"
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
-                />
-              </div>
-              {importErr && (
-                <p className="text-xs text-destructive flex items-start gap-1">
-                  <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <span>{importErr}</span>
-                </p>
-              )}
-            </div>
-            <div className="p-6 border-t border-border/50 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => importFileRef.current?.click()}
-                className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
-              >
-                Open file...
-              </button>
-              <button
-                type="button"
-                onClick={runImport}
-                disabled={importBusy || !importText.trim() || !fromLabel.trim()}
-                className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-              >
-                {importBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-                Import
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={closeImport}
+              className="p-1 rounded-lg hover:bg-muted/30"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-        </div>
+          <div className="p-6 space-y-3">
+            <textarea
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder="Paste a --msig[...]-- invitation message..."
+              className="w-full h-28 px-3 py-2 rounded-lg bg-background border border-border font-mono text-xs focus:outline-none focus:border-primary"
+            />
+            <input
+              ref={importFileRef}
+              type="file"
+              accept=".txt,.msig,text/plain"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) setImportText((await file.text()).trim());
+              }}
+            />
+            <div>
+              <label className="block text-sm font-medium mb-1">Sender's name</label>
+              <input
+                type="text"
+                value={fromLabel}
+                maxLength={64}
+                onChange={(e) => setFromLabel(e.target.value)}
+                placeholder="Who handed you this invitation"
+                className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
+              />
+            </div>
+            {importErr && (
+              <p className="text-xs text-destructive flex items-start gap-1">
+                <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                <span>{importErr}</span>
+              </p>
+            )}
+          </div>
+          <div className="p-6 border-t border-border/50 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => importFileRef.current?.click()}
+              className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
+            >
+              Open file...
+            </button>
+            <button
+              type="button"
+              onClick={runImport}
+              disabled={importBusy || !importText.trim() || !fromLabel.trim()}
+              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+            >
+              {importBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Import
+            </button>
+          </div>
+        </Modal>
       )}
 
       <PassphraseModal

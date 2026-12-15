@@ -32,8 +32,11 @@ import {
   syncWithSnapshot,
   TREASURY_ACTIVATION_HEIGHT,
 } from '../services/treasuryStorage';
+import { useAlert, useConfirm } from '../components/common/DialogProvider';
 
 export const GovernanceDashboard = () => {
+  const confirmAction = useConfirm();
+  const showAlert = useAlert();
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgressType | null>(null);
   const [lastScanStatus, setLastScanStatus] = useState(getScanStatus());
@@ -135,18 +138,17 @@ export const GovernanceDashboard = () => {
     const confirmMessage = lastSyncHeight > 0
       ? `Scan the blocks since the last sync for treasury flows?\n\n` +
         `Last sync: Block ${lastSyncHeight.toLocaleString()}\n` +
-        `Will scan every block from ${startHeight.toLocaleString()} to the current height.\n\n` +
-        `Click OK to continue.`
+        `Will scan every block from ${startHeight.toLocaleString()} to the current height.`
       : `Scan every block since treasury activation for treasury flows?\n\n` +
         `This reads every block from ${TREASURY_ACTIVATION_HEIGHT.toLocaleString()} to the current height.\n` +
-        `The process may take a very long time.\n\n` +
-        `Click OK to continue.`;
+        `The process may take a very long time.`;
 
-    const confirmed = window.confirm(confirmMessage);
-
-    if (!confirmed) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: 'Scan for treasury flows?',
+      body: confirmMessage,
+      confirmLabel: 'Start scan',
+    });
+    if (!confirmed) return;
 
     try {
       await triggerTSpendScan(startHeight);
@@ -157,7 +159,7 @@ export const GovernanceDashboard = () => {
       setScanProgress(progress);
     } catch (error) {
       console.error('Failed to trigger scan:', error);
-      alert(error instanceof Error ? error.message : 'Failed to start scan.');
+      void showAlert({ title: 'Scan failed', body: error instanceof Error ? error.message : 'Failed to start scan.' });
     }
   };
 

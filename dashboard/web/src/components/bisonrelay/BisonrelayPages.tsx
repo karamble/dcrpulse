@@ -46,6 +46,7 @@ import { identityToHex } from '../../utils/identity';
 import { apiError } from '../../utils/apiError';
 import { navigateTo } from './BrSidebar';
 import { displayNick } from './bisonrelayNick';
+import { useAlert, useConfirm } from '../common/DialogProvider';
 
 // The page hash is '/'-delimited, so the base64 identity cannot go in it; hex
 // is safe and is what brclientd's /pages/fetch expects.
@@ -254,6 +255,8 @@ const VisitContactsView = () => {
 // ---- My Pages (hosting) --------------------------------------------------
 
 const MyPagesView = ({ ownId }: { ownId: string }) => {
+  const confirmAction = useConfirm();
+  const showAlert = useAlert();
   const [pages, setPages] = useState<BisonrelayLocalPage[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -275,7 +278,13 @@ const MyPagesView = ({ ownId }: { ownId: string }) => {
   }, [refresh]);
 
   const onDelete = async (name: string) => {
-    if (!window.confirm(`Delete page "${name}"? This cannot be undone.`)) return;
+    const ok = await confirmAction({
+      title: 'Delete page?',
+      body: `Delete page "${name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await deleteBisonrelayLocalPage(name);
       refresh();
@@ -286,18 +295,21 @@ const MyPagesView = ({ ownId }: { ownId: string }) => {
 
   const [rebuilding, setRebuilding] = useState(false);
   const onRebuildBlog = async () => {
-    if (
-      !window.confirm(
-        'Rebuild index.md as a blog landing from your articles/ pages? This overwrites index.md.',
-      )
-    )
-      return;
+    const ok = await confirmAction({
+      title: 'Rebuild blog index?',
+      body: 'Rebuild index.md as a blog landing from your articles/ pages? This overwrites index.md.',
+      confirmLabel: 'Rebuild',
+    });
+    if (!ok) return;
     setRebuilding(true);
     try {
       const n = await rebuildBlogIndex();
       setErr(null);
       refresh();
-      window.alert(`Blog index rebuilt from ${n} article${n === 1 ? '' : 's'}.`);
+      void showAlert({
+        title: 'Blog index rebuilt',
+        body: `Blog index rebuilt from ${n} article${n === 1 ? '' : 's'}.`,
+      });
     } catch (e: any) {
       setErr(apiError(e, 'Could not rebuild blog index'));
     } finally {

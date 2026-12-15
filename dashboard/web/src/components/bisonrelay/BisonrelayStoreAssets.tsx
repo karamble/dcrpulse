@@ -15,6 +15,7 @@ import {
 import { applyStoreTheme, refreshTheme } from '../../services/bisonrelayStoreTheme';
 import { downscaleImageFile } from './storeImage';
 import { apiError } from '../../utils/apiError';
+import { useConfirm } from '../common/DialogProvider';
 
 const fmtSize = (n: number): string => {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
@@ -28,6 +29,7 @@ const isImage = (f: BisonrelayStoreFile): boolean => (f.mime ?? '').startsWith('
 // files under the store dir (cover images, the header banner, digital-download
 // goods), with a dedicated banner slot and a one-click themed-layout install.
 export const BisonrelayStoreAssets = () => {
+  const confirmAction = useConfirm();
   const [files, setFiles] = useState<BisonrelayStoreFile[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -66,7 +68,15 @@ export const BisonrelayStoreAssets = () => {
         const msg = String(apiError(e, ''));
         // brclientd refuses to clobber an existing file unless overwrite is set;
         // confirm before replacing.
-        if (msg.includes('already exists') && window.confirm(`${path} already exists. Overwrite it?`)) {
+        if (
+          msg.includes('already exists') &&
+          (await confirmAction({
+            title: 'Replace file?',
+            body: `${path} already exists. Overwrite it?`,
+            confirmLabel: 'Overwrite',
+            tone: 'danger',
+          }))
+        ) {
           await uploadBisonrelayStoreFile(path, file, true);
         } else {
           throw e;

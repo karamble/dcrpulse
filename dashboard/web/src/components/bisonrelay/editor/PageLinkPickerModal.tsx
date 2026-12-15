@@ -10,7 +10,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { formatBytes } from '../../../utils/bytes';
 import { apiError } from '../../../utils/apiError';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 interface Props {
   onClose: () => void;
@@ -52,6 +52,7 @@ export const PageLinkPickerModal = ({ onClose, onSubmit }: Props) => {
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[80vh]"
     >

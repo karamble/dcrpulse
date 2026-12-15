@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookmarkCheck, Edit3, Download, Upload, X, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { BookmarkModal } from '../explorer/BookmarkModal';
+import { Modal } from '../common/Modal';
 import { 
   getBookmarks, 
   exportBookmarks, 
@@ -216,112 +217,108 @@ export const AddressBookmarksCard = () => {
 
       {/* Export Modal */}
       {isExportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-background border border-border rounded-xl shadow-2xl max-w-2xl w-full">
-            <div className="flex items-center justify-between p-6 border-b border-border">
-              <h2 className="text-xl font-semibold">Export Bookmarks</h2>
-              <button
-                onClick={() => setIsExportModalOpen(false)}
-                className="p-2 hover:bg-muted/10 rounded-lg transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="p-6">
-              <p className="text-sm text-muted-foreground mb-4">
-                Copy the JSON below to back up your bookmarks. You can import it later or on another device.
-              </p>
-              <textarea
-                readOnly
-                value={exportBookmarks()}
-                className="w-full h-64 px-4 py-2 bg-muted/20 border border-border rounded-lg font-mono text-sm resize-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 p-6 border-t border-border">
-              <button
-                onClick={() => setIsExportModalOpen(false)}
-                className="px-6 py-2 border border-border rounded-lg hover:bg-muted/10 transition-colors"
-              >
-                Close
-              </button>
-              <button
-                onClick={handleCopyExport}
-                className="flex items-center gap-2 px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    Copy to Clipboard
-                  </>
-                )}
-              </button>
-            </div>
+        <Modal onClose={() => setIsExportModalOpen(false)} className="bg-background border border-border rounded-xl shadow-2xl max-w-2xl w-full">
+          <div className="flex items-center justify-between p-6 border-b border-border">
+            <h2 className="text-xl font-semibold">Export Bookmarks</h2>
+            <button
+              onClick={() => setIsExportModalOpen(false)}
+              className="p-2 hover:bg-muted/10 rounded-lg transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-        </div>
+
+          <div className="p-6">
+            <p className="text-sm text-muted-foreground mb-4">
+              Copy the JSON below to back up your bookmarks. You can import it later or on another device.
+            </p>
+            <textarea
+              readOnly
+              value={exportBookmarks()}
+              className="w-full h-64 px-4 py-2 bg-muted/20 border border-border rounded-lg font-mono text-sm resize-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 p-6 border-t border-border">
+            <button
+              onClick={() => setIsExportModalOpen(false)}
+              className="px-6 py-2 border border-border rounded-lg hover:bg-muted/10 transition-colors"
+            >
+              Close
+            </button>
+            <button
+              onClick={handleCopyExport}
+              className="flex items-center gap-2 px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  Copied!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  Copy to Clipboard
+                </>
+              )}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Import Modal */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-background border border-border rounded-xl shadow-2xl max-w-2xl w-full">
-            <div className="flex items-center justify-between p-6 border-b border-border">
-              <h2 className="text-xl font-semibold">Import Bookmarks</h2>
-              <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="p-2 hover:bg-muted/10 rounded-lg transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Paste your exported bookmarks JSON below. Duplicate addresses will be skipped.
-              </p>
-              <textarea
-                value={importJson}
-                onChange={(e) => setImportJson(e.target.value)}
-                placeholder='{"version":1,"bookmarks":[...]}'
-                className="w-full h-64 px-4 py-2 bg-background border border-border rounded-lg font-mono text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-
-              {importError && (
-                <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
-                  <p className="text-sm text-destructive">{importError}</p>
-                </div>
-              )}
-
-              {importSuccess && (
-                <div className="p-3 bg-success/10 border border-success/20 rounded-lg">
-                  <p className="text-sm text-success">{importSuccess}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 p-6 border-t border-border">
-              <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="px-6 py-2 border border-border rounded-lg hover:bg-muted/10 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleImportSubmit}
-                disabled={!importJson.trim()}
-                className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Import
-              </button>
-            </div>
+        <Modal onClose={() => setIsImportModalOpen(false)} className="bg-background border border-border rounded-xl shadow-2xl max-w-2xl w-full">
+          <div className="flex items-center justify-between p-6 border-b border-border">
+            <h2 className="text-xl font-semibold">Import Bookmarks</h2>
+            <button
+              onClick={() => setIsImportModalOpen(false)}
+              className="p-2 hover:bg-muted/10 rounded-lg transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-        </div>
+
+          <div className="p-6 space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Paste your exported bookmarks JSON below. Duplicate addresses will be skipped.
+            </p>
+            <textarea
+              value={importJson}
+              onChange={(e) => setImportJson(e.target.value)}
+              placeholder='{"version":1,"bookmarks":[...]}'
+              className="w-full h-64 px-4 py-2 bg-background border border-border rounded-lg font-mono text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+
+            {importError && (
+              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
+                <p className="text-sm text-destructive">{importError}</p>
+              </div>
+            )}
+
+            {importSuccess && (
+              <div className="p-3 bg-success/10 border border-success/20 rounded-lg">
+                <p className="text-sm text-success">{importSuccess}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 p-6 border-t border-border">
+            <button
+              onClick={() => setIsImportModalOpen(false)}
+              className="px-6 py-2 border border-border rounded-lg hover:bg-muted/10 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleImportSubmit}
+              disabled={!importJson.trim()}
+              className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Import
+            </button>
+          </div>
+        </Modal>
       )}
     </>
   );

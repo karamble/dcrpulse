@@ -2,7 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { AlertCircle, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import {
   getDexWallets,
@@ -22,6 +22,7 @@ import { DexMMQuickConfig } from './DexMMQuickConfig';
 import { DexMMKnobs } from './DexMMKnobs';
 import { DexMMAssetPane, type Available, type TransferRange } from './DexMMAssetPane';
 import { DexMMManualConfig } from './DexMMManualConfig';
+import { Modal } from '../common/Modal';
 import { resolveAssetMeta, suggestedAllocation } from './dexMMAlloc';
 import {
   applyQuick,
@@ -99,6 +100,7 @@ export const DexMMConfigStep = ({
   const [pristine, setPristine] = useState(!editing);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteTitleId = useId();
   const [err, setErr] = useState<string | null>(null);
 
   const baseOpts = useMemo(() => multiFundingOptsForAsset(catalog, market.baseID), [catalog, market.baseID]);
@@ -429,36 +431,35 @@ export const DexMMConfigStep = ({
       </div>
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-label="Delete Bot"
-            className="w-full max-w-sm rounded-xl border border-border bg-card p-5 space-y-4"
-          >
-            <h3 className="font-semibold">Delete Bot</h3>
-            <p className="text-sm text-muted-foreground">
-              Are you sure you want to delete this bot for the {market.base}-{market.quote} market on {host}?
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmDelete(false)}
-                className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={doDelete}
-                className="px-4 py-2 rounded-lg bg-destructive text-white text-sm font-medium hover:bg-destructive/90 disabled:opacity-50"
-              >
-                Confirm
-              </button>
-            </div>
+        <Modal
+          onClose={() => setConfirmDelete(false)}
+          busy={busy}
+          labelledBy={deleteTitleId}
+          className="w-full max-w-sm rounded-xl border border-border bg-card p-5 space-y-4"
+        >
+          <h3 id={deleteTitleId} className="font-semibold">Delete Bot</h3>
+          <p className="text-sm text-muted-foreground">
+            Are you sure you want to delete this bot for the {market.base}-{market.quote} market on {host}?
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmDelete(false)}
+              className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={doDelete}
+              className="px-4 py-2 rounded-lg bg-destructive text-white text-sm font-medium hover:bg-destructive/90 disabled:opacity-50"
+            >
+              Confirm
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

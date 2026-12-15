@@ -25,6 +25,7 @@ import {
 import type { DexRates } from '../../services/dcrdexApi';
 import { fmtAmt, fmtUsd, usdRateFor } from './dexFormat';
 import { BigAmount } from '../common/BigAmount';
+import { Modal } from '../common/Modal';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { CoinIcon } from './CoinIcon';
 import { DexWalletSend } from './DexWalletSend';
@@ -139,16 +140,6 @@ export const DexWalletDetail = ({
   useEffect(() => {
     setAddr(wallet.address);
   }, [wallet.assetID, wallet.address]);
-
-  // Close the QR modal on Escape.
-  useEffect(() => {
-    if (!showQr) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowQr(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showQr]);
 
   // Flag deposit-address reuse. A freshly generated address returns used=false, so
   // this clears the warning after "Generate new address".
@@ -336,36 +327,32 @@ export const DexWalletDetail = ({
       )}
 
       {showQr && addr && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setShowQr(false)}
+        <Modal
+          onClose={() => setShowQr(false)}
+          closeOnBackdrop
+          className="bg-gradient-card border border-border/50 rounded-xl p-5 max-w-sm w-full space-y-4"
         >
-          <div
-            className="bg-gradient-card border border-border/50 rounded-xl p-5 max-w-sm w-full space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CoinIcon symbol={wallet.symbol} />
-                <span className="font-semibold">Receive {wallet.symbol}</span>
-              </div>
-              <button type="button" onClick={() => setShowQr(false)} title="Close" className="p-1.5 rounded-md hover:bg-background/60">
-                <X className="h-4 w-4 text-muted-foreground" />
-              </button>
-            </div>
-            <div className="flex justify-center">
-              <div className="p-3 bg-white rounded-lg">
-                <QRCodeSVG value={addr} size={200} level="H" />
-              </div>
-            </div>
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <code className="text-xs font-mono break-all flex-1">{addr}</code>
-              <button type="button" onClick={copyAddr} title="Copy" className="p-1.5 rounded-md hover:bg-background/60 shrink-0">
-                {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-              </button>
+              <CoinIcon symbol={wallet.symbol} />
+              <span className="font-semibold">Receive {wallet.symbol}</span>
+            </div>
+            <button type="button" onClick={() => setShowQr(false)} title="Close" className="p-1.5 rounded-md hover:bg-background/60">
+              <X className="h-4 w-4 text-muted-foreground" />
+            </button>
+          </div>
+          <div className="flex justify-center">
+            <div className="p-3 bg-white rounded-lg">
+              <QRCodeSVG value={addr} size={200} level="H" />
             </div>
           </div>
-        </div>
+          <div className="flex items-center gap-2">
+            <code className="text-xs font-mono break-all flex-1">{addr}</code>
+            <button type="button" onClick={copyAddr} title="Copy" className="p-1.5 rounded-md hover:bg-background/60 shrink-0">
+              {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

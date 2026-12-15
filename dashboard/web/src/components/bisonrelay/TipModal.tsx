@@ -9,7 +9,7 @@ import {
   BisonrelayTipAttempt,
   getBisonrelayTipAttempts,
 } from '../../services/bisonrelayApi';
-import { Modal } from './Modal';
+import { Modal } from '../common/Modal';
 
 // tipAttemptState derives a short display state from a tracked attempt.
 export const tipAttemptState = (a: BisonrelayTipAttempt): string => {
@@ -62,6 +62,7 @@ export const TipModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       as="form"
       onSubmit={handleSubmit}

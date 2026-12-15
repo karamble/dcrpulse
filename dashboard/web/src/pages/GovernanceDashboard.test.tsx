@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GovernanceDashboard } from './GovernanceDashboard';
+import { DialogProvider } from '../components/common/DialogProvider';
 import { authFetch } from '../services/api';
 import { triggerTSpendScan } from '../services/treasuryApi';
 
@@ -21,18 +22,24 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(() => { vi.mocked(authFetch).mockReset(); });
 
 describe('treasury scan admission errors', () => {
-  it('shows the above-tip rejection in the existing dashboard alert', async () => {
+  it('shows the above-tip rejection in the dashboard alert dialog', async () => {
     const reason = 'invalid treasury scan start height: requested 600001 exceeds current chain tip 600000';
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(authFetch).mockImplementation(async (url) => {
       if (String(url).endsWith('/scan-history')) return new Response(`${reason}\n`, { status: 400 });
       return new Response(JSON.stringify(String(url).endsWith('/scan-progress') ? { isScanning: false, tspendFound: 0 } : []));
     });
-    render(<GovernanceDashboard />);
+    render(
+      <DialogProvider>
+        <GovernanceDashboard />
+      </DialogProvider>,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Scan New Blocks' }));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(reason));
+    expect(await screen.findByText(/Last sync: Block 600,000/)).toBeTruthy();
+    expect(authFetch).not.toHaveBeenCalledWith('/api/treasury/scan-history', expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'OK' })).toBeTruthy();
     expect(authFetch).toHaveBeenCalledWith('/api/treasury/scan-history', expect.objectContaining({ body: '{"startHeight":600001}' }));
     expect(screen.queryByText('Scanning...')).toBeNull();
   });

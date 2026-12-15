@@ -30,6 +30,7 @@ import { DexMMFundingDialog } from './DexMMFundingDialog';
 import { DexMMCexConfigForm } from './DexMMCexConfigForm';
 import { botTypeLabel, botTypeOf, cexMarketFor, needsCex } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
+import { useConfirm } from '../common/DialogProvider';
 
 const HOST = 'dex.decred.org:7232';
 
@@ -42,6 +43,7 @@ type View = 'list' | 'new' | 'edit' | 'cex' | 'archives';
 // CEX state are read from the shared, live market-making status; bot start is a
 // fund-spending action gated behind an explicit confirmation.
 export const DexMMPanel = () => {
+  const confirmAction = useConfirm();
   const status = useMMStatus();
   const refresh = useMMRefresh();
   const [markets, setMarkets] = useState<DexMarket[]>([]);
@@ -351,10 +353,15 @@ export const DexMMPanel = () => {
                           type="button"
                           title="Delete"
                           disabled={busy}
-                          onClick={() =>
-                            window.confirm('Delete this bot config?') &&
-                            act(k, () => removeMMBotConfig(b.config.host, b.config.baseID, b.config.quoteID))
-                          }
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Delete bot config?',
+                              body: 'Delete this bot config?',
+                              confirmLabel: 'Delete',
+                              tone: 'danger',
+                            });
+                            if (ok) act(k, () => removeMMBotConfig(b.config.host, b.config.baseID, b.config.quoteID));
+                          }}
                           className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="h-4 w-4" />

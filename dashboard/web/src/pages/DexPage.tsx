@@ -14,6 +14,7 @@ import { useWalletReady } from '../hooks/useWalletReady';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import { WalletSyncGate } from '../components/common/WalletSyncGate';
 import { WatchOnlyGate } from '../components/common/WatchOnlyGate';
+import { Modal } from '../components/common/Modal';
 import { apiError } from '../utils/apiError';
 
 export const DexPage = () => {
@@ -91,61 +92,57 @@ export const DexPage = () => {
     return <DexWalletSetup onReady={refresh} />;
   }
 
-  // stage === 'ready' — full-bleed unlocked view (registration or trading).
+  // stage === 'ready' - full-bleed unlocked view (registration or trading).
   const needsBackup = !status.seedBackedUp;
   return (
     <>
       <DexHome onLock={refresh} />
 
       {needsBackup && !remindLater && !backupOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-background/70 p-6">
-          <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border/60 shadow-xl space-y-4">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-warning" />
-              <h2 className="text-lg font-semibold">Back up your DCRDEX seed</h2>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              You have not backed up your DCRDEX recovery seed yet. These 15 words are the only way to
-              restore your DEX account, your fidelity bond, and any native coin wallets - without them
-              those funds can be lost for good.
-            </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setRemindLater(true)}
-                className="flex-1 px-4 py-2.5 border border-border rounded-lg hover:bg-background/50 transition-colors text-sm"
-              >
-                Remind me later
-              </button>
-              <button
-                type="button"
-                onClick={() => setBackupOpen(true)}
-                className="flex-1 bg-gradient-primary text-white font-semibold rounded-lg px-4 py-2.5 transition-colors hover:bg-primary/90"
-              >
-                Back up now
-              </button>
-            </div>
+        <Modal className="w-full max-w-md p-6 rounded-xl bg-card border border-border/60 shadow-xl space-y-4">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 text-warning" />
+            <h2 className="text-lg font-semibold">Back up your DCRDEX seed</h2>
           </div>
-        </div>
+          <p className="text-sm text-muted-foreground">
+            You have not backed up your DCRDEX recovery seed yet. These 15 words are the only way to
+            restore your DEX account, your fidelity bond, and any native coin wallets - without them
+            those funds can be lost for good.
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => setRemindLater(true)}
+              className="flex-1 px-4 py-2.5 border border-border rounded-lg hover:bg-background/50 transition-colors text-sm"
+            >
+              Remind me later
+            </button>
+            <button
+              type="button"
+              onClick={() => setBackupOpen(true)}
+              className="flex-1 bg-gradient-primary text-white font-semibold rounded-lg px-4 py-2.5 transition-colors hover:bg-primary/90"
+            >
+              Back up now
+            </button>
+          </div>
+        </Modal>
       )}
 
       {backupOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-background/70 p-6">
-          <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border/60 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Back up your DCRDEX seed</h2>
-              <button
-                type="button"
-                onClick={() => setBackupOpen(false)}
-                title="Close"
-                className="p-1.5 rounded-md hover:bg-background/60"
-              >
-                <X className="h-4 w-4 text-muted-foreground" />
-              </button>
-            </div>
-            <DexSeedBackup onRecorded={refresh} onDone={() => setBackupOpen(false)} />
+        <Modal onClose={() => setBackupOpen(false)} className="w-full max-w-md p-6 rounded-xl bg-card border border-border/60 shadow-xl space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Back up your DCRDEX seed</h2>
+            <button
+              type="button"
+              onClick={() => setBackupOpen(false)}
+              title="Close"
+              className="p-1.5 rounded-md hover:bg-background/60"
+            >
+              <X className="h-4 w-4 text-muted-foreground" />
+            </button>
           </div>
-        </div>
+          <DexSeedBackup onRecorded={refresh} onDone={() => setBackupOpen(false)} />
+        </Modal>
       )}
     </>
   );
