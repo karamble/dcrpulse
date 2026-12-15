@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { ShieldAlert } from 'lucide-react';
+import { CardHeader } from '../common/CardHeader';
 
 // LockedScreen replaces the app while the backend cannot read its app-password
 // config. There is nothing to log in to: every API route answers 503 until the
@@ -11,17 +12,13 @@ export function LockedScreen({ reason }: { reason?: string }) {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20">
-            <ShieldAlert className="h-6 w-6 text-destructive" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold">Configuration unreadable</h1>
-            <p className="text-sm text-muted-foreground">
-              The dashboard cannot load its app-password settings.
-            </p>
-          </div>
-        </div>
+        <CardHeader
+          icon={ShieldAlert}
+          tone="destructive"
+          title="Configuration unreadable"
+          subtitle="The dashboard cannot load its app-password settings."
+          as="h1"
+        />
         {reason && (
           <pre className="text-xs font-mono whitespace-pre-wrap break-words rounded-lg bg-muted/40 border border-border/50 p-3 text-muted-foreground">
             {reason}

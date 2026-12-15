@@ -11,6 +11,7 @@ import { shorten } from '../utils/text';
 import { DexStatusChip, DexSwapLine, TxCategoryIcon, formatTxAmount, isFoldedTx, txAmountColor, txCategoryLabel, txWhen } from './walletTxFormat';
 import { Clock, ChevronDown, ChevronUp, Shuffle } from 'lucide-react';
 import { Spinner } from './common/Spinner';
+import { CardHeader } from './common/CardHeader';
 
 export const TransactionHistory = () => {
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -153,15 +154,13 @@ export const TransactionHistory = () => {
   if (loading) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Clock className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Transaction History</h2>
-            <p className="text-sm text-muted-foreground">Recent wallet activity</p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Clock}
+          variant="section"
+          title="Transaction History"
+          subtitle="Recent wallet activity"
+          className="mb-6"
+        />
         <div className="flex items-center justify-center py-8">
           <Spinner className="h-8 w-8" />
           <span className="ml-3 text-muted-foreground">Loading transactions...</span>
@@ -173,15 +172,13 @@ export const TransactionHistory = () => {
   if (error) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Clock className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Transaction History</h2>
-            <p className="text-sm text-muted-foreground">Recent wallet activity</p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Clock}
+          variant="section"
+          title="Transaction History"
+          subtitle="Recent wallet activity"
+          className="mb-6"
+        />
         <div className="text-center py-8 text-muted-foreground">
           <p>{error}</p>
         </div>
@@ -192,15 +189,13 @@ export const TransactionHistory = () => {
   if (transactions.length === 0) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Clock className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Transaction History</h2>
-            <p className="text-sm text-muted-foreground">Recent wallet activity</p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Clock}
+          variant="section"
+          title="Transaction History"
+          subtitle="Recent wallet activity"
+          className="mb-6"
+        />
         <div className="text-center py-8 text-muted-foreground">
           <p>No transactions found</p>
           <p className="text-sm mt-2">Transactions will appear here once your wallet receives or sends DCR</p>
@@ -211,20 +206,18 @@ export const TransactionHistory = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-          <Clock className="h-5 w-5 text-primary" />
-        </div>
-        <div className="flex-1">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Transaction History</h2>
-            <span className="text-sm text-muted-foreground">
-              {formatCount(visibleTotal)}{hasMoreToFetch ? '+' : ''} transactions
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground">Recent wallet activity</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Clock}
+        variant="section"
+        title="Transaction History"
+        subtitle="Recent wallet activity"
+        actions={
+          <span className="text-sm text-muted-foreground">
+            {formatCount(visibleTotal)}{hasMoreToFetch ? '+' : ''} transactions
+          </span>
+        }
+        className="mb-6"
+      />
 
       {/* Statistics Section - matches MyTicketsInfo height */}
       <div className="mb-6 p-4 rounded-lg bg-muted/20 border border-border/30">

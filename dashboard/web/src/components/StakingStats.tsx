@@ -4,6 +4,7 @@
 
 import { Ticket, Activity, Lock, TrendingUp } from 'lucide-react';
 import { StakingInfo } from '../services/api';
+import { CardHeader } from './common/CardHeader';
 
 interface StakingStatsProps {
   data?: StakingInfo;
@@ -57,15 +58,12 @@ export const StakingStats = ({ data }: StakingStatsProps) => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Activity className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Staking Statistics</h3>
-          <p className="text-sm text-muted-foreground">Network staking metrics</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Activity}
+        title="Staking Statistics"
+        subtitle="Network staking metrics"
+        className="mb-6"
+      />
       <div className="space-y-4">
         {stakingItems.map((item, index) => {
           const Icon = item.icon;

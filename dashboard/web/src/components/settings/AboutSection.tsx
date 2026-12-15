@@ -10,6 +10,7 @@ import {
   Globe,
   Info,
   Layers,
+  type LucideIcon,
   MessageCircle,
   Search,
   Send,
@@ -18,12 +19,13 @@ import { getDashboardData, getWalletStatus } from '../../services/api';
 import { getLightningInfo } from '../../services/lightningApi';
 import { getBisonrelayVersion } from '../../services/bisonrelayApi';
 import { getDexStatus } from '../../services/dcrdexApi';
+import { IconTile } from '../common/IconTile';
 import packageJson from '../../../package.json';
 
 const DCRPULSE_VERSION = `v${packageJson.version}`;
 
 interface LinkRowProps {
-  icon: React.ReactNode;
+  icon: LucideIcon;
   title: string;
   href: string;
   subtitle?: string;
@@ -36,9 +38,7 @@ const LinkRow = ({ icon, title, href, subtitle }: LinkRowProps) => (
     rel="noopener noreferrer nofollow"
     className="flex items-center gap-3 p-3 rounded-lg bg-muted/10 border border-border/50 hover:bg-muted/20 transition-colors"
   >
-    <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 text-primary shrink-0">
-      {icon}
-    </div>
+    <IconTile icon={icon} size="sm" />
     <div className="flex-1 min-w-0">
       <div className="font-medium truncate">{title}</div>
       {subtitle && <div className="text-xs text-muted-foreground truncate">{subtitle}</div>}
@@ -118,37 +118,37 @@ export const AboutSection = () => {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <LinkRow
-            icon={<Github className="h-4 w-4" />}
+            icon={Github}
             title="dcrpulse on GitHub"
             subtitle="github.com/karamble/dcrpulse"
             href="https://github.com/karamble/dcrpulse"
           />
           <LinkRow
-            icon={<Github className="h-4 w-4" />}
+            icon={Github}
             title="Decred on GitHub"
             subtitle="github.com/decred"
             href="https://github.com/decred"
           />
           <LinkRow
-            icon={<Globe className="h-4 w-4" />}
+            icon={Globe}
             title="Decred"
             subtitle="decred.org"
             href="https://decred.org"
           />
           <LinkRow
-            icon={<BookOpen className="h-4 w-4" />}
+            icon={BookOpen}
             title="Documentation"
             subtitle="docs.decred.org"
             href="https://docs.decred.org/"
           />
           <LinkRow
-            icon={<Layers className="h-4 w-4" />}
+            icon={Layers}
             title="Voting Service Providers"
             subtitle="decred.org/vsp"
             href="https://decred.org/vsp"
           />
           <LinkRow
-            icon={<Search className="h-4 w-4" />}
+            icon={Search}
             title="Block Explorer"
             subtitle="dcrdata.decred.org"
             href="https://dcrdata.decred.org"
@@ -163,13 +163,13 @@ export const AboutSection = () => {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <LinkRow
-            icon={<MessageCircle className="h-4 w-4" />}
+            icon={MessageCircle}
             title="Matrix Chat"
             subtitle="chat.decred.org"
             href="https://chat.decred.org/"
           />
           <LinkRow
-            icon={<Send className="h-4 w-4" />}
+            icon={Send}
             title="Telegram"
             subtitle="t.me/Decred"
             href="https://t.me/Decred"

@@ -75,6 +75,7 @@ import { apiError } from '../../utils/apiError';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
 import { Alert } from '../common/Alert';
+import { IconTile } from '../common/IconTile';
 
 type Section = 'list' | 'yours' | 'subs' | 'new' | 'detail' | 'user';
 
@@ -433,9 +434,7 @@ const PostsListView = ({
 
 const EmptyState = ({ title, hint }: { title: string; hint: string }) => (
   <div className="p-6 rounded-xl bg-gradient-card border border-border/50 flex items-start gap-3">
-    <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-      <Rss className="h-5 w-5 text-primary" />
-    </div>
+    <IconTile icon={Rss} size="sm" />
     <div className="space-y-1">
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="text-xs text-muted-foreground">{hint}</p>

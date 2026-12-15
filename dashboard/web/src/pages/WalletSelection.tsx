@@ -17,6 +17,7 @@ import { Modal } from '../components/common/Modal';
 import { PassphraseModal } from '../components/wallet/PassphraseModal';
 import { Alert } from '../components/common/Alert';
 import { Spinner } from '../components/common/Spinner';
+import { IconTile } from '../components/common/IconTile';
 
 interface WalletSelectionProps {
   // embedded is true when shown from an open wallet (the "Switch wallet"
@@ -123,9 +124,7 @@ export const WalletSelection = ({ embedded = false }: WalletSelectionProps) => {
                 key={w.name}
                 className="bg-gradient-card border border-border/50 rounded-xl p-4 flex items-center gap-4"
               >
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Wallet className="h-5 w-5 text-primary" />
-                </div>
+                <IconTile icon={Wallet} size="sm" />
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">

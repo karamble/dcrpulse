@@ -7,6 +7,7 @@ import { Bell } from 'lucide-react';
 import type { AlertEntry } from '../../services/api';
 import { useAlertEntries } from '../../hooks/useAlertEntries';
 import { AlertRow, alertCategoryRoute } from './AlertRow';
+import { CardHeader } from '../common/CardHeader';
 
 const recentFive = (all: AlertEntry[]) => all.slice(0, 5);
 
@@ -19,21 +20,20 @@ export const RecentAlertsCard = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 hover:border-primary/20 transition duration-300">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Bell className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Recent Alerts</h3>
-          <p className="text-sm text-muted-foreground">Operator events across the stack</p>
-        </div>
-        <Link
-          to="/alerts"
-          className="ml-auto text-xs text-primary hover:text-primary/80 transition-colors"
-        >
-          View all
-        </Link>
-      </div>
+      <CardHeader
+        icon={Bell}
+        title="Recent Alerts"
+        subtitle="Operator events across the stack"
+        actions={
+          <Link
+            to="/alerts"
+            className="text-xs text-primary hover:text-primary/80 transition-colors"
+          >
+            View all
+          </Link>
+        }
+        className="mb-6"
+      />
       <div className="rounded-lg border border-border/30 overflow-hidden">
         {loading ? (
           <p className="text-sm text-muted-foreground p-4 text-center">Loading…</p>

@@ -9,6 +9,7 @@ import { UnprotectedWarning } from './UnprotectedWarning';
 import { apiError } from '../../utils/apiError';
 import { Modal } from '../common/Modal';
 import { SecretInput } from '../common/SecretInput';
+import { IconTile } from '../common/IconTile';
 
 // AppPasswordFirstRun is the one-time prompt shown on a fresh dashboard. The
 // user can set an app password now or, after acknowledging the warning, skip
@@ -67,9 +68,7 @@ export function AppPasswordFirstRun({ onDone }: { onDone: () => void }) {
       className="w-full max-w-md p-6 rounded-xl bg-background border border-border/50 shadow-xl space-y-4"
     >
       <div className="flex items-center gap-3">
-        <div className="p-3 rounded-xl bg-warning/10 border border-warning/30">
-          <ShieldCheck className="h-6 w-6 text-warning" />
-        </div>
+        <IconTile icon={ShieldCheck} tone="warning" />
         <div>
           <span className="inline-block text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-warning/15 text-warning border border-warning/30">
             Strongly recommended

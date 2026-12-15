@@ -4,6 +4,7 @@
 
 import { Wifi, Clock, HardDrive, Activity, Star } from 'lucide-react';
 import { Peer } from '../services/api';
+import { CardHeader } from './common/CardHeader';
 
 interface PeersListProps {
   peers?: Peer[];
@@ -33,20 +34,17 @@ const OnionIcon = ({ className }: { className?: string }) => (
 export const PeersList = ({ peers = [] }: PeersListProps) => {
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Wifi className="h-6 w-6 text-primary" />
-        </div>
-        <div className="flex-1">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold">Connected Peers</h3>
-            <span className="px-3 py-1 rounded-md text-sm font-medium bg-primary/10 text-primary border border-primary/20">
-              {peers.length} Active
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground">Active network connections</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Wifi}
+        title="Connected Peers"
+        subtitle="Active network connections"
+        actions={
+          <span className="px-3 py-1 rounded-md text-sm font-medium bg-primary/10 text-primary border border-primary/20">
+            {peers.length} Active
+          </span>
+        }
+        className="mb-6"
+      />
       
       <div className="max-h-[400px] overflow-y-auto">
         <div className="space-y-3">

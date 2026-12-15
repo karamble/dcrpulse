@@ -7,6 +7,7 @@ import { Lock, Loader2 } from 'lucide-react';
 import { login } from '../../services/auth';
 import { apiError } from '../../utils/apiError';
 import { SecretInput } from '../common/SecretInput';
+import { CardHeader } from '../common/CardHeader';
 
 export function LoginScreen({ onSuccess, notice }: { onSuccess: () => void; notice?: string }) {
   const [password, setPassword] = useState('');
@@ -44,17 +45,12 @@ export function LoginScreen({ onSuccess, notice }: { onSuccess: () => void; noti
         onSubmit={submit}
         className="w-full max-w-sm p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4"
       >
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-            <Lock className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold">Dashboard locked</h1>
-            <p className="text-sm text-muted-foreground">
-              Enter your app password to continue.
-            </p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Lock}
+          title="Dashboard locked"
+          subtitle="Enter your app password to continue."
+          as="h1"
+        />
         {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
         <SecretInput
           autoFocus

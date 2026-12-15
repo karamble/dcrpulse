@@ -24,6 +24,7 @@ import { downloadBlob } from '../../utils/files';
 import { toDcr } from '../../utils/amounts';
 import { BigAmount } from '../common/BigAmount';
 import { useAlert, useConfirm } from '../common/DialogProvider';
+import { IconTile } from '../common/IconTile';
 
 interface TreasuryPaymentsCardProps {
   // Bumped when a scan or snapshot sync writes new TSpends to localStorage.
@@ -107,9 +108,7 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
             {localStats.count} payments, fees included • Last sync: Block {localStats.lastSyncHeight.toLocaleString()}
           </p>
         </div>
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Coins className="h-5 w-5 text-primary" />
-        </div>
+        <IconTile icon={Coins} />
       </div>
 
       {/* Action Buttons */}

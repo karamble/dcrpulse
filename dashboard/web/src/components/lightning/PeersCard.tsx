@@ -11,6 +11,7 @@ import {
 } from '../../services/lightningApi';
 import { OnionIcon } from './OnionIcon';
 import { StatusPill } from './StatusPill';
+import { CardHeader } from '../common/CardHeader';
 import { formatBytes } from '../../utils/bytes';
 import { toYMDTime } from '../../utils/date';
 import { shorten } from '../../utils/text';
@@ -54,20 +55,17 @@ export const PeersCard = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Wifi className="h-6 w-6 text-primary" />
-        </div>
-        <div className="flex-1">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold">Peers</h3>
-            <span className="px-3 py-1 rounded-md text-sm font-medium bg-primary/10 text-primary border border-primary/20">
-              {peers.length} connected
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground">Lightning network connections</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Wifi}
+        title="Peers"
+        subtitle="Lightning network connections"
+        actions={
+          <span className="px-3 py-1 rounded-md text-sm font-medium bg-primary/10 text-primary border border-primary/20">
+            {peers.length} connected
+          </span>
+        }
+        className="mb-6"
+      />
 
       {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
 

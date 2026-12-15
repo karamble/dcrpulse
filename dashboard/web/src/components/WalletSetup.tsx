@@ -13,6 +13,7 @@ import { useClipboard } from '../hooks/useClipboard';
 import { Alert } from './common/Alert';
 import { SecretInput } from './common/SecretInput';
 import { Spinner } from './common/Spinner';
+import { CardHeader } from './common/CardHeader';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -475,15 +476,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Restore Seed Entry Step */}
           {step === 'restore-seed' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Key className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Enter your seed</h2>
-                  <p className="text-sm text-muted-foreground">Words or hex - paste supported.</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Key}
+                variant="section"
+                title="Enter your seed"
+                subtitle="Words or hex - paste supported."
+              />
 
               <SeedEntry
                 onValidSeedHex={(hex) => {
@@ -564,15 +562,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Generate Seed Step */}
           {step === 'generate' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Key className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Your Seed Phrase</h2>
-                  <p className="text-sm text-muted-foreground">33-word recovery phrase</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Key}
+                variant="section"
+                title="Your Seed Phrase"
+                subtitle="33-word recovery phrase"
+              />
 
               <div className="bg-muted/20 border border-border rounded-lg p-6">
                 <div className="grid grid-cols-3 gap-3">
@@ -642,15 +637,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Set Passphrases Step */}
           {step === 'passphrases' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Lock className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Set Passphrases</h2>
-                  <p className="text-sm text-muted-foreground">Encrypt your wallet with strong passphrases</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Lock}
+                variant="section"
+                title="Set Passphrases"
+                subtitle="Encrypt your wallet with strong passphrases"
+              />
 
               <div className="bg-muted/20 border border-border/30 rounded-lg p-4 mb-4">
                 <div className="flex items-start gap-2">
@@ -809,15 +801,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Confirm Seed Step */}
           {step === 'confirm' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <CheckCircle className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Confirm Your Seed</h2>
-                  <p className="text-sm text-muted-foreground">Enter the following words from your seed phrase</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={CheckCircle}
+                variant="section"
+                title="Confirm Your Seed"
+                subtitle="Enter the following words from your seed phrase"
+              />
 
               <div className="space-y-4">
                 {randomWordIndices.map((idx) => (
@@ -865,15 +854,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Watch-only Step */}
           {step === 'watchonly' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Eye className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Watch-only Wallet</h2>
-                  <p className="text-sm text-muted-foreground">Monitor an extended public key without spending keys</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Eye}
+                variant="section"
+                title="Watch-only Wallet"
+                subtitle="Monitor an extended public key without spending keys"
+              />
 
               <div className="bg-muted/20 border border-border/30 rounded-lg p-4">
                 <div className="flex items-start gap-2">

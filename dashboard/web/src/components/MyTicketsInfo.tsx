@@ -13,6 +13,7 @@ import {
 import { VoteMaturity } from '../services/ticketService';
 import { TicketDetailRow } from './TicketDetailRow';
 import { Spinner } from './common/Spinner';
+import { CardHeader } from './common/CardHeader';
 
 interface MyTicketsInfoProps {
   ownMempoolTix: number;
@@ -123,15 +124,13 @@ export const MyTicketsInfo = ({
   if (loading && tickets.length === 0) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-3 rounded-xl bg-muted/10 border border-border/50">
-            <Ticket className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <div>
-            <h3 className="text-lg font-semibold">My Tickets</h3>
-            <p className="text-sm text-muted-foreground">Your staking tickets</p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Ticket}
+          tone="muted"
+          title="My Tickets"
+          subtitle="Your staking tickets"
+          className="mb-4"
+        />
         <div className="flex items-center justify-center py-8">
           <Spinner className="h-8 w-8" />
           <span className="ml-3 text-muted-foreground">Loading tickets...</span>
@@ -143,15 +142,13 @@ export const MyTicketsInfo = ({
   if (!hasTickets) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-3 rounded-xl bg-muted/10 border border-border/50">
-            <Ticket className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <div>
-            <h3 className="text-lg font-semibold">My Tickets</h3>
-            <p className="text-sm text-muted-foreground">Your staking tickets</p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Ticket}
+          tone="muted"
+          title="My Tickets"
+          subtitle="Your staking tickets"
+          className="mb-4"
+        />
         <div className="text-center py-8">
           <Ticket className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
           <p className="text-muted-foreground">No tickets found</p>
@@ -176,17 +173,13 @@ export const MyTicketsInfo = ({
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-success/10 border border-success/20">
-          <Ticket className="h-6 w-6 text-success" />
-        </div>
-        <div className="flex-1">
-          <h3 className="text-lg font-semibold">My Tickets</h3>
-          <p className="text-sm text-muted-foreground">
-            {hasTicketsFromRPC ? 'Your staking tickets' : 'From ticket history'}
-          </p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Ticket}
+        tone="success"
+        title="My Tickets"
+        subtitle={hasTicketsFromRPC ? 'Your staking tickets' : 'From ticket history'}
+        className="mb-6"
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         {/* Own Mempool */}

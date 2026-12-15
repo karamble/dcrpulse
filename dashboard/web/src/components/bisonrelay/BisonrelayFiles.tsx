@@ -36,6 +36,7 @@ import { contactByUid, displayNick } from './bisonrelayNick';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useConfirm } from '../common/DialogProvider';
 import { Alert } from '../common/Alert';
+import { IconTile } from '../common/IconTile';
 
 type Section = 'add' | 'shared' | 'downloads';
 
@@ -687,9 +688,7 @@ const EmptyState = ({
   hint: string;
 }) => (
   <div className="p-6 rounded-xl bg-gradient-card border border-border/50 flex items-start gap-3">
-    <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-      <Icon className="h-5 w-5 text-primary" />
-    </div>
+    <IconTile icon={Icon} size="sm" />
     <div className="space-y-1">
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="text-xs text-muted-foreground">{hint}</p>

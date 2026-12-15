@@ -6,6 +6,7 @@ import { Blocks } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BlockchainInfo as BlockchainInfoType } from '../services/api';
 import { timeAgo } from '../utils/date';
+import { CardHeader } from './common/CardHeader';
 
 interface BlockchainInfoProps {
   data?: BlockchainInfoType;
@@ -14,15 +15,12 @@ interface BlockchainInfoProps {
 export const BlockchainInfo = ({ data }: BlockchainInfoProps) => {
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 hover:border-primary/20 transition duration-300 group">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Blocks className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Recent Blocks</h3>
-          <p className="text-sm text-muted-foreground">Latest mined blocks</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Blocks}
+        title="Recent Blocks"
+        subtitle="Latest mined blocks"
+        className="mb-6"
+      />
       
       <div className="space-y-3">
         {data?.recentBlocks && data.recentBlocks.length > 0 ? (

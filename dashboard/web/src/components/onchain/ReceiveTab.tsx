@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { AccountInfo, getAccounts, getNextAddress } from '../../services/api';
 import { AddressGroups } from '../AddressGroups';
 import { CopyButton } from '../common/CopyButton';
+import { CardHeader } from '../common/CardHeader';
 import { useWalletReady } from '../../hooks/useWalletReady';
 import { validateDcrAmount } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
@@ -81,17 +82,13 @@ export const ReceiveTab = () => {
   return (
     <div className="space-y-6">
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <QrCode className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Receive</h2>
-            <p className="text-sm text-muted-foreground">
-              Each payment request should use a fresh address to protect your privacy.
-            </p>
-          </div>
-        </div>
+        <CardHeader
+          icon={QrCode}
+          variant="section"
+          title="Receive"
+          subtitle="Each payment request should use a fresh address to protect your privacy."
+          className="mb-4"
+        />
 
         {accountsError ? (
           <div className="flex items-center gap-2 text-destructive text-sm">
