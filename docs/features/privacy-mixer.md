@@ -68,36 +68,53 @@ Clicking **Set up privacy** prompts for your wallet passphrase and then creates 
 
 ## The Privacy Page
 
-Once the two accounts exist, the Privacy page shows the full mixer surface.
+Once the two accounts exist, the Privacy page shows the full mixer surface, top to bottom.
 
-### Mixer status badge
+### Header and status
 
-A pill in the top-right corner shows the live mixer state:
+The header holds the title, a status pill, a **How it works** explainer and the **Start mixer** / **Stop mixer** button. The pill and the line under it follow what the mixer is doing:
 
-- **Mixer running** (green) - the mixer goroutine is active and connected
-- **Mixer stopped** (gray) - no mixer is running
+- **Stopped** - no mixer is running
+- **Autobuyer running** - the ticket autobuyer is using the mixed account, so the mixer cannot start; an inline **Stop autobuyer** action sits next to the warning
+- **Running** - the mixer is running and none of your coins are queued
+- **Queued** - your coins are queued for the next round (shown with its local time) and have enough peers
+- **Waiting for peers** - your coins are queued, but their groups have fewer than 4 peers so far
 
 ### Balance cards
 
-Two cards show the accounts side by side, with animated arrows between them while mixing is active:
+Two cards show the accounts side by side, with animated arrows between them while mixing is active. Both show the **spendable** balance, the same definition Decrediton uses:
 
-- **Unmixed (source)** - the unmixed account's total balance, the pool of funds awaiting mixing
-- **Mixed** - the mixed account's spendable plus unconfirmed balance, the privacy-improved funds
+- **Unmixed (source)** - the funds awaiting mixing
+- **Mixed** - the privacy-improved funds
 
-Balances are shown with **8 decimal places** and refresh every 5 seconds.
+Under each amount, a short line lists any unconfirmed, immature or ticket-locked funds. Balances are shown with **8 decimal places** and refresh every 5 seconds.
 
-### Configuration card
+### Mixing queue
 
-A read-only summary of how the mixer is wired:
+With dcrd 2.2 or later (see [The mixing queue and rounds](#the-mixing-queue-and-rounds)), a panel shows:
 
-- **Mixed account** - the `mixed` account name and number
-- **Unmixed account** - the `unmixed` account name and number
-- **Branch** - `0 (external)`
-- **Network** - peer-to-peer via dcrd
+- a countdown to the next round, with progress through the 10-minute epoch
+- **Your coins waiting**: how many of your requests are queued, their outputs and their total
+- one row per group: the amount, the peers waiting against the minimum of 4 (your requests highlighted), and whether the group is **Ready** or **Waiting**
+- the pool totals, and a collapsible **Request details** table with one row per request, yours first
+
+On an older dcrd the panel shows a short note instead.
+
+### Recent rounds
+
+A strip with one bar per closed round (height = requests in the pool before it) and markers for what became of your requests: mixed, not mixed or pending. A list underneath repeats the rounds that involved your coins. The history covers up to 24 hours and starts empty when the dashboard restarts.
+
+### Mixer events
+
+The event log described in [Watching mixer progress and events](#watching-mixer-progress-and-events), split into an **Activity** tab (the dashboard's own events) and a **Wallet log** tab (dcrwallet's raw mixer lines).
+
+### Details
+
+A collapsed section with how the mixer is wired: the `mixed` and `unmixed` account names and numbers, branch `0 (external)`, the peer-to-peer network via dcrd, and a link to the mixer debug logging toggle in Settings.
 
 ### Send to unmixed
 
-A small send form to **move funds into the unmixed account** so the mixer has something to work on. You choose a source account (the reserved accounts and the imported account are excluded), enter an amount or check **Send all**, and the dashboard builds, previews (network fee and total debited), and then signs and publishes the transfer to a freshly derived unmixed address after you enter your passphrase.
+A collapsed card, **Send funds to the unmixed account**, holds a small send form to **move funds into the unmixed account** so the mixer has something to work on. You choose a source account (the reserved accounts and the imported account are excluded), enter an amount or check **Send all**, and the dashboard builds, previews (network fee and total debited), and then signs and publishes the transfer to a freshly derived unmixed address after you enter your passphrase.
 
 > This send is subject to the same constraint as any other send: it is blocked while the mixer or the ticket autobuyer is running (see Constraints below). Use it to top up the unmixed account before you start mixing.
 
@@ -125,17 +142,32 @@ Click **Stop mixer**. The mixer goroutine is cancelled and the unmixed (change) 
 
 ### Watching mixer progress and events
 
-The page includes a collapsible **Mixer events** log that streams structured events live over a WebSocket (`GET /api/wallet/privacy/events`). On connect it replays up to the last **200** events, then appends new ones in real time. Events include lines such as:
+The page includes a **Mixer events** log that streams events live over a WebSocket (`GET /api/wallet/privacy/events`). On connect it replays up to the last **200** events, then appends new ones in real time. Each event carries a `source`:
 
-- `Mixer starting (mixed=... branch=... change=...)`
-- `Mixer connected; awaiting peers`
-- `Mix cycle event` (emitted as cycles progress)
-- `Mixer stopped` / `Mixer stream closed by daemon`
-- error lines (for example, an unlock failure or a stream error)
+- `dashboard` events come from the mixer and the mixing queue tracker:
+  - `Mixer starting (mixed=... branch=... change=...)`, `Mixer connected; awaiting peers`, `Mixer stopped`, `Mixer stream closed by daemon`
+  - `Queued 2 requests for the next round (5.36870912 DCR)` when your coins join the queue
+  - `Mixed 1 request (2.68435456 DCR)` when a round spent them
+  - `1 request (1 DCR) not mixed in its round: 3 of 4 peers` when a round passed them by
+  - error lines (for example, an unlock failure or a stream error)
+- `wallet` events are dcrwallet's own mixer log lines (`MIXC`, `MIXP`, `TKBY`), tailed from the wallet log as they are written.
 
 Each entry shows a timestamp, a level (info / warn / error), and the message. The most recent terminal error is also surfaced on the page as a **Last error** banner when the mixer is not running.
 
-> Mixer events are intentionally coarse. The log tells you that the mixer started, connected, ran cycles, and stopped; it is a status feed, not a per-coin accounting of every mix.
+### The mixing queue and rounds
+
+Mixing happens in rounds, one every 10 minutes on mainnet. Before a round, wallets that want to mix post pair requests to the network's mixpool. Requests for the same amount form a group, and a group mixes only when it has at least **4** peers (dcrd's `mixing.MinPeers`). Enough peers does not guarantee a mix: a peer can drop out or misbehave, and the round then excludes it and retries.
+
+With **dcrd 2.2 or later**, the dashboard reads the mixpool through dcrd's `getmixpoolinfo` RPC every 15 seconds and shows:
+
+- the countdown to the next round
+- each group's amount and how many peers are waiting, against the minimum of 4
+- which requests are yours: the wallet locks the coins it is mixing, and a request spending any of them is marked as yours
+- the pool totals, plus a details view with one row per request
+
+When a round has run, the dashboard checks what became of your requests. Coins spent by the round count as **mixed**; coins back in the wallet unspent count as **not mixed**. The last 24 hours of rounds are kept in memory as the round history, so the history starts empty again when the dashboard restarts.
+
+On an older dcrd the RPC does not exist. The queue then shows a short note instead, and mixing itself keeps working as before.
 
 ### Mixer debug logging
 
@@ -185,6 +217,8 @@ With privacy configured, both ticket purchasing and the recommended spend path u
 | POST | `/api/wallet/privacy/start` | Start the mixer (requires passphrase) |
 | POST | `/api/wallet/privacy/stop` | Stop the mixer (no-op if not running) |
 | GET | `/api/wallet/privacy/events` | WebSocket stream of mixer events (replays last 200) |
+| GET | `/api/wallet/privacy/mixpool` | The mixing queue: next round, groups with peer counts, your requests, request details (needs dcrd 2.2) |
+| GET | `/api/wallet/privacy/mixpool/history` | Rounds closed since the dashboard started, oldest first, with the outcome of your requests |
 | GET / POST | `/api/wallet/mixer/debug` | Read or toggle MIXC + TKBY debug logging |
 
 ---
@@ -198,7 +232,7 @@ With privacy configured, both ticket purchasing and the recommended spend path u
 
 ### While mixing
 1. Expect to wait for peers; mix cycles only complete when enough participants are paired
-2. Watch the **Mixer events** log to confirm the mixer connected and is running cycles
+2. Watch the mixing queue to see your requests wait for the next round, and the **Mixer events** log for each round's result
 3. Do not start the autobuyer or attempt a manual send while you want the mixer to keep running
 
 ### After mixing
