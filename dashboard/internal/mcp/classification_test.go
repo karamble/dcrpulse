@@ -125,6 +125,7 @@ var goldenReadOnlyTools = []string{
 	"node_staking_overview",
 	"node_status",
 	"node_supply",
+	"privacy_mixpool",
 	"privacy_status",
 	"staking_autobuyer_settings",
 	"staking_autobuyer_status",
