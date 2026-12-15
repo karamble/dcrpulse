@@ -10,6 +10,7 @@ import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker
 import { SeedEntry } from './wallet/SeedEntry';
 import { apiError } from '../utils/apiError';
 import { secretFieldProps } from '../utils/secretField';
+import { useClipboard } from '../hooks/useClipboard';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -64,7 +65,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   const [seedBackupConfirmed, setSeedBackupConfirmed] = useState(false);
   const [confirmWords, setConfirmWords] = useState<Record<number, string>>({});
   const [randomWordIndices, setRandomWordIndices] = useState<number[]>([]);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [showPublicPass, setShowPublicPass] = useState(false);
   const [showPrivatePass, setShowPrivatePass] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,18 +149,9 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     }
   };
 
-  const copySeedToClipboard = async () => {
-    // Only flag success if the write actually happened: over a non-secure
-    // context navigator.clipboard is undefined, and claiming the seed was
-    // copied when it was not is the worst place to be wrong.
-    try {
-      await navigator.clipboard.writeText(seedMnemonic);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy the seed:', err);
-    }
-  };
+  // useClipboard flags success only once the write happened, so a seed is never
+  // shown as copied over a non-secure context where the clipboard is missing.
+  const copySeedToClipboard = () => void copy(seedMnemonic);
 
   const getPassphraseStrength = (pass: string): { strength: string; color: string; width: string } => {
     if (pass.length === 0) return { strength: '', color: 'bg-muted', width: 'w-0' };
@@ -593,7 +585,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 onClick={copySeedToClipboard}
                 className="w-full flex items-center justify-center gap-2 py-2 px-4 border border-border rounded-lg hover:bg-background/50 transition-colors"
               >
-                {copied ? (
+                {isCopied() ? (
                   <>
                     <Check className="h-4 w-4 text-green-500" />
                     <span>Copied!</span>

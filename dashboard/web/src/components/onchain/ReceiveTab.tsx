@@ -3,7 +3,7 @@ import { QrCode, RefreshCw, AlertCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccountInfo, getAccounts, getNextAddress } from '../../services/api';
 import { AddressGroups } from '../AddressGroups';
-import { CopyButton } from '../explorer/CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import { useWalletReady } from '../../hooks/useWalletReady';
 import { validateDcrAmount } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';

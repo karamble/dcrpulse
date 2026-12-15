@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { AddressGroups } from '../../AddressGroups';
-import { CopyButton } from '../../explorer/CopyButton';
+import { CopyButton } from '../../common/CopyButton';
 import { MsigReceive, freshMsigAddress } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 

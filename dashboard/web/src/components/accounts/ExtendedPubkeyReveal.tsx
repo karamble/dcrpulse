@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { getAccountExtendedPubKey } from '../../services/api';
-import { CopyButton } from '../explorer/CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import { apiError } from '../../utils/apiError';
 
 interface Props {

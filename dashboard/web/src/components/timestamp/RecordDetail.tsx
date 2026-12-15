@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { CopyButton } from '../explorer/CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import {
   deleteTimestamp,
   getTimestamp,

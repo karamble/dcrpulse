@@ -41,6 +41,7 @@ import { PeerSpendNotice } from './PeerSpendNotice';
 import { ConfigSection, domainLabel } from './ConfigSection';
 import { McpHelpModal } from './McpHelpModal';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const fmtDate = (iso: string) => {
   const t = Date.parse(iso);
@@ -65,7 +66,7 @@ export const AgentsSection = () => {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [created, setCreated] = useState<{ id: string; name: string; token: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [confirmFreeze, setConfirmFreeze] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -159,7 +160,6 @@ export const AgentsSection = () => {
     try {
       const res = await createMCPToken(name);
       setCreated(res);
-      setCopied(false);
       setNewName('');
       await refresh();
     } catch {
@@ -239,14 +239,7 @@ export const AgentsSection = () => {
   };
 
   const copyToken = () => {
-    if (!created || !navigator.clipboard) return;
-    navigator.clipboard.writeText(created.token).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
+    if (created) void copy(created.token);
   };
 
   // Agent settings mint tokens and widen agent authority, so the backend
@@ -525,7 +518,7 @@ export const AgentsSection = () => {
                 title="Copy"
                 className="shrink-0 inline-flex items-center justify-center rounded-lg bg-muted/20 p-2 text-muted-foreground hover:bg-muted/30"
               >
-                {copied ? (
+                {isCopied() ? (
                   <Check className="h-4 w-4 text-success" />
                 ) : (
                   <Copy className="h-4 w-4" />

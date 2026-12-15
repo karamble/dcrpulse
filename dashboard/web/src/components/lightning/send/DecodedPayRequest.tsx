@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, Copy } from 'lucide-react';
+import { AlertCircle, ChevronDown } from 'lucide-react';
 import type { LightningDecodedPayReq } from '../../../services/lightningApi';
 import { useVisiblePoll } from '../../../hooks/useVisiblePoll';
 import { formatAtomsDcr, isDcrAmountInput } from '../../../utils/amounts';
+import { DetailRow } from '../DetailRow';
 
 const trunc = (s: string, head = 10, tail = 8) =>
   s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
@@ -39,7 +40,6 @@ export const DecodedPayRequest = ({
 }: Props) => {
   const [now, setNow] = useState<number>(Date.now());
   const [showDetails, setShowDetails] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
 
   useVisiblePoll(() => setNow(Date.now()), 1000);
 
@@ -48,51 +48,6 @@ export const DecodedPayRequest = ({
   useEffect(() => {
     onExpiredChange(expiryInfo.expired);
   }, [expiryInfo.expired, onExpiredChange]);
-
-  const copy = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 1200);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
-
-  const Row = ({
-    label,
-    value,
-    copyKey,
-    copyValue,
-    mono,
-  }: {
-    label: string;
-    value: React.ReactNode;
-    copyKey?: string;
-    copyValue?: string;
-    mono?: boolean;
-  }) => (
-    <div className="flex items-start justify-between gap-3 py-2 border-b border-border/40 last:border-b-0">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground shrink-0">{label}</span>
-      <span className={`text-sm text-right break-all ${mono ? 'font-mono' : ''}`}>
-        {value}
-        {copyKey && copyValue !== undefined && (
-          <button
-            onClick={() => copy(copyValue, copyKey)}
-            className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"
-            title="Copy"
-            type="button"
-          >
-            {copied === copyKey ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-          </button>
-        )}
-      </span>
-    </div>
-  );
 
   return (
     <div className="p-4 rounded-xl bg-background/40 border border-border/60 space-y-1">
@@ -118,8 +73,8 @@ export const DecodedPayRequest = ({
           </span>
         )}
       </div>
-      <Row label="Destination" value={trunc(decoded.destination)} copyKey="dest" copyValue={decoded.destination} mono />
-      <Row
+      <DetailRow label="Destination" value={trunc(decoded.destination)} copyValue={decoded.destination} mono />
+      <DetailRow
         label="Expiration"
         value={
           <span className={expiryInfo.expired ? 'text-destructive' : 'text-foreground'}>
@@ -133,11 +88,10 @@ export const DecodedPayRequest = ({
           </span>
         }
       />
-      {decoded.description && <Row label="Description" value={decoded.description} />}
-      <Row
+      {decoded.description && <DetailRow label="Description" value={decoded.description} />}
+      <DetailRow
         label="Payment hash"
         value={trunc(decoded.paymentHash)}
-        copyKey="hash"
         copyValue={decoded.paymentHash}
         mono
       />
@@ -156,12 +110,12 @@ export const DecodedPayRequest = ({
       </div>
       {showDetails && (
         <div className="pt-1">
-          <Row label="CLTV expiry" value={String(decoded.cltvExpiry)} />
+          <DetailRow label="CLTV expiry" value={String(decoded.cltvExpiry)} />
           {decoded.fallbackAddr && (
-            <Row label="Fallback addr" value={decoded.fallbackAddr} mono />
+            <DetailRow label="Fallback addr" value={decoded.fallbackAddr} mono />
           )}
           {decoded.paymentAddr && (
-            <Row label="Payment addr" value={trunc(decoded.paymentAddr)} mono />
+            <DetailRow label="Payment addr" value={trunc(decoded.paymentAddr)} mono />
           )}
         </div>
       )}

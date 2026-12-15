@@ -60,6 +60,7 @@ import { formatBytes as formatBytesPretty } from '../../utils/bytes';
 import { ContactList, filterContacts } from './ContactList';
 import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { useClipboard } from '../../hooks/useClipboard';
 
 // Layout + action ordering mirrors bruig's chat_side_menu / user_context_menu
 // (companyzero/bisonrelay, ISC). "User Profile" is collapsed into the header
@@ -475,19 +476,8 @@ const Header = ({
   nick: string;
   onClose: () => void;
 }) => {
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const identity = contact.id?.identity ?? '';
-
-  const onCopy = async () => {
-    if (!identity) return;
-    try {
-      await navigator.clipboard.writeText(identity);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore clipboard errors */
-    }
-  };
 
   return (
     <div className="relative p-4 pb-3 border-b border-border/50">
@@ -505,11 +495,11 @@ const Header = ({
       </div>
       {identity && (
         <button
-          onClick={onCopy}
+          onClick={() => void copy(identity)}
           className="mt-2 w-full text-[10px] font-mono text-muted-foreground hover:text-foreground bg-muted/20 hover:bg-muted/30 rounded px-2 py-1.5 text-left flex items-start gap-1.5 transition-colors"
           title="Copy identity"
         >
-          {copied ? (
+          {isCopied() ? (
             <Check className="h-3 w-3 mt-0.5 shrink-0 text-success" />
           ) : (
             <Copy className="h-3 w-3 mt-0.5 shrink-0" />

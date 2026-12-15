@@ -4,7 +4,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { AlertCircle, FileUp, RotateCcw, ShieldCheck, UploadCloud } from 'lucide-react';
-import { CopyButton } from '../explorer/CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import { hashFile } from '../../utils/hashFile';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { createTimestamp, type TimestampRecord } from '../../services/timestampApi';
@@ -272,7 +272,7 @@ export const StampView = ({ onStamped }: Props) => {
               <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm">
                 <div className="font-medium text-warning">This file is already in your archive.</div>
                 <div className="mt-1 text-muted-foreground">
-                  Stamped as <span className="text-foreground">{duplicate.title || duplicate.filename}</span> —{' '}
+                  Stamped as <span className="text-foreground">{duplicate.title || duplicate.filename}</span>,{' '}
                   <StatusBadge status={duplicate.status} />
                 </div>
               </div>

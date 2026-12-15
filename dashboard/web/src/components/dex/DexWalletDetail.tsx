@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Copy, Lock, Unlock, RefreshCw, Power, Plus, QrCode, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Lock, Unlock, RefreshCw, Power, Plus, QrCode, X } from 'lucide-react';
+import { CopyButton } from '../common/CopyButton';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   WalletTrait,
@@ -119,7 +120,6 @@ export const DexWalletDetail = ({
   catalog: DexAsset[];
   onChanged: () => void;
 }) => {
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // Deposit address is held locally so "Generate new address" can replace it
@@ -184,17 +184,6 @@ export const DexWalletDetail = ({
       setErr(apiError(e, 'Action failed'));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copyAddr = async () => {
-    if (!addr) return;
-    try {
-      await navigator.clipboard.writeText(addr);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
     }
   };
 
@@ -277,9 +266,7 @@ export const DexWalletDetail = ({
                 <button type="button" onClick={() => setShowQr(true)} title="Show QR code" className="p-1.5 rounded-md hover:bg-background/60 shrink-0">
                   <QrCode className="h-4 w-4 text-muted-foreground" />
                 </button>
-                <button type="button" onClick={copyAddr} title="Copy" className="p-1.5 rounded-md hover:bg-background/60 shrink-0">
-                  {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-                </button>
+                <CopyButton text={addr} label="Copy" iconOnly className="p-1.5 rounded-md hover:bg-background/60 shrink-0" iconClassName="h-4 w-4" />
               </div>
               {canNewAddress && addrUsed && (
                 <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
@@ -348,9 +335,7 @@ export const DexWalletDetail = ({
           </div>
           <div className="flex items-center gap-2">
             <code className="text-xs font-mono break-all flex-1">{addr}</code>
-            <button type="button" onClick={copyAddr} title="Copy" className="p-1.5 rounded-md hover:bg-background/60 shrink-0">
-              {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-            </button>
+            <CopyButton text={addr} label="Copy" iconOnly className="p-1.5 rounded-md hover:bg-background/60 shrink-0" iconClassName="h-4 w-4" />
           </div>
         </Modal>
       )}

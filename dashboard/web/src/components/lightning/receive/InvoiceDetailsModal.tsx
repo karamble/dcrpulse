@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
-import { CheckCircle2, Copy, X } from 'lucide-react';
+import { Check, Copy, X } from 'lucide-react';
 import type { LightningInvoice } from '../../../services/lightningApi';
 import { cancelLnInvoice } from '../../../services/lightningApi';
 import { apiError } from '../../../utils/apiError';
 import { formatAtomsDcr } from '../../../utils/amounts';
 import { Modal } from '../../common/Modal';
+import { useClipboard } from '../../../hooks/useClipboard';
+import { DetailRow } from '../DetailRow';
 
 const trunc = (s: string, head = 12, tail = 8) =>
   s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
@@ -23,19 +25,9 @@ interface Props {
 }
 
 export const InvoiceDetailsModal = ({ invoice, onClose, onCanceled }: Props) => {
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copy, isCopied } = useClipboard();
   const [canceling, setCanceling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-
-  const copy = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 1200);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
 
   const onCancel = async () => {
     setCanceling(true);
@@ -49,41 +41,6 @@ export const InvoiceDetailsModal = ({ invoice, onClose, onCanceled }: Props) => 
       setCanceling(false);
     }
   };
-
-  const Field = ({
-    label,
-    value,
-    copyKey,
-    copyValue,
-    mono,
-  }: {
-    label: string;
-    value: React.ReactNode;
-    copyKey?: string;
-    copyValue?: string;
-    mono?: boolean;
-  }) => (
-    <div className="flex items-start justify-between gap-3 py-2 border-b border-border/40 last:border-b-0">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground shrink-0">{label}</span>
-      <span className={`text-sm text-right break-all ${mono ? 'font-mono' : ''}`}>
-        {value}
-        {copyKey && copyValue !== undefined && (
-          <button
-            onClick={() => copy(copyValue, copyKey)}
-            className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"
-            title="Copy"
-            type="button"
-          >
-            {copied === copyKey ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-          </button>
-        )}
-      </span>
-    </div>
-  );
 
   return (
     <Modal
@@ -99,25 +56,24 @@ export const InvoiceDetailsModal = ({ invoice, onClose, onCanceled }: Props) => 
       </div>
 
       <div>
-        <Field label="Status" value={invoice.status} />
-        <Field
+        <DetailRow label="Status" value={invoice.status} />
+        <DetailRow
           label="Requested"
           value={invoice.valueAtoms > 0 ? formatAtomsDcr(invoice.valueAtoms) : 'Open amount'}
         />
         {invoice.amtPaidAtoms > 0 && (
-          <Field label="Received" value={formatAtomsDcr(invoice.amtPaidAtoms)} />
+          <DetailRow label="Received" value={formatAtomsDcr(invoice.amtPaidAtoms)} />
         )}
-        <Field label="Created" value={fmtDate(invoice.creationDate)} />
+        <DetailRow label="Created" value={fmtDate(invoice.creationDate)} />
         {invoice.status === 'settled' && invoice.settleDate ? (
-          <Field label="Settled" value={fmtDate(invoice.settleDate)} />
+          <DetailRow label="Settled" value={fmtDate(invoice.settleDate)} />
         ) : (
-          <Field label="Expires" value={fmtExpiry(invoice.creationDate, invoice.expiry)} />
+          <DetailRow label="Expires" value={fmtExpiry(invoice.creationDate, invoice.expiry)} />
         )}
-        {invoice.memo && <Field label="Memo" value={invoice.memo} />}
-        <Field
+        {invoice.memo && <DetailRow label="Memo" value={invoice.memo} />}
+        <DetailRow
           label="Hash"
           value={trunc(invoice.rHashHex)}
-          copyKey="hash"
           copyValue={invoice.rHashHex}
           mono
         />
@@ -136,9 +92,9 @@ export const InvoiceDetailsModal = ({ invoice, onClose, onCanceled }: Props) => 
             onClick={() => copy(invoice.paymentRequest, 'pr')}
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
-            {copied === 'pr' ? (
+            {isCopied('pr') ? (
               <>
-                <CheckCircle2 className="h-3.5 w-3.5 text-success" /> Copied
+                <Check className="h-3.5 w-3.5 text-success" /> Copied
               </>
             ) : (
               <>

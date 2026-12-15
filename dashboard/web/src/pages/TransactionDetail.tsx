@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowRightLeft, ChevronLeft, FileJson, CheckCircle, Landmark } from 'lucide-react';
 import { getTransaction, TransactionDetail as TransactionDetailType } from '../services/explorerApi';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
 import { TxTypeIcon, txTypeMeta } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
 import { InputOutputList } from '../components/explorer/InputOutputList';

@@ -13,6 +13,7 @@ import {
   importBookmarks, 
   AddressBookmark 
 } from '../../services/bookmarkService';
+import { useClipboard } from '../../hooks/useClipboard';
 
 export const AddressBookmarksCard = () => {
   const navigate = useNavigate();
@@ -22,7 +23,7 @@ export const AddressBookmarksCard = () => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedBookmark, setSelectedBookmark] = useState<AddressBookmark | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [importJson, setImportJson] = useState('');
   const [importError, setImportError] = useState('');
   const [importSuccess, setImportSuccess] = useState('');
@@ -55,19 +56,9 @@ export const AddressBookmarksCard = () => {
 
   const handleExport = () => {
     setIsExportModalOpen(true);
-    setCopied(false);
   };
 
-  const handleCopyExport = async () => {
-    const json = exportBookmarks();
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy bookmarks:', err);
-    }
-  };
+  const handleCopyExport = () => void copy(exportBookmarks());
 
   const handleImport = () => {
     setImportJson('');
@@ -250,7 +241,7 @@ export const AddressBookmarksCard = () => {
               onClick={handleCopyExport}
               className="flex items-center gap-2 px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
             >
-              {copied ? (
+              {isCopied() ? (
                 <>
                   <Check className="h-4 w-4" />
                   Copied!

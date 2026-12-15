@@ -20,6 +20,7 @@ import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
 import { useConfirm } from '../common/DialogProvider';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const UID_RE = /^[0-9a-f]{64}$/i;
 
@@ -53,7 +54,7 @@ export const BrMcpSection = () => {
   // Result of the last save, shown under the button. The section has several
   // fields and a Save that is easy to forget, so a click needs an answer.
   const [saveResult, setSaveResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [showHelp, setShowHelp] = useState(false);
   const [needsAppPassword, setNeedsAppPassword] = useState(false);
   // The bearer token is returned by the recycle that mints it and never again,
@@ -129,14 +130,7 @@ export const BrMcpSection = () => {
   };
 
   const copyToken = () => {
-    if (!mintedToken || !navigator.clipboard) return;
-    navigator.clipboard.writeText(mintedToken).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
+    if (mintedToken) void copy(mintedToken);
   };
 
   // Recycle the bearer token: brclientd mints a fresh one and live-restarts the
@@ -290,7 +284,7 @@ export const BrMcpSection = () => {
               className="p-1 rounded text-muted-foreground hover:text-foreground"
               aria-label="Copy token"
             >
-              {copied ? (
+              {isCopied() ? (
                 <Check className="h-3.5 w-3.5 text-success" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />

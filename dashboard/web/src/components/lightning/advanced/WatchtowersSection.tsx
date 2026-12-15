@@ -8,6 +8,7 @@ import {
 } from '../../../services/lightningApi';
 import { StatusPill } from '../StatusPill';
 import { apiError } from '../../../utils/apiError';
+import { useClipboard } from '../../../hooks/useClipboard';
 
 const trunc = (s: string, head = 12, tail = 8) =>
   s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
@@ -24,7 +25,7 @@ export const WatchtowersSection = () => {
   const [addError, setAddError] = useState<string | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copy, isCopied } = useClipboard();
 
   const refresh = useCallback(async () => {
     try {
@@ -67,16 +68,6 @@ export const WatchtowersSection = () => {
       /* best-effort */
     } finally {
       setBusyKey(null);
-    }
-  };
-
-  const copy = async (v: string) => {
-    try {
-      await navigator.clipboard.writeText(v);
-      setCopiedKey(v);
-      window.setTimeout(() => setCopiedKey((c) => (c === v ? null : c)), 1200);
-    } catch {
-      /* clipboard unavailable */
     }
   };
 
@@ -155,12 +146,12 @@ export const WatchtowersSection = () => {
                   <div className="font-mono text-xs">
                     {trunc(t.pubKeyHex)}
                     <button
-                      onClick={() => copy(t.pubKeyHex)}
+                      onClick={() => copy(t.pubKeyHex, t.pubKeyHex)}
                       className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"
                       title="Copy"
                       type="button"
                     >
-                      {copiedKey === t.pubKeyHex ? (
+                      {isCopied(t.pubKeyHex) ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />

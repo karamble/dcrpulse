@@ -4,7 +4,7 @@
 
 import { useState, useEffect } from 'react';
 import { X, Trash2, AlertTriangle } from 'lucide-react';
-import { CopyButton } from './CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import { AddressBookmark, addBookmark, updateBookmark, deleteBookmark } from '../../services/bookmarkService';
 import { Modal } from '../common/Modal';
 

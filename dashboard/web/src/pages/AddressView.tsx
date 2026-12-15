@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, AlertCircle, Ticket, CheckCircle, XCircle, Info } from 'lucide-react';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
 import { AddressBookmarkButton } from '../components/explorer/AddressBookmarkButton';
 import { getAddressInfo, AddressInfo } from '../services/explorerApi';
 

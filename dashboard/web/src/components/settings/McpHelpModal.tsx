@@ -2,9 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useState } from 'react';
 import { X, Copy, Check, Plug } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { useClipboard } from '../../hooks/useClipboard';
 
 interface McpHelpModalProps {
   title: string;
@@ -34,22 +34,11 @@ export const McpHelpModal = ({
   tokenHint,
   onClose,
 }: McpHelpModalProps) => {
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copy, isCopied } = useClipboard();
 
   const bearer = token || 'YOUR_TOKEN';
   const command = `claude mcp add --transport http ${agentName} ${connectUrl} --header "Authorization: Bearer ${bearer}"`;
   const port = portOf(connectUrl) || '8891';
-
-  const copy = (text: string, key: string) => {
-    if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(text).then(
-      () => {
-        setCopied(key);
-        setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
-      },
-      () => {},
-    );
-  };
 
   return (
     <Modal onClose={onClose} className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
@@ -82,7 +71,7 @@ export const McpHelpModal = ({
               aria-label="Copy command"
               title="Copy command"
             >
-              {copied === 'cmd' ? (
+              {isCopied('cmd') ? (
                 <Check className="h-4 w-4 text-success" />
               ) : (
                 <Copy className="h-4 w-4" />
@@ -101,7 +90,7 @@ export const McpHelpModal = ({
               className="p-1 rounded text-muted-foreground hover:text-foreground shrink-0"
               aria-label="Copy endpoint"
             >
-              {copied === 'url' ? (
+              {isCopied('url') ? (
                 <Check className="h-3.5 w-3.5 text-success" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
@@ -119,7 +108,7 @@ export const McpHelpModal = ({
                   className="p-1 rounded text-muted-foreground hover:text-foreground shrink-0"
                   aria-label="Copy token"
                 >
-                  {copied === 'tok' ? (
+                  {isCopied('tok') ? (
                     <Check className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />

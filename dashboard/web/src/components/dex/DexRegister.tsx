@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Copy, Info, ShieldCheck } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Info, ShieldCheck } from 'lucide-react';
+import { CopyButton } from '../common/CopyButton';
 import {
   createDexAssetWallet,
   discoverDexAccount,
@@ -46,7 +47,6 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   const [feeBuffer, setFeeBuffer] = useState(0);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [tiers, setTiers] = useState(1);
-  const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const bondPost = useDexBondPost(host);
@@ -220,17 +220,6 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   const connected = conn ? conn.status === 1 : cfg.connectionStatus === 1;
   const funded = !!wallet && wallet.synced && wallet.available >= target;
   const wdef = walletDefs[wtypeIdx];
-
-  const copyAddr = async () => {
-    if (!wallet?.address) return;
-    try {
-      await navigator.clipboard.writeText(wallet.address);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
 
   const selectAsset = (id: number) => {
     if (id === assetID) return;
@@ -440,14 +429,13 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">Deposit address</span>
                   <div className="flex items-center gap-2">
                     <code className="text-xs font-mono break-all flex-1 text-foreground">{wallet.address}</code>
-                    <button
-                      type="button"
-                      onClick={copyAddr}
-                      title="Copy address"
+                    <CopyButton
+                      text={wallet.address}
+                      label="Copy address"
+                      iconOnly
                       className="p-1.5 rounded-md hover:bg-background/60 transition-colors shrink-0"
-                    >
-                      {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-                    </button>
+                      iconClassName="h-4 w-4"
+                    />
                   </div>
                 </div>
               )}

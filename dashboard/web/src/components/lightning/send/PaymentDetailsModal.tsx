@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
-import { CheckCircle2, Copy, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { decodeLnPayReq } from '../../../services/lightningApi';
 import type { LightningPayment } from '../../../services/lightningApi';
 import { formatAtomsDcr } from '../../../utils/amounts';
 import { Modal } from '../../common/Modal';
+import { DetailRow } from '../DetailRow';
 
 const trunc = (s: string, head = 12, tail = 8) =>
   s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
@@ -19,7 +20,6 @@ interface Props {
 }
 
 export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
-  const [copied, setCopied] = useState<string | null>(null);
   const [description, setDescription] = useState('');
 
   // The payment rows carry no memo; it lives inside the stored payment
@@ -37,53 +37,6 @@ export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
       cancelled = true;
     };
   }, [payment.paymentHash, payment.paymentRequest]);
-
-  const copy = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 1200);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
-
-  const Field = ({
-    label,
-    value,
-    copyKey,
-    copyValue,
-    mono,
-  }: {
-    label: string;
-    value: React.ReactNode;
-    copyKey?: string;
-    copyValue?: string;
-    mono?: boolean;
-  }) => (
-    <div className="flex items-start justify-between gap-3 py-2 border-b border-border/40 last:border-b-0">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground shrink-0">
-        {label}
-      </span>
-      <span className={`text-sm text-right break-all ${mono ? 'font-mono' : ''}`}>
-        {value}
-        {copyKey && copyValue !== undefined && (
-          <button
-            onClick={() => copy(copyValue, copyKey)}
-            className="ml-2 inline-flex items-center text-muted-foreground hover:text-foreground"
-            title="Copy"
-            type="button"
-          >
-            {copied === copyKey ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-          </button>
-        )}
-      </span>
-    </div>
-  );
 
   return (
     <Modal
@@ -104,38 +57,35 @@ export const PaymentDetailsModal = ({ payment, onClose }: Props) => {
       </div>
 
       <div>
-        <Field label="Status" value={payment.status} />
-        <Field label="Amount" value={formatAtomsDcr(payment.valueAtoms)} />
-        <Field label="Fee" value={formatAtomsDcr(payment.feeAtoms)} />
-        <Field label="Date" value={fmtDate(payment.creationDate)} />
-        <Field
+        <DetailRow label="Status" value={payment.status} />
+        <DetailRow label="Amount" value={formatAtomsDcr(payment.valueAtoms)} />
+        <DetailRow label="Fee" value={formatAtomsDcr(payment.feeAtoms)} />
+        <DetailRow label="Date" value={fmtDate(payment.creationDate)} />
+        <DetailRow
           label="Hash"
           value={trunc(payment.paymentHash)}
-          copyKey="hash"
           copyValue={payment.paymentHash}
           mono
         />
         {payment.destination && (
-          <Field
+          <DetailRow
             label="Destination"
             value={trunc(payment.destination)}
-            copyKey="dest"
             copyValue={payment.destination}
             mono
           />
         )}
-        {description && <Field label="Description" value={description} />}
+        {description && <DetailRow label="Description" value={description} />}
         {payment.paymentPreimage && (
-          <Field
+          <DetailRow
             label="Preimage"
             value={trunc(payment.paymentPreimage)}
-            copyKey="preimage"
             copyValue={payment.paymentPreimage}
             mono
           />
         )}
         {payment.failureReason && (
-          <Field
+          <DetailRow
             label="Failure"
             value={<span className="text-destructive">{payment.failureReason}</span>}
           />

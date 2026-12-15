@@ -93,6 +93,7 @@ import { IncomingGCInvitesBanner } from './gc/IncomingGCInvitesBanner';
 import { contactByUid, displayNick } from './bisonrelayNick';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const MAX_INLINE_BYTES = 800 * 1024;
 const MAX_TRANSFER_BYTES = 1024 * 1024 * 1024;
@@ -2767,8 +2768,7 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
   const [invite, setInvite] = useState<{ invite_bytes: string; invite_key: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [copiedKey, setCopiedKey] = useState(false);
-  const [copiedBlob, setCopiedBlob] = useState(false);
+  const { copy, isCopied } = useClipboard();
 
   useEffect(() => {
     let cancelled = false;
@@ -2786,16 +2786,6 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
       cancelled = true;
     };
   }, []);
-
-  const copy = async (text: string, setter: (v: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setter(true);
-      setTimeout(() => setter(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
 
   const saveInvite = () => {
     if (invite) downloadBlob(b64ToBytes(invite.invite_bytes), 'invite.bin');
@@ -2825,14 +2815,14 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
             <div className="rounded-md bg-background border border-border p-2 flex items-start gap-2">
               <code className="font-mono text-xs break-all flex-1">{invite.invite_key}</code>
               <button
-                onClick={() => copy(invite.invite_key, setCopiedKey)}
+                onClick={() => copy(invite.invite_key, 'key')}
                 className="p-1 rounded hover:bg-muted/30 text-muted-foreground"
                 title="Copy"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
             </div>
-            {copiedKey && <p className="text-[10px] text-success">Copied</p>}
+            {isCopied('key') && <p className="text-[10px] text-success">Copied</p>}
           </div>
           <div className="space-y-1">
             <p className="text-xs font-semibold text-muted-foreground">Binary blob (advanced)</p>
@@ -2844,10 +2834,10 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
                 Download invite.bin
               </button>
               <button
-                onClick={() => copy(invite.invite_bytes, setCopiedBlob)}
+                onClick={() => copy(invite.invite_bytes, 'blob')}
                 className="px-3 py-1.5 rounded-md bg-muted/20 text-foreground text-xs font-semibold inline-flex items-center gap-1.5"
               >
-                <Copy className="h-3.5 w-3.5" /> {copiedBlob ? 'Copied' : 'Copy base64'}
+                <Copy className="h-3.5 w-3.5" /> {isCopied('blob') ? 'Copied' : 'Copy base64'}
               </button>
             </div>
           </div>

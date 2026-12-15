@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Box, ChevronLeft, ChevronRight, ArrowRightLeft, FileJson } from 'lucide-react';
 import { getBlockByHash, getBlockByHeight, BlockDetail as BlockDetailType } from '../services/explorerApi';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
 

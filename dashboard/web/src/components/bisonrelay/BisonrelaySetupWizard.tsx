@@ -30,6 +30,7 @@ import {
 } from '../../services/lightningApi';
 import { BisonrelayDisclaimer } from './BisonrelayDisclaimer';
 import { apiError } from '../../utils/apiError';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const DISCLAIMER_ACCEPTED_KEY = 'dcrpulse.br.disclaimer-accepted';
 
@@ -344,16 +345,8 @@ const InfoTooltip = ({ text }: { text: string }) => (
 );
 
 const ChannelGateActions = ({ peer }: { peer: string }) => {
-  const [copied, setCopied] = useState(false);
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(peer);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
+  const { copy, isCopied } = useClipboard();
+  const onCopy = () => void copy(peer);
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
@@ -371,7 +364,7 @@ const ChannelGateActions = ({ peer }: { peer: string }) => {
           <Copy className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
-      {copied && <p className="text-xs text-success">Copied!</p>}
+      {isCopied() && <p className="text-xs text-success">Copied!</p>}
       <Link
         to={`/wallet/lightning/channels?peer=${encodeURIComponent(peer)}`}
         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"

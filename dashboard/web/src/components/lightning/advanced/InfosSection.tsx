@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Copy } from 'lucide-react';
 import { LightningInfo, getLightningInfo } from '../../../services/lightningApi';
 import { TorStatus, getTorStatus } from '../../../services/tor/client';
+import { useClipboard } from '../../../hooks/useClipboard';
 
 const trunc = (s: string, head = 14, tail = 8) =>
   s.length <= head + tail + 1 ? s : `${s.slice(0, head)}…${s.slice(-tail)}`;
@@ -9,7 +10,7 @@ const trunc = (s: string, head = 14, tail = 8) =>
 export const InfosSection = () => {
   const [info, setInfo] = useState<LightningInfo | null>(null);
   const [tor, setTor] = useState<TorStatus | null>(null);
-  const [copied, setCopied] = useState<'pubkey' | 'uri' | null>(null);
+  const { copy, isCopied } = useClipboard();
 
   useEffect(() => {
     let cancelled = false;
@@ -31,16 +32,6 @@ export const InfosSection = () => {
       cancelled = true;
     };
   }, []);
-
-  const copy = async (v: string, which: 'pubkey' | 'uri') => {
-    try {
-      await navigator.clipboard.writeText(v);
-      setCopied(which);
-      window.setTimeout(() => setCopied(null), 1200);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
 
   const onionUri =
     info && tor?.settings.enabled && tor.settings.lnOnion && tor.lnOnionAddress
@@ -72,7 +63,7 @@ export const InfosSection = () => {
                 title="Copy"
                 type="button"
               >
-                {copied === 'pubkey' ? (
+                {isCopied('pubkey') ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
@@ -93,7 +84,7 @@ export const InfosSection = () => {
                   title="Copy"
                   type="button"
                 >
-                  {copied === 'uri' ? (
+                  {isCopied('uri') ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />

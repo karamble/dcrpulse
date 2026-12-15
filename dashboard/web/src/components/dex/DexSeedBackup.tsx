@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, CheckCircle, Copy } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle } from 'lucide-react';
+import { CopyButton } from '../common/CopyButton';
 import { exportDexSeed, markDexSeedBackedUp } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
@@ -16,7 +17,6 @@ import { secretFieldProps } from '../../utils/secretField';
 export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void; onDone?: () => void }) => {
   const [appPass, setAppPass] = useState('');
   const [seed, setSeed] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // Verification step: the user re-types a few random words (seed hidden) to
@@ -55,17 +55,6 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
       setErr(apiError(e, 'Failed to export seed'));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copySeed = async () => {
-    if (!seed) return;
-    try {
-      await navigator.clipboard.writeText(seed);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
     }
   };
 
@@ -179,14 +168,13 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
             <code className="text-xs font-mono break-all flex-1 p-2 rounded bg-background border border-border">
               {seed}
             </code>
-            <button
-              type="button"
-              onClick={copySeed}
-              title="Copy"
+            <CopyButton
+              text={seed}
+              label="Copy"
+              iconOnly
               className="p-1.5 rounded-md hover:bg-background/60 shrink-0"
-            >
-              {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-            </button>
+              iconClassName="h-4 w-4"
+            />
           </div>
           <button
             type="button"
