@@ -106,10 +106,13 @@ launch() {
     NETWORK_ARGS=""
     [ "${LN_TESTNET}" = "true" ] && NETWORK_ARGS="--testnet"
     build_tor_args
+    # --db.bolt.auto-compact compacts the bolt databases on startup at most
+    # once a week (dcrlnd's default min age), so later starts open them faster.
     # shellcheck disable=SC2086
     dcrlnd \
         ${LISTEN_ARGS} \
         --norest \
+        --db.bolt.auto-compact \
         --logdir="${dir}/logs" \
         --datadir="${dir}/data" \
         --tlscertpath="${dir}/tls.cert" \

@@ -36,6 +36,9 @@ Writes to `/app-data/dcrlnd/`:
 - `admin.macaroon` - auto-generated, supplied as
   `grpc-metadata-macaroon` header on every dashboard call.
 - `data/`, `logs/`, `dcrlnd.conf` - dcrlnd's own state directories.
+  The bolt databases under `data/` are compacted on startup at most
+  once a week (`--db.bolt.auto-compact`): that start takes longer and
+  needs free space for a temporary copy, later starts open faster.
 
 ## Environment variables
 
