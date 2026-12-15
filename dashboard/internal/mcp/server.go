@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/netutil"
 
 	"dcrpulse/internal/auth"
 	"dcrpulse/internal/config"
@@ -258,14 +259,32 @@ func (s *surfaceState) removeListen(id uint64) {
 
 // newListenerServer is the MCP listener's http.Server, shaped like the
 // dashboard's own: idle keep-alives are reaped and the server's own log lines
-// go through the daemon logger rather than stderr.
+// go through the daemon logger rather than stderr. An agent sends a token and a
+// session id, so headers are held to 16 KB instead of the 1 MB default.
 func newListenerServer(h http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          dcrlog.StdErrorLogger(dcrlog.MCPS),
 	}
+}
+
+// maxListenerConns bounds the connections the listener holds at once,
+// authenticated or not. Past it the listener stops accepting and further
+// connections wait in the kernel's backlog rather than in the dashboard. Every
+// agent may hold maxListensPerAgent streams plus its calls, so it sits well
+// above one agent's needs. A var so tests can lower it.
+var maxListenerConns = 128
+
+// listen binds the MCP listener with the connection cap.
+func listen(addr string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return netutil.LimitListener(ln, maxListenerConns), nil
 }
 
 // Start records the listener address and brings the server up if it should be
@@ -347,7 +366,7 @@ func Status() (running bool, bind, port string) {
 // startListenerLocked binds the port and serves in the background. The caller
 // holds srvMu and has checked that httpSrv is nil.
 func startListenerLocked() error {
-	ln, err := net.Listen("tcp", net.JoinHostPort(runBind, runPort))
+	ln, err := listen(net.JoinHostPort(runBind, runPort))
 	if err != nil {
 		return err
 	}

@@ -824,10 +824,6 @@ func main() {
 		dcrpLog.Warnf("the dashboard is published on %s with no app password set; "+
 			"anyone who can reach this port can use the wallet API", bind)
 	}
-	// ReadHeaderTimeout bounds the header-read phase to defeat Slowloris. Read
-	// and Write timeouts are intentionally left unset so long-lived streams
-	// (WebSocket rescan/events, SSE progress) and large BR file uploads are not
-	// cut off mid-transfer.
 	// Optional MCP server (disabled unless MCP_ENABLE=true): exposes dcrpulse
 	// capabilities to AI agents over streamable HTTP on a separate listener,
 	// reusing the in-process daemon clients. Bound to 127.0.0.1 by default.
@@ -841,22 +837,20 @@ func main() {
 	// The host check wraps the router rather than joining r.Use: mux only runs
 	// root middleware on a matched route, and a dev build without the embedded
 	// frontend has no catch-all to match.
-	// ErrorLog gets its own subsystem: an exposed deployment collects a steady
-	// drip of scanner handshake failures that should be silenceable on their
-	// own.
-	srv := &http.Server{
-		Addr:              address,
-		Handler:           middleware.RequireAllowedHost(r),
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		ErrorLog:          dcrlog.StdErrorLogger(dcrlog.HTTP),
-	}
+	srv := newDashboardServer(address, middleware.RequireAllowedHost(r))
 	srv.RegisterOnShutdown(handlers.CloseWebSockets)
 
 	sigCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.ListenAndServe() }()
+	go func() {
+		ln, err := listenDashboard(address)
+		if err != nil {
+			serveErr <- err
+			return
+		}
+		serveErr <- srv.Serve(ln)
+	}()
 	select {
 	case err := <-serveErr:
 		dcrpLog.Errorf("HTTP server: %v", err)

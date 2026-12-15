@@ -932,9 +932,13 @@ if err := g.Wait(); err != nil {
 **Streaming over polling**: Sync progress, rescans, chat, mixer events, and DEX
 feeds are pushed over WebSocket/SSE so the UI updates without tight polling.
 
-**Server timeouts**: `ReadHeaderTimeout` (15s) bounds header reads to defeat
-Slowloris; read/write timeouts are intentionally left unset so long-lived streams
-and large uploads are not cut off. `IdleTimeout` is 120s.
+**Server timeouts and limits**: `ReadHeaderTimeout` (15s) bounds header reads to
+defeat Slowloris; read/write timeouts are intentionally left unset so long-lived
+streams and large uploads are not cut off. `IdleTimeout` is 120s. Request headers
+are capped at 64 KB on the dashboard and 16 KB on the agents MCP listener, which
+also bounds each write and request body. Each listener holds a limited number of
+connections at once (512 on the dashboard, 128 on the MCP listener); past that it
+stops accepting and further connections wait in the kernel's backlog.
 
 ---
 
