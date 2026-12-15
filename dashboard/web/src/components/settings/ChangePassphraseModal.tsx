@@ -7,8 +7,8 @@ import { AlertCircle, CheckCircle2, KeyRound, Loader2, X } from 'lucide-react';
 import { apiError } from '../../utils/apiError';
 import { getDexStatus } from '../../services/dcrdexApi';
 import { getLightningStatus, unlockLightning } from '../../services/lightningApi';
-import { secretFieldProps } from '../../utils/secretField';
 import { Modal } from '../common/Modal';
+import { SecretInput } from '../common/SecretInput';
 
 interface ChangePassphraseModalProps {
   isOpen: boolean;
@@ -135,6 +135,10 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
     } catch (err: any) {
       const msg = apiError(err, 'Failed to change passphrase');
       setError(msg);
+      setOldPass('');
+      setNewPass('');
+      setConfirm('');
+      setDexAppPass('');
     } finally {
       setSubmitting(false);
     }
@@ -150,6 +154,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
       setLnPhase('unlocked');
     } catch (err: any) {
       setLnError(apiError(err, 'Unlock failed'));
+      setLnManualPass('');
     } finally {
       setLnBusy(false);
     }
@@ -217,9 +222,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
                 <label className="block text-sm text-muted-foreground mb-1">
                   Wallet passphrase
                 </label>
-                <input
-                  {...secretFieldProps}
-                  type="password"
+                <SecretInput
                   minLength={8}
                   autoFocus
                   value={lnManualPass}
@@ -286,9 +289,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
 
         <div>
           <label className="block text-sm text-muted-foreground mb-1">Current passphrase</label>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={oldPass}
             onChange={(e) => setOldPass(e.target.value)}
             disabled={submitting}
@@ -298,9 +299,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
 
         <div>
           <label className="block text-sm text-muted-foreground mb-1">New passphrase</label>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             minLength={8}
             value={newPass}
             onChange={(e) => setNewPass(e.target.value)}
@@ -312,9 +311,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
 
         <div>
           <label className="block text-sm text-muted-foreground mb-1">Confirm new passphrase</label>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             disabled={submitting}
@@ -326,9 +323,7 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
         {dexLocked && (
           <div>
             <label className="block text-sm text-muted-foreground mb-1">DCRDEX app password</label>
-            <input
-              {...secretFieldProps}
-              type="password"
+            <SecretInput
               value={dexAppPass}
               onChange={(e) => setDexAppPass(e.target.value)}
               disabled={submitting}

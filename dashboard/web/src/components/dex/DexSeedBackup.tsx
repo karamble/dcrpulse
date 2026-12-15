@@ -9,6 +9,7 @@ import { exportDexSeed, markDexSeedBackedUp } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
 import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 // DexSeedBackup is the guided app-seed backup flow: reveal the 15-word seed
 // (re-entering the app password), have the user confirm they have written it
@@ -54,6 +55,7 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
       setAppPass('');
     } catch (e: any) {
       setErr(apiError(e, 'Failed to export seed'));
+      setAppPass('');
     } finally {
       setBusy(false);
     }
@@ -138,9 +140,7 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
           <p className="text-xs text-muted-foreground">
             Re-enter your DCRDEX app password to reveal the recovery seed.
           </p>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={appPass}
             onChange={(e) => setAppPass(e.target.value)}
             placeholder="App password"

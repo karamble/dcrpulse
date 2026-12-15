@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { AlertCircle, Lock, Plus, X } from 'lucide-react';
 import { createAccount } from '../../services/api';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
 import { Modal } from '../common/Modal';
+import { SecretInput } from '../common/SecretInput';
 
 interface Props {
   isOpen: boolean;
@@ -56,6 +56,7 @@ export const CreateAccountModal = ({ isOpen, onClose, onSuccess }: Props) => {
     } catch (err: any) {
       const msg = apiError(err, 'Failed to create account');
       setError(msg);
+      setPassphrase('');
     } finally {
       setSubmitting(false);
     }
@@ -106,10 +107,8 @@ export const CreateAccountModal = ({ isOpen, onClose, onSuccess }: Props) => {
               Wallet passphrase
             </span>
           </label>
-          <input
-            {...secretFieldProps}
+          <SecretInput
             id="new-account-passphrase"
-            type="password"
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             disabled={submitting}

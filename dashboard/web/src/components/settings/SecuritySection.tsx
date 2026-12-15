@@ -12,7 +12,7 @@ import {
 import { useAuth } from '../auth/AuthGate';
 import { UnprotectedWarning } from '../auth/UnprotectedWarning';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { SecretInput } from '../common/SecretInput';
 
 const inputClass =
   'w-full px-4 py-3 rounded-lg bg-background border border-border/60 focus:border-primary outline-none';
@@ -52,6 +52,9 @@ export const SecuritySection = () => {
       await refresh();
     } catch (e: any) {
       setErr(apiError(e, 'Failed to enable.'));
+      // Clear the sent password and its confirmation so the retry starts empty.
+      setPw('');
+      setPw2('');
     } finally {
       setBusy(false);
     }
@@ -74,6 +77,8 @@ export const SecuritySection = () => {
       await refresh();
     } catch (e: any) {
       setErr(apiError(e, 'Failed to change password.'));
+      setCur('');
+      setNext('');
     } finally {
       setBusy(false);
     }
@@ -96,6 +101,7 @@ export const SecuritySection = () => {
       await refresh();
     } catch (e: any) {
       setErr(apiError(e, 'Failed to disable.'));
+      setDisPw('');
     } finally {
       setBusy(false);
     }
@@ -132,17 +138,13 @@ export const SecuritySection = () => {
           className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-3 max-w-md"
         >
           <h4 className="font-semibold">Enable app password</h4>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             placeholder="New password"
             className={inputClass}
           />
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={pw2}
             onChange={(e) => setPw2(e.target.value)}
             placeholder="Confirm password"
@@ -167,17 +169,13 @@ export const SecuritySection = () => {
             className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-3"
           >
             <h4 className="font-semibold">Change password</h4>
-            <input
-              {...secretFieldProps}
-              type="password"
+            <SecretInput
               value={cur}
               onChange={(e) => setCur(e.target.value)}
               placeholder="Current password"
               className={inputClass}
             />
-            <input
-              {...secretFieldProps}
-              type="password"
+            <SecretInput
               value={next}
               onChange={(e) => setNext(e.target.value)}
               placeholder="New password"
@@ -198,9 +196,7 @@ export const SecuritySection = () => {
           >
             <h4 className="font-semibold text-red-500">Disable app password</h4>
             <UnprotectedWarning acknowledged={disAck} onAcknowledge={setDisAck} />
-            <input
-              {...secretFieldProps}
-              type="password"
+            <SecretInput
               value={disPw}
               onChange={(e) => setDisPw(e.target.value)}
               placeholder="Current password"

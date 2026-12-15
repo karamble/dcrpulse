@@ -9,9 +9,9 @@ import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { SeedEntry } from './wallet/SeedEntry';
 import { apiError } from '../utils/apiError';
-import { secretFieldProps } from '../utils/secretField';
 import { useClipboard } from '../hooks/useClipboard';
 import { Alert } from './common/Alert';
+import { SecretInput } from './common/SecretInput';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -199,9 +199,26 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     return true;
   };
 
+  const clearPassphrases = () => {
+    setPublicPassphrase('');
+    setPrivatePassphrase('');
+    setConfirmPublicPass('');
+    setConfirmPrivatePass('');
+  };
+
   const handleCreateWallet = async () => {
     const isWatchOnly = mode === 'watchonly';
     const failureStep: WizardStep = isWatchOnly ? 'watchonly' : mode === 'restore' ? 'passphrases' : 'confirm';
+    // A failure clears the private passphrase, which a retry must enter again.
+    // The optional public one stays, so a retry cannot silently drop it, and
+    // create mode retries from the seed check, which re-sends both.
+    const failed = () => {
+      if (failureStep !== 'confirm') {
+        setPrivatePassphrase('');
+        setConfirmPrivatePass('');
+      }
+      setStep(failureStep);
+    };
     try {
       setError(null);
 
@@ -223,10 +240,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         setStep('success');
         setSeedMnemonic('');
         setSeedHex('');
-        setPublicPassphrase('');
-        setPrivatePassphrase('');
-        setConfirmPublicPass('');
-        setConfirmPrivatePass('');
+        clearPassphrases();
         setConfirmWords({});
         // Any further accounts selected from the device file import now,
         // spaced for the importxpub rate limit (one call per 30s); each
@@ -260,11 +274,11 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         }, 2000);
       } else {
         setError(response.message || 'Failed to create wallet');
-        setStep(failureStep);
+        failed();
       }
     } catch (err: any) {
       setError(apiError(err, 'Failed to create wallet. Please try again.'));
-      setStep(failureStep);
+      failed();
     }
   };
 
@@ -658,9 +672,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   <label className="text-sm font-medium">Public Passphrase <span className="text-muted-foreground">(Optional)</span></label>
                   <p className="text-xs text-muted-foreground">Encrypts wallet database for viewing. Leave empty for no encryption.</p>
                   <div className="relative">
-                    <input
-                      {...secretFieldProps}
-                      type={showPublicPass ? 'text' : 'password'}
+                    <SecretInput
+                      revealed={showPublicPass}
                       value={publicPassphrase}
                       onChange={(e) => setPublicPassphrase(e.target.value)}
                       className="w-full px-4 py-2 pr-10 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -686,9 +699,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                       <AlertCircle className="h-3 w-3" /> Must be at least 8 characters.
                     </p>
                   )}
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     minLength={8}
                     value={confirmPublicPass}
                     onChange={(e) => setConfirmPublicPass(e.target.value)}
@@ -714,9 +726,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   <label className="text-sm font-medium">Private Passphrase <span className="text-red-500">*</span></label>
                   <p className="text-xs text-muted-foreground">Required: Encrypts private keys for sending/signing transactions. Minimum 8 characters.</p>
                   <div className="relative">
-                    <input
-                      {...secretFieldProps}
-                      type={showPrivatePass ? 'text' : 'password'}
+                    <SecretInput
+                      revealed={showPrivatePass}
                       minLength={8}
                       value={privatePassphrase}
                       onChange={(e) => setPrivatePassphrase(e.target.value)}
@@ -743,9 +754,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                       <AlertCircle className="h-3 w-3" /> Must be at least 8 characters.
                     </p>
                   )}
-                  <input
-                    {...secretFieldProps}
-                    type={showPrivatePass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPrivatePass}
                     minLength={8}
                     value={confirmPrivatePass}
                     onChange={(e) => setConfirmPrivatePass(e.target.value)}
@@ -939,9 +949,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 <label className="text-sm font-medium">Public Passphrase <span className="text-muted-foreground">(Optional)</span></label>
                 <p className="text-xs text-muted-foreground">Encrypts the wallet database for viewing. Leave empty for no encryption.</p>
                 <div className="relative">
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     value={publicPassphrase}
                     onChange={(e) => setPublicPassphrase(e.target.value)}
                     className="w-full px-4 py-2 pr-10 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -960,9 +969,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   </p>
                 )}
                 {publicPassphrase && (
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     value={confirmPublicPass}
                     onChange={(e) => setConfirmPublicPass(e.target.value)}
                     className={`w-full px-4 py-2 bg-background border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary ${

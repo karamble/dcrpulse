@@ -6,7 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { Lock, Loader2 } from 'lucide-react';
 import { login } from '../../services/auth';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { SecretInput } from '../common/SecretInput';
 
 export function LoginScreen({ onSuccess, notice }: { onSuccess: () => void; notice?: string }) {
   const [password, setPassword] = useState('');
@@ -33,6 +33,7 @@ export function LoginScreen({ onSuccess, notice }: { onSuccess: () => void; noti
             ? 'Too many login attempts on this dashboard right now. If they are not yours, something on your network is trying passwords. Wait a moment and try again.'
             : apiError(err, 'Login failed.'),
       );
+      setPassword('');
       setBusy(false);
     }
   };
@@ -55,9 +56,7 @@ export function LoginScreen({ onSuccess, notice }: { onSuccess: () => void; noti
           </div>
         </div>
         {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
-        <input
-          {...secretFieldProps}
-          type="password"
+        <SecretInput
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}

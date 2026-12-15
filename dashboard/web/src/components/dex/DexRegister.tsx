@@ -27,8 +27,8 @@ import { useDexConn, useDexRefreshOnNotes } from './DexLiveProvider';
 import { useDexBondPost } from './useDexBondPost';
 import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
 import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 interface DexRegisterProps {
   host: string;
@@ -242,6 +242,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
       await refreshWallets();
     } catch (e: any) {
       setErr(apiError(e, 'Wallet creation failed'));
+      setWpass('');
     } finally {
       setBusy(false);
     }
@@ -392,9 +393,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
                   {wdef && !wdef.seeded && (
                     <div>
                       <label className="block text-xs text-muted-foreground mb-1">Wallet password</label>
-                      <input
-                        {...secretFieldProps}
-                        type="password"
+                      <SecretInput
                         value={wpass}
                         onChange={(e) => setWpass(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"

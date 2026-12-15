@@ -12,24 +12,49 @@ const sources = import.meta.glob(['../**/*.tsx', '!../**/*.test.tsx'], {
   query: '?raw', import: 'default', eager: true,
 }) as Record<string, string>;
 
-const ELEMENT = /<(input|textarea)\b(?:[^<>]|=>|\{[^{}]*\})*?\/>/gs;
-const isPassword = (el: string) => /type=("password"|\{[^}]*'password'[^}]*\})/.test(el);
+const SECRET_INPUT = '../components/common/SecretInput.tsx';
+const ELEMENT = /<(input|textarea)\b(?:[^<>]|=>|\{[^{}]*\})*?\/?>/gs;
+// A literal password type, or a type expression with no string literal at all
+// (e.g. type={type}), which could hide one.
+const isPassword = (el: string) =>
+  /type=("password"|\{[^}]*'password'[^}]*\})/.test(el) || /type=\{[^}'"]*\}/.test(el);
+const HINTS = /autoComplete=|spellCheck=|autoCorrect=|autoCapitalize=/;
+
+// checkSources returns the files with a raw password field outside SecretInput
+// and the number of SecretInput uses.
+const checkSources = (files: Record<string, string>) => {
+  const raw: string[] = [];
+  let uses = 0;
+  for (const [file, src] of Object.entries(files)) {
+    uses += (src.match(/<SecretInput\b/g) ?? []).length;
+    if (file === SECRET_INPUT) continue;
+    for (const [el] of src.matchAll(ELEMENT)) {
+      if (isPassword(el)) raw.push(file);
+    }
+  }
+  return { raw, uses };
+};
 
 describe('secret fields', () => {
-  it('every password field spreads secretFieldProps and sets no hint of its own', () => {
-    const bad: string[] = [];
-    let seen = 0;
-    for (const [file, src] of Object.entries(sources)) {
-      for (const [el] of src.matchAll(ELEMENT)) {
-        if (!isPassword(el)) continue;
-        seen++;
-        if (!el.includes('{...secretFieldProps}') || /autoComplete=|spellCheck=|autoCorrect=|autoCapitalize=/.test(el)) {
-          bad.push(file);
-        }
-      }
-    }
-    expect(seen).toBeGreaterThanOrEqual(36);
-    expect(bad).toEqual([]);
+  it('every password field is a SecretInput', () => {
+    const { raw, uses } = checkSources(sources);
+    expect(raw).toEqual([]);
+    expect(uses).toBeGreaterThanOrEqual(34);
+  });
+
+  it('catches a raw password input added anywhere else', () => {
+    const { raw } = checkSources({ '../x/New.tsx': '<input id="p" type="password" value={v} />' });
+    expect(raw).toEqual(['../x/New.tsx']);
+    expect(checkSources({ '../x/T.tsx': "<input type={show ? 'text' : 'password'} />" }).raw).toHaveLength(1);
+    expect(checkSources({ '../x/V.tsx': '<input type={type} value={v} />' }).raw).toHaveLength(1);
+    expect(checkSources({ '../x/D.tsx': "<input type={isDate ? 'date' : 'text'} />" }).raw).toEqual([]);
+  });
+
+  it('SecretInput spreads secretFieldProps last and sets no hint of its own', () => {
+    const src = sources[SECRET_INPUT];
+    const input = src.match(ELEMENT)?.[0] ?? '';
+    expect(input.trimEnd().endsWith('{...secretFieldProps} />')).toBe(true);
+    expect(HINTS.test(input)).toBe(false);
   });
 
   it('no source asks the browser to store a password', () => {

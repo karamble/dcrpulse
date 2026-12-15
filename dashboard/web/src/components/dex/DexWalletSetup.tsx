@@ -6,8 +6,8 @@ import { useState } from 'react';
 import { Wallet } from 'lucide-react';
 import { createDexWallet } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
 import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 interface DexWalletSetupProps {
   onReady: () => void;
@@ -32,6 +32,7 @@ export const DexWalletSetup = ({ onReady }: DexWalletSetupProps) => {
       onReady();
     } catch (e2: any) {
       setErr(apiError(e2, 'Request failed'));
+      setPass('');
       setBusy(false);
     }
   };
@@ -55,10 +56,8 @@ export const DexWalletSetup = ({ onReady }: DexWalletSetupProps) => {
             <label className="block text-xs text-muted-foreground mb-1" htmlFor="dex-wallet-pass">
               Wallet passphrase
             </label>
-            <input
-              {...secretFieldProps}
+            <SecretInput
               id="dex-wallet-pass"
-              type="password"
               autoFocus
               value={pass}
               onChange={(e) => setPass(e.target.value)}

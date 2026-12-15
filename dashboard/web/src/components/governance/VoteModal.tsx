@@ -12,8 +12,8 @@ import {
   startVoteTrickle,
 } from '../../services/api';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
 import { Modal } from '../common/Modal';
+import { SecretInput } from '../common/SecretInput';
 
 interface VoteModalProps {
   isOpen: boolean;
@@ -110,6 +110,7 @@ export const VoteModal = ({ isOpen, token, onClose, onVoted }: VoteModalProps) =
       await onVoted();
     } catch (err: any) {
       setCastError(apiError(err, trickle ? 'Failed to start trickle' : 'Vote cast failed'));
+      setPassphrase('');
     } finally {
       setCasting(false);
     }
@@ -268,10 +269,8 @@ export const VoteModal = ({ isOpen, token, onClose, onVoted }: VoteModalProps) =
               <label className="block text-sm text-muted-foreground mb-1" htmlFor="vote-passphrase">
                 Wallet passphrase
               </label>
-              <input
-                {...secretFieldProps}
+              <SecretInput
                 id="vote-passphrase"
-                type="password"
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 disabled={casting}

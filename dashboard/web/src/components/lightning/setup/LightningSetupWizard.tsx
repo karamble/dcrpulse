@@ -7,7 +7,7 @@ import {
   unlockLightning,
 } from '../../../services/lightningApi';
 import { apiError } from '../../../utils/apiError';
-import { secretFieldProps } from '../../../utils/secretField';
+import { SecretInput } from '../../common/SecretInput';
 
 type Step = 'disclaimer' | 'passphrase' | 'running' | 'done';
 
@@ -63,6 +63,7 @@ export const LightningSetupWizard = ({ needsSetup, onReady }: Props) => {
                   setError(
                     'Lightning daemon did not come up after 3 minutes. Check dashboard logs.',
                   );
+                  setPassphrase('');
                   setStep('passphrase');
                 }
                 return;
@@ -99,7 +100,7 @@ export const LightningSetupWizard = ({ needsSetup, onReady }: Props) => {
             );
           }
         } catch {
-          // Transient — keep polling.
+          // Transient, keep polling.
         }
         await new Promise((r) => setTimeout(r, 2000));
       }
@@ -132,6 +133,7 @@ export const LightningSetupWizard = ({ needsSetup, onReady }: Props) => {
       // when the component unmounts on transition to the LN Overview.
     } catch (err: any) {
       setError(apiError(err, 'Operation failed'));
+      setPassphrase('');
       setStep('passphrase');
     } finally {
       setSubmitting(false);
@@ -160,10 +162,8 @@ export const LightningSetupWizard = ({ needsSetup, onReady }: Props) => {
           <label className="block text-sm text-muted-foreground mb-1" htmlFor="ln-passphrase">
             Wallet passphrase
           </label>
-          <input
-            {...secretFieldProps}
+          <SecretInput
             id="ln-passphrase"
-            type="password"
             minLength={8}
             autoFocus
             value={passphrase}

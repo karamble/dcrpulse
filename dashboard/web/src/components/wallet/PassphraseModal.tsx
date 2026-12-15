@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
+import { useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, Lock, X } from 'lucide-react';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { SecretInput } from '../common/SecretInput';
 import { Modal } from '../common/Modal';
 
 interface PassphraseModalProps {
@@ -10,6 +14,10 @@ interface PassphraseModalProps {
   description?: string;
   submitLabel: string;
   busyLabel?: string;
+  // label names the secret; defaults to the wallet passphrase.
+  label?: string;
+  // children render above the field, e.g. a summary of what is being signed.
+  children?: ReactNode;
   onSubmit: (passphrase: string) => Promise<void>;
   onClose: () => void;
 }
@@ -20,6 +28,8 @@ export const PassphraseModal = ({
   description,
   submitLabel,
   busyLabel,
+  label = 'Wallet passphrase',
+  children,
   onSubmit,
   onClose,
 }: PassphraseModalProps) => {
@@ -50,8 +60,9 @@ export const PassphraseModal = ({
     try {
       await onSubmit(passphrase);
     } catch (err: any) {
-      const msg = apiError(err, 'Operation failed');
-      setError(msg);
+      // A rejected secret is cleared, so the next try starts from an empty field.
+      setPassphrase('');
+      setError(apiError(err, 'Operation failed'));
     } finally {
       setSubmitting(false);
     }
@@ -83,17 +94,17 @@ export const PassphraseModal = ({
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
 
+        {children}
+
         <div>
           <label
             className="block text-sm text-muted-foreground mb-1"
             htmlFor="passphrase-modal-input"
           >
-            Wallet passphrase
+            {label}
           </label>
-          <input
-            {...secretFieldProps}
+          <SecretInput
             id="passphrase-modal-input"
-            type="password"
             autoFocus
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
