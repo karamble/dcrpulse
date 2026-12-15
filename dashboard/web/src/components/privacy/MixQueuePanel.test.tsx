@@ -42,7 +42,7 @@ const snap = (over: Partial<MixpoolSnapshot> = {}): MixpoolSnapshot => ({
   ...over,
 });
 
-const unavailable = (reason: 'loading' | 'unsupported' | 'unreachable'): MixpoolSnapshot =>
+const unavailable = (reason: 'loading' | 'unsupported' | 'unreachable' | 'error'): MixpoolSnapshot =>
   snap({ available: false, reason, epochSeconds: 0, nextEpoch: 0, minPeers: 0, requests: undefined });
 
 it('shows a loading note until the first snapshot', () => {
@@ -70,6 +70,14 @@ it('explains quietly that the queue needs dcrd 2.2', () => {
 it('says when dcrd is unreachable', () => {
   render(<MixQueuePanel snapshot={unavailable('unreachable')} failed={false} running />);
   expect(screen.queryByText('Queue details are unavailable: dcrd is not reachable right now.')).not.toBeNull();
+});
+
+it('shows the dcrd error when the queue RPC itself fails', () => {
+  const error = 'No information available about transaction 92d750c1';
+  render(<MixQueuePanel snapshot={{ ...unavailable('error'), error }} failed={false} running />);
+  expect(screen.queryByText('dcrd could not list the mixing queue.')).not.toBeNull();
+  expect(screen.queryByText(error)).not.toBeNull();
+  expect(screen.queryByText(/not reachable/)).toBeNull();
 });
 
 it('shows an empty pool with the countdown still running', () => {

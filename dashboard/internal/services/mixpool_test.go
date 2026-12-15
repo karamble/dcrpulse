@@ -365,7 +365,7 @@ func TestMixTrackerUnavailableKeepsHistory(t *testing.T) {
 	}
 	tick(t, tr, now, e, nil, noSpent)
 	tick(t, tr, now.Add(10*time.Minute), e+testEpoch, nil, noSpent)
-	tr.setUnavailable(now.Add(11*time.Minute), MixpoolUnsupported)
+	tr.setUnavailable(now.Add(11*time.Minute), MixpoolUnsupported, "")
 	if tr.latest.Available || tr.latest.Reason != MixpoolUnsupported || tr.latest.Groups == nil {
 		t.Fatalf("unavailable: %+v", tr.latest)
 	}
@@ -448,5 +448,24 @@ func TestMixTrackerSeparatesTheRunningRound(t *testing.T) {
 	tick(t, tr, now.Add(11*time.Minute), e+2*testEpoch, map[outpointKey]bool{}, noSpent)
 	if r := tr.rounds[1]; r.Epoch != e+testEpoch || r.Totals.Requests != 2 {
 		t.Fatalf("second round: %+v", r)
+	}
+}
+
+func TestClassifyMixpoolErr(t *testing.T) {
+	notFound := &dcrjson.RPCError{Code: dcrjson.ErrRPCMethodNotFound.Code, Message: "Method not found"}
+	if r, m := classifyMixpoolErr(fmt.Errorf("x: %w", notFound)); r != MixpoolUnsupported || m != "" {
+		t.Fatalf("method not found: %q %q", r, m)
+	}
+	failed := &dcrjson.RPCError{Code: dcrjson.ErrRPCNoTxInfo, Message: "No information available about transaction ab"}
+	if r, m := classifyMixpoolErr(failed); r != MixpoolErrored || m != failed.Message {
+		t.Fatalf("rpc error: %q %q", r, m)
+	}
+	if r, m := classifyMixpoolErr(errors.New("dial tcp: connection refused")); r != MixpoolUnreachable || m != "" {
+		t.Fatalf("transport: %q %q", r, m)
+	}
+	tr := newMixTracker()
+	tr.setUnavailable(time.Now(), MixpoolErrored, failed.Message)
+	if tr.latest.Reason != MixpoolErrored || tr.latest.Error != failed.Message || tr.latest.Available {
+		t.Fatalf("snapshot: %+v", tr.latest)
 	}
 }

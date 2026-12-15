@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import type { ReactNode } from 'react';
-import { CloudOff, Info, Layers, Loader2, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, CloudOff, Info, Layers, Loader2, Users, Wallet } from 'lucide-react';
 import type { MixpoolRunning, MixpoolSnapshot } from '../../services/api';
 import { RoundCountdown } from './RoundCountdown';
 import { MixGroupList } from './MixGroupList';
@@ -102,6 +102,14 @@ const Body = ({ snapshot, failed, running }: Props) => {
         <Note icon={<Info className="h-4 w-4" />}>
           <p>Mixing queue details need dcrd 2.2.</p>
           <p className="text-xs">Mixing itself still works with this dcrd.</p>
+        </Note>
+      );
+    }
+    if (snapshot.reason === 'error') {
+      return (
+        <Note icon={<AlertTriangle className="h-4 w-4" />}>
+          <p>dcrd could not list the mixing queue.</p>
+          {snapshot.error && <p className="text-xs break-words">{snapshot.error}</p>}
         </Note>
       );
     }

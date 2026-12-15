@@ -451,11 +451,13 @@ export interface MixpoolRunning {
   mine: MixpoolTally;
 }
 
-export type MixpoolUnavailableReason = 'loading' | 'unsupported' | 'unreachable';
+export type MixpoolUnavailableReason = 'loading' | 'unsupported' | 'unreachable' | 'error';
 
 export interface MixpoolSnapshot {
   available: boolean;
   reason?: MixpoolUnavailableReason;
+  // error: dcrd's message when getmixpoolinfo itself failed.
+  error?: string;
   updatedAt: string;
   // Unix seconds; epochSeconds, nextEpoch and minPeers are 0 when unavailable.
   epochSeconds: number;

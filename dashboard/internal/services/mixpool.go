@@ -25,6 +25,8 @@ const (
 	MixpoolLoading     = "loading"
 	MixpoolUnsupported = "unsupported"
 	MixpoolUnreachable = "unreachable"
+	// MixpoolErrored: dcrd answered but getmixpoolinfo failed; Error says why.
+	MixpoolErrored = "error"
 )
 
 const (
@@ -121,6 +123,7 @@ type MixpoolRequest struct {
 type MixpoolSnapshot struct {
 	Available    bool             `json:"available"`
 	Reason       string           `json:"reason,omitempty"`
+	Error        string           `json:"error,omitempty"`
 	UpdatedAt    time.Time        `json:"updatedAt"`
 	EpochSeconds int64            `json:"epochSeconds"`
 	NextEpoch    int64            `json:"nextEpoch"`
@@ -385,10 +388,23 @@ func MixpoolRounds() []MixRound {
 	return out
 }
 
-func (t *mixTracker) setUnavailable(now time.Time, reason string) {
+func (t *mixTracker) setUnavailable(now time.Time, reason, msg string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.latest = MixpoolSnapshot{UpdatedAt: now, Reason: reason, Groups: []MixpoolGroup{}}
+	t.latest = MixpoolSnapshot{UpdatedAt: now, Reason: reason, Error: msg, Groups: []MixpoolGroup{}}
+}
+
+// classifyMixpoolErr tells a dcrd without the RPC from one whose RPC failed
+// and from a dcrd that could not be asked at all.
+func classifyMixpoolErr(err error) (reason, msg string) {
+	if isMethodNotFound(err) {
+		return MixpoolUnsupported, ""
+	}
+	var rpcErr *dcrjson.RPCError
+	if errors.As(err, &rpcErr) {
+		return MixpoolErrored, rpcErr.Message
+	}
+	return MixpoolUnreachable, ""
 }
 
 // setWallet forgets our pending requests when the active wallet changes.
@@ -648,11 +664,11 @@ func mixpoolTick(ctx context.Context) time.Duration {
 	raw, err := fetchMixpoolInfo(fetchCtx)
 	now := time.Now()
 	if err != nil {
-		if isMethodNotFound(err) {
-			mixTrack.setUnavailable(now, MixpoolUnsupported)
+		reason, msg := classifyMixpoolErr(err)
+		mixTrack.setUnavailable(now, reason, msg)
+		if reason == MixpoolUnsupported {
 			return mixpoolPollUnsupported
 		}
-		mixTrack.setUnavailable(now, MixpoolUnreachable)
 		return mixpoolPollUnreachable
 	}
 	locked := walletLockedOutpoints(fetchCtx)
@@ -661,7 +677,7 @@ func mixpoolTick(ctx context.Context) time.Duration {
 	events, err := mixTrack.ingest(now, raw, locked, spent)
 	if err != nil {
 		wlltLog.Warnf("mixpool: %v", err)
-		mixTrack.setUnavailable(now, MixpoolUnreachable)
+		mixTrack.setUnavailable(now, MixpoolErrored, err.Error())
 		return mixpoolPollUnreachable
 	}
 	for _, ev := range events {
