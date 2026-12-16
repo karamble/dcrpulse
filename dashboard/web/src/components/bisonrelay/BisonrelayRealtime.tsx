@@ -330,6 +330,10 @@ const SectionList = ({
 // dissolve it. A plain leave tells nobody, and the other side keeps a dead call.
 const ownsInstantCall = (s: RTDTSession | null): boolean => !!s && s.is_instant && isOwner(s);
 
+// isOneToOne: an instant call between exactly two people. Only such a call is
+// over when the other side leaves; a group call goes on for those still in it.
+const isOneToOne = (s: RTDTSession | null): boolean => !!s && s.is_instant && s.size === 2;
+
 const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) => {
   const [pipeline, setPipeline] = useState<RealtimeAudioPipeline | null>(null);
   const [connected, setConnected] = useState(false);
@@ -597,7 +601,7 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
         case 'rtdt-peer-exited':
           markDeparted(Number(payload.peerID ?? 0), 'Left');
           // A 1:1 call we own is over once the other side hangs up, as in bruig.
-          if (ownsInstantCall(sessionRef.current)) {
+          if (ownsInstantCall(sessionRef.current) && isOneToOne(sessionRef.current)) {
             void dissolveRTDTSession(rv).catch(() => undefined);
             onLeave();
             return;

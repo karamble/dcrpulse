@@ -204,4 +204,21 @@ describe('outgoing call', () => {
     await fire('rtdt-peer-exited', { sessRV: A, peerID: 2 });
     expect(dissolveRTDTSession).toHaveBeenCalledWith(A);
   });
+
+  it('leaves ending a 1:1 call to its owner', async () => {
+    const theirs = { ...session(A), owner: 'them', members: [{ uid: 'me', peer_id: 1, accepted: true, publisher: true }] };
+    vi.mocked(listRTDTSessions).mockResolvedValue([theirs]);
+    render(<BisonrelayRealtime />);
+    await waitFor(() => expect(current()).toBeTruthy());
+    await fire('rtdt-peer-exited', { sessRV: A, peerID: 2 });
+    expect(dissolveRTDTSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps a group call we own going when one participant leaves', async () => {
+    vi.mocked(listRTDTSessions).mockResolvedValue([{ ...session(A), size: 3 }]);
+    render(<BisonrelayRealtime />);
+    await waitFor(() => expect(current()).toBeTruthy());
+    await fire('rtdt-peer-exited', { sessRV: A, peerID: 2 });
+    expect(dissolveRTDTSession).not.toHaveBeenCalled();
+  });
 });
