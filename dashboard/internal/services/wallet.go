@@ -67,6 +67,12 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 		}
 	}
 
+	// Over SPV the wallet is connected when it has peers; there is no dcrd link.
+	spv := SPVActive()
+	if spv {
+		daemonConnected = snap.DaemonConnected && snap.PeerCount > 0
+	}
+
 	bestBlockHash := ""
 	var syncHeight int64
 	if bestHash, bestHeight, berr := rpc.WalletClient.GetBestBlock(ctx); berr == nil {
@@ -83,6 +89,9 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 	case !daemonConnected:
 		status = "disconnected"
 		syncMessage = "Disconnected from dcrd"
+		if spv {
+			syncMessage = "No SPV peers connected"
+		}
 		syncProgress = 0
 	case snap.Phase == SyncPhaseRescanning:
 		status = "syncing"
@@ -1077,6 +1086,21 @@ func SetupPrivacyAccounts(ctx context.Context, passphrase []byte) (mixed uint32,
 	return mixed, change, nil
 }
 
+// spvTicketPrice fills the ticket price over SPV. The wallet has no dcrd to
+// pass the difficulty calls through to, so it prices the next ticket from its
+// own headers, as Decrediton's purchase form does; the estimate needs the node.
+func spvTicketPrice(ctx context.Context, info *types.WalletStakingInfo) {
+	if rpc.WalletGrpcClient == nil {
+		return
+	}
+	tp, err := rpc.WalletGrpcClient.TicketPrice(ctx, &pb.TicketPriceRequest{})
+	if err != nil {
+		wlltLog.Warnf("Failed to get ticket price: %v", err)
+		return
+	}
+	info.CurrentDifficulty = dcrutil.Amount(tp.TicketPrice).ToCoin()
+}
+
 func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, error) {
 	stakingInfo := &types.WalletStakingInfo{}
 
@@ -1119,19 +1143,23 @@ func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, erro
 	stakingInfo.PoolSize = stakeInfo.PoolSize
 	stakingInfo.AllMempoolTix = stakeInfo.AllMempoolTix
 
-	if estimate, err := rpc.WalletClient.EstimateStakeDiff(ctx, nil); err != nil {
-		wlltLog.Warnf("Failed to estimate stake diff: %v", err)
+	if SPVActive() {
+		spvTicketPrice(ctx, stakingInfo)
 	} else {
-		stakingInfo.EstimatedMin = estimate.Min
-		stakingInfo.EstimatedMax = estimate.Max
-		stakingInfo.EstimatedExpected = estimate.Expected
-	}
+		if estimate, err := rpc.WalletClient.EstimateStakeDiff(ctx, nil); err != nil {
+			wlltLog.Warnf("Failed to estimate stake diff: %v", err)
+		} else {
+			stakingInfo.EstimatedMin = estimate.Min
+			stakingInfo.EstimatedMax = estimate.Max
+			stakingInfo.EstimatedExpected = estimate.Expected
+		}
 
-	if difficulty, err := rpc.WalletClient.GetStakeDifficulty(ctx); err != nil {
-		wlltLog.Warnf("Failed to get stake difficulty: %v", err)
-	} else {
-		stakingInfo.CurrentDifficulty = difficulty.CurrentStakeDifficulty
-		stakingInfo.NextDifficulty = difficulty.NextStakeDifficulty
+		if difficulty, err := rpc.WalletClient.GetStakeDifficulty(ctx); err != nil {
+			wlltLog.Warnf("Failed to get stake difficulty: %v", err)
+		} else {
+			stakingInfo.CurrentDifficulty = difficulty.CurrentStakeDifficulty
+			stakingInfo.NextDifficulty = difficulty.NextStakeDifficulty
+		}
 	}
 
 	// Fetch dcrd getblocksubsidy for the next block (current PoS reward).

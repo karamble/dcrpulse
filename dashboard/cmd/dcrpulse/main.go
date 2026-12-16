@@ -154,6 +154,7 @@ func main() {
 		// Supervise RpcSync from dcrd. Resumes automatically when the
 		// wallet is loaded, reconnects with backoff if the stream dies.
 		go superviseRpcSync(rootCtx)
+		go services.WatchChainHandover(rootCtx)
 		// Re-lock accounts left unlocked by a subsystem that is no longer
 		// running, which a restart would otherwise leave open indefinitely.
 		services.StartAccountLockMonitor(rootCtx)
@@ -687,6 +688,8 @@ func main() {
 	api.HandleFunc("/wallet/ln/graph/routes", handlers.LightningGraphRoutesHandler).Methods("POST")
 	api.HandleFunc("/wallet/next-address", handlers.NextAddressHandler).Methods("GET")
 	api.HandleFunc("/wallet/validate-address", handlers.ValidateAddressHandler).Methods("GET")
+	api.HandleFunc("/wallet/chain-mode", handlers.GetChainModeHandler).Methods("GET")
+	api.HandleFunc("/wallet/chain-mode", handlers.SetChainModeHandler).Methods("POST")
 	api.HandleFunc("/wallet/sign-message", handlers.SignMessageHandler).Methods("POST")
 	api.HandleFunc("/wallet/verify-message", handlers.VerifyMessageHandler).Methods("POST")
 	api.HandleFunc("/wallet/construct-transaction", handlers.ConstructTransactionHandler).Methods("POST")
@@ -943,25 +946,36 @@ func superviseRpcSync(ctx context.Context) {
 			}
 		}
 
+		// The sync mode is read per attempt, so a mode change only has to end
+		// the running attempt.
+		spv := services.SPVActive()
 		if firstStart {
-			dcrpLog.Info("RPC sync resumed on startup")
+			dcrpLog.Infof("Wallet sync resumed on startup (spv=%v)", spv)
 			firstStart = false
 		} else {
-			dcrpLog.Info("Reconnecting RPC sync to dcrd")
+			dcrpLog.Infof("Reconnecting wallet sync (spv=%v)", spv)
 		}
 
 		// Run on a per-attempt cancellable context so PauseSync can interrupt
-		// the otherwise-blocking RpcSync stream the moment a switch begins.
+		// the otherwise-blocking sync stream the moment a switch begins.
 		attemptCtx, cancelAttempt := context.WithCancel(ctx)
 		services.RegisterSyncCancel(cancelAttempt)
 		started := time.Now()
-		err := services.EnsureRpcSync(attemptCtx)
+		var err error
+		if spv {
+			err = services.EnsureSpvSync(attemptCtx)
+		} else {
+			err = services.EnsureRpcSync(attemptCtx)
+		}
+		// An attempt ended on purpose (a switch or a sync mode change) is not a
+		// connection failure.
+		endedOnPurpose := attemptCtx.Err() != nil
 		cancelAttempt()
 		if ctx.Err() != nil {
 			return
 		}
 		backoff = services.NextSupervisorBackoff(backoff, time.Since(started))
-		if err != nil {
+		if err != nil && !endedOnPurpose {
 			services.MarkSyncDisconnected(err.Error())
 			dcrpLog.Warnf("RPC sync error (will retry in %v): %v", backoff, err)
 		}

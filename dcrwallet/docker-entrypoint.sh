@@ -96,6 +96,14 @@ CHILD_PID=""
 RUNNING_NAME=""
 RUNNING_APPDATA=""
 RUNNING_TOR_REV="__none__"
+# The sync-mode pointer (full node or SPV); a rev change restarts the wallet so
+# everything connected to it notices the new mode.
+CHAIN_POINTER="/app-data/control/chain.json"
+RUNNING_CHAIN_REV="__none__"
+chain_rev() {
+    [ -f "${CHAIN_POINTER}" ] || { echo 0; return; }
+    jq -r '.rev // 0' "${CHAIN_POINTER}" 2>/dev/null || echo 0
+}
 
 start_wallet() {
     appdata="$1"
@@ -146,7 +154,7 @@ write_state() {
     tor_on=false
     [ -n "${CHILD_PID}" ] && [ -n "${TOR_ARGS}" ] && tor_on=true
     cat > "${STATE}.tmp" <<EOF
-{"running":"${RUNNING_NAME}","appdata":"${RUNNING_APPDATA}","pid":${pid:-0},"epoch":${1:-0},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}"}
+{"running":"${RUNNING_NAME}","appdata":"${RUNNING_APPDATA}","pid":${pid:-0},"epoch":${1:-0},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}","chainRev":"${RUNNING_CHAIN_REV}"}
 EOF
     mv "${STATE}.tmp" "${STATE}"
 }
@@ -190,9 +198,10 @@ while true; do
     fi
 
     TOR_REV=$(tor_field rev 0)
-    if [ "${DESIRED_APPDATA}" != "${RUNNING_APPDATA}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ -z "${CHILD_PID}" ]; then
+    CHAIN_REV=$(chain_rev)
+    if [ "${DESIRED_APPDATA}" != "${RUNNING_APPDATA}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ "${CHAIN_REV}" != "${RUNNING_CHAIN_REV}" ] || [ -z "${CHILD_PID}" ]; then
         if [ -n "${CHILD_PID}" ]; then
-            echo "Restarting dcrwallet ('${RUNNING_NAME}' -> '${DESIRED_NAME}', tor rev ${TOR_REV})"
+            echo "Restarting dcrwallet ('${RUNNING_NAME}' -> '${DESIRED_NAME}', tor rev ${TOR_REV}, chain rev ${CHAIN_REV})"
             stop_child
         fi
         echo "Starting dcrwallet for wallet '${DESIRED_NAME}' (appdata ${DESIRED_APPDATA})"
@@ -200,6 +209,7 @@ while true; do
         RUNNING_NAME="${DESIRED_NAME}"
         RUNNING_APPDATA="${DESIRED_APPDATA}"
         RUNNING_TOR_REV="${TOR_REV}"
+        RUNNING_CHAIN_REV="${CHAIN_REV}"
     fi
 
     write_state "${EPOCH}"

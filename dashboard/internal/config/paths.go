@@ -157,6 +157,12 @@ func TorPointerPath() string {
 	return filepath.Join(StackControlDir(), "tor.json")
 }
 
+// ChainPointerPath is the shared sync-mode pointer (full node or SPV) the
+// dashboard writes; the dcrd, dcrwallet and dcrlnd supervisors watch it.
+func ChainPointerPath() string {
+	return filepath.Join(StackControlDir(), "chain.json")
+}
+
 // Per-service state files. Each supervisor writes the wallet it currently has
 // running to a fixed (not per-wallet) path so the dashboard can poll it during a
 // switch. dcrwallet keeps its original control/state.json location.

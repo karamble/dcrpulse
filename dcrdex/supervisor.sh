@@ -23,6 +23,16 @@ CHILD_PID=""
 RUNNING_DIR="__none__"
 RUNNING_TOR_REV="__none__"
 
+# The sync-mode pointer (full node or SPV): a rev change restarts bisonw, so it
+# reconnects to the restarted wallet once that is open again and sees the mode.
+CHAIN_POINTER="/app-data/control/chain.json"
+RUNNING_CHAIN_REV="__none__"
+chain_rev() {
+    [ -f "${CHAIN_POINTER}" ] || { echo 0; return; }
+    v=$(sed -n 's/.*"rev"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "${CHAIN_POINTER}" 2>/dev/null | head -1)
+    [ -n "${v}" ] && echo "${v}" || echo 0
+}
+
 # Tor is toggled at runtime via the shared pointer the dashboard writes; the
 # proxy endpoint comes from env. bisonw routes its DEX server connections
 # through the SOCKS proxy. Parsed with sed (matches the rest of this file).
@@ -160,15 +170,17 @@ while true; do
     fi
 
     TOR_REV=$(tor_field rev 0)
-    if [ "${APPDATA}" != "${RUNNING_DIR}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ -z "${CHILD_PID}" ]; then
+    CHAIN_REV=$(chain_rev)
+    if [ "${APPDATA}" != "${RUNNING_DIR}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ "${CHAIN_REV}" != "${RUNNING_CHAIN_REV}" ] || [ -z "${CHILD_PID}" ]; then
         if [ -n "${CHILD_PID}" ]; then
-            echo "Restarting bisonw for wallet '${NAME}' (tor rev ${TOR_REV})"
+            echo "Restarting bisonw for wallet '${NAME}' (tor rev ${TOR_REV}, chain rev ${CHAIN_REV})"
             stop_child
         fi
         echo "Starting bisonw for wallet '${NAME}' (appdata ${APPDATA})"
         launch "${APPDATA}"
         RUNNING_DIR="${APPDATA}"
         RUNNING_TOR_REV="${TOR_REV}"
+        RUNNING_CHAIN_REV="${CHAIN_REV}"
     fi
 
     write_state "${NAME}" "${APPDATA}"

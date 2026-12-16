@@ -111,6 +111,7 @@ func CreateNewWallet(ctx context.Context, publicPass string, privatePass []byte,
 	if rpc.WalletLoaderClient == nil {
 		return fmt.Errorf("wallet loader client not initialized")
 	}
+	MarkHandoverIfNodeBehind()
 
 	// Decode seed hex to bytes
 	seedBytes, err := hex.DecodeString(seedHex)
@@ -192,6 +193,7 @@ func CreateWatchOnlyWallet(ctx context.Context, publicPass, xpub string) error {
 	if rpc.WalletLoaderClient == nil {
 		return fmt.Errorf("wallet loader client not initialized")
 	}
+	MarkHandoverIfNodeBehind()
 
 	req := &pb.CreateWatchingOnlyWalletRequest{
 		ExtendedPubKey:   xpub,
@@ -218,24 +220,6 @@ func runDiscoveryRpcSync(privatePass []byte) {
 	if rpc.WalletLoaderClient == nil {
 		return
 	}
-	var cert []byte
-	if rpc.DcrdConfig.RPCCert != "" {
-		c, err := os.ReadFile(rpc.DcrdConfig.RPCCert)
-		if err != nil {
-			wlltLog.Warnf("Discovery RPC sync: failed to read dcrd cert: %v", err)
-			return
-		}
-		cert = c
-	}
-	networkAddr := fmt.Sprintf("%s:%s", rpc.DcrdConfig.RPCHost, rpc.DcrdConfig.RPCPort)
-	req := &pb.RpcSyncRequest{
-		NetworkAddress:    networkAddr,
-		Username:          rpc.DcrdConfig.RPCUser,
-		Password:          []byte(rpc.DcrdConfig.RPCPassword),
-		Certificate:       cert,
-		DiscoverAccounts:  true,
-		PrivatePassphrase: privatePass,
-	}
 	// Run discovery on a cancellable context so we can stop the stream once the
 	// initial discovery+sync reaches SYNCED. dcrwallet keeps the wallet unlocked
 	// for the whole lifetime of a DiscoverAccounts RpcSync stream, so leaving it
@@ -244,14 +228,14 @@ func runDiscoveryRpcSync(privatePass []byte) {
 	// release the slot to the supervisor for ongoing sync.
 	syncCtx, cancelSync := context.WithCancel(context.Background())
 	defer cancelSync()
-	stream, err := rpc.WalletLoaderClient.RpcSync(syncCtx, req)
+	recv, against, err := openDiscoverySync(syncCtx, privatePass)
 	if err != nil {
 		wlltLog.Warnf("Discovery RPC sync: failed to start: %v", err)
 		return
 	}
-	wlltLog.Infof("Discovery RPC sync started against %s", networkAddr)
+	wlltLog.Infof("Discovery RPC sync started against %s", against)
 	for {
-		resp, err := stream.Recv()
+		resp, err := recv()
 		if err != nil {
 			// Not SYNCED, so discovery never finished: the accounts the step
 			// below would seal may not all exist yet. Returning also stops it
@@ -279,6 +263,81 @@ func runDiscoveryRpcSync(privatePass []byte) {
 	defer cancel()
 	if err := ensureAllAccountsEncryptedRetry(ctx, privatePass); err != nil {
 		wlltLog.Errorf("Discovery RPC sync: set account passphrases: %v", err)
+	}
+}
+
+// openDiscoverySync opens the account-discovery sync of a restore: over SPV
+// peers while the wallet syncs over SPV, else against dcrd.
+func openDiscoverySync(ctx context.Context, privatePass []byte) (func() (*pb.RpcSyncResponse, error), string, error) {
+	if SPVActive() {
+		stream, err := rpc.WalletLoaderClient.SpvSync(ctx, &pb.SpvSyncRequest{
+			DiscoverAccounts:  true,
+			PrivatePassphrase: privatePass,
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		return func() (*pb.RpcSyncResponse, error) {
+			resp, err := stream.Recv()
+			return spvAsRpcSync(resp), err
+		}, "SPV peers", nil
+	}
+	var cert []byte
+	if rpc.DcrdConfig.RPCCert != "" {
+		c, err := os.ReadFile(rpc.DcrdConfig.RPCCert)
+		if err != nil {
+			return nil, "", fmt.Errorf("read dcrd cert: %w", err)
+		}
+		cert = c
+	}
+	networkAddr := fmt.Sprintf("%s:%s", rpc.DcrdConfig.RPCHost, rpc.DcrdConfig.RPCPort)
+	stream, err := rpc.WalletLoaderClient.RpcSync(ctx, &pb.RpcSyncRequest{
+		NetworkAddress:    networkAddr,
+		Username:          rpc.DcrdConfig.RPCUser,
+		Password:          []byte(rpc.DcrdConfig.RPCPassword),
+		Certificate:       cert,
+		DiscoverAccounts:  true,
+		PrivatePassphrase: privatePass,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return stream.Recv, networkAddr, nil
+}
+
+// spvAsRpcSync carries an SPV sync notification over to the RPC shape, so one
+// reader serves both; dcrwallet sends them with the same fields.
+func spvAsRpcSync(r *pb.SpvSyncResponse) *pb.RpcSyncResponse {
+	if r == nil {
+		return nil
+	}
+	return &pb.RpcSyncResponse{
+		Synced:               r.Synced,
+		NotificationType:     r.NotificationType,
+		FetchHeaders:         r.FetchHeaders,
+		FetchMissingCfilters: r.FetchMissingCfilters,
+		RescanProgress:       r.RescanProgress,
+		PeerInformation:      r.PeerInformation,
+	}
+}
+
+// EnsureSpvSync syncs the wallet over SPV peers instead of dcrd until ctx is
+// cancelled or the stream errors.
+func EnsureSpvSync(ctx context.Context) error {
+	if rpc.WalletLoaderClient == nil {
+		return fmt.Errorf("wallet loader client not initialized")
+	}
+	stream, err := rpc.WalletLoaderClient.SpvSync(ctx, &pb.SpvSyncRequest{})
+	if err != nil {
+		return fmt.Errorf("open SpvSync stream: %w", err)
+	}
+	wlltLog.Info("SPV sync stream open")
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			return fmt.Errorf("SpvSync stream ended: %w", err)
+		}
+		ApplyRpcSyncNotification(spvAsRpcSync(resp))
 	}
 }
 

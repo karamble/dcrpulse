@@ -8,6 +8,7 @@ import { changePassphrase, closeActiveWallet, discoverAddresses, getSettings } f
 import { apiError } from '../../utils/apiError';
 import { ChangePassphraseModal } from './ChangePassphraseModal';
 import { DiscoverAddressesModal } from './DiscoverAddressesModal';
+import { SyncModeCard } from './SyncModeCard';
 
 export const WalletSection = () => {
   const [gapLimit, setGapLimit] = useState<number>(200);
@@ -116,6 +117,8 @@ export const WalletSection = () => {
           Discover…
         </button>
       </div>
+
+      <SyncModeCard />
 
       <div className="flex items-center justify-between p-4 rounded-lg bg-muted/10 border border-border/50">
         <div>

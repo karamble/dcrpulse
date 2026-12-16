@@ -28,7 +28,8 @@ const msgNodeStarting = "The Decred node is starting up. Your wallet will be ava
 // credentials, so the poller never starts), the empty snapshot before the first
 // poll, and "error" (dcrd reachable but refusing, which was never unreachable).
 func NodeWalletGateState() (NodeWalletGate, string) {
-	if rpc.DcrdClient == nil {
+	// A wallet syncing over SPV does not wait for dcrd.
+	if rpc.DcrdClient == nil || SPVActive() {
 		return GateOK, ""
 	}
 	snap := GetNodeSyncSnapshot()
