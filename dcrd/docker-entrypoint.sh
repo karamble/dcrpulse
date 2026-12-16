@@ -7,8 +7,8 @@ set -e
 
 mkdir -p /app-data/dcrd
 
-# dcrd writes its own RPC certificate on first start, valid ten years, as
-# Decrediton lets it; these are the names the other containers dial.
+# dcrd writes its own RPC certificate, P-521 and valid ten years, when none
+# exists; these are the names the other containers dial.
 export DCRD_ALT_DNSNAMES="${DCRD_ALT_DNSNAMES:-dcrd,dcrwallet}"
 
 # dcrd is wallet-agnostic, so this supervisor watches only the shared Tor
@@ -50,6 +50,21 @@ make_certs() {
         mv "${dir}/rpc.cert.tmp" "${dir}/rpc.cert"
         echo "Created the RPC certificate pair for SPV mode"
     fi
+}
+
+# A pair that is not P-521, ends within a year or does not read is moved aside
+# once, so dcrd (or make_certs in SPV mode) writes a new one.
+renew_certs() {
+    dir=/app-data/dcrd
+    [ -f "${dir}/rpc.cert" ] || return
+    if openssl x509 -in "${dir}/rpc.cert" -noout -text 2>/dev/null | grep -q 'NIST CURVE: P-521' &&
+        openssl x509 -in "${dir}/rpc.cert" -noout -checkend 31536000 >/dev/null 2>&1; then
+        return
+    fi
+    stamp=$(date -u +%Y%m%d%H%M%S)
+    mv "${dir}/rpc.cert" "${dir}/rpc.cert.bak-${stamp}"
+    [ -f "${dir}/rpc.key" ] && mv "${dir}/rpc.key" "${dir}/rpc.key.bak-${stamp}"
+    echo "Moved the RPC certificate pair aside as .bak-${stamp}: not P-521 or ending within a year"
 }
 
 tor_field() {
@@ -103,7 +118,7 @@ start_dcrd() {
         echo "Starting dcrd on clearnet"
     fi
     # shellcheck disable=SC2086
-    dcrd --appdata=/app-data/dcrd "$@" ${DCRD_EXTRA_ARGS} ${TOR_ARGS} &
+    dcrd --appdata=/app-data/dcrd --tlscurve=P-521 "$@" ${DCRD_EXTRA_ARGS} ${TOR_ARGS} &
     CHILD_PID=$!
 }
 
@@ -124,6 +139,8 @@ shutdown() {
     exit "${CHILD_STATUS:-0}"
 }
 trap shutdown INT TERM
+
+renew_certs
 
 while true; do
     if [ "$(chain_mode)" = spv ]; then
