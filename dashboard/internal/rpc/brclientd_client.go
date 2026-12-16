@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	dcrlog "dcrpulse/internal/log"
 )
 
 // BrclientdConfig holds the brclientd clientrpc connection parameters.
@@ -55,6 +57,7 @@ var (
 	// own connection) instead of a fixed deadline.
 	brclientdPagesHTTPClient *http.Client
 	brclientdClientMu        sync.Mutex
+	brclientdCertRepeats     dcrlog.Repeats
 )
 
 // InitBrclientdConfig records the brclientd clientrpc connection settings.
@@ -1586,8 +1589,11 @@ func brclientdBuild(cache **http.Client, timeout, headerTimeout time.Duration) (
 	}
 	tlsCfg, err := loadBrclientdTLS(BrclientdCfg)
 	if err != nil {
-		rpccLog.Warnf("brclientd certs not yet available: %v (will retry on next call)", err)
+		brclientdCertRepeats.Failed(rpccLog, err, "brclientd certs not yet available: %v (will retry on next call)", err)
 		return nil, err
+	}
+	if brclientdCertRepeats.Recovered() {
+		rpccLog.Infof("brclientd certs found")
 	}
 	*cache = &http.Client{
 		Transport: &http.Transport{
