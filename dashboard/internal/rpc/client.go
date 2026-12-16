@@ -47,6 +47,9 @@ var (
 	// VotingClient is the gRPC client for agenda voting
 	VotingClient pb.VotingServiceClient
 
+	// MessageVerificationClient checks signed messages; it needs no keys
+	MessageVerificationClient pb.MessageVerificationServiceClient
+
 	// WalletGrpcConn is the gRPC connection (kept for cleanup)
 	WalletGrpcConn *grpc.ClientConn
 
@@ -241,6 +244,7 @@ func dialWalletGrpc(config GrpcConfig) error {
 	AccountMixerClient = pb.NewAccountMixerServiceClient(conn)
 	TicketBuyerClient = pb.NewTicketBuyerServiceClient(conn)
 	VotingClient = pb.NewVotingServiceClient(conn)
+	MessageVerificationClient = pb.NewMessageVerificationServiceClient(conn)
 
 	rpccLog.Info("dcrwallet gRPC clients initialized with mutual TLS authentication")
 	return nil

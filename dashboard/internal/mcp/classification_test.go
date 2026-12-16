@@ -159,6 +159,7 @@ var goldenReadOnlyTools = []string{
 	"wallet_sync_progress",
 	"wallet_transactions",
 	"wallet_validate_address",
+	"wallet_verify_message",
 }
 
 // TestReadOnlyClassificationIsDeclared pins the read/write split to the catalog

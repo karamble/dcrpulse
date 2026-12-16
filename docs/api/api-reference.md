@@ -672,7 +672,9 @@ Beyond status and history, the wallet group exposes lifecycle, account, address,
 | `POST` | `/api/wallet/rename-account` | Rename an account (reserved accounts are protected) |
 | `GET` | `/api/wallet/account-extended-pubkey` | Extended public key for an account |
 | `GET` | `/api/wallet/next-address` | Fresh receive address |
-| `GET` | `/api/wallet/validate-address` | Validate an address |
+| `GET` | `/api/wallet/validate-address` | Validate an address: `isValid`, `isMine`, `accountNumber`, and for an own address `isInternal` (change branch) and `index` |
+| `POST` | `/api/wallet/sign-message` | Sign a message with the key behind one of the wallet's addresses (`address`, `message`, `passphrase`); returns a base64 `signature`. Only the owning account is unlocked. |
+| `POST` | `/api/wallet/verify-message` | Check a base64 `signature` of `message` against `address`; returns `valid`. Needs no keys. |
 | `POST` | `/api/wallet/construct-transaction` | Build an unsigned send transaction |
 | `POST` | `/api/wallet/sign-publish-transaction` | Sign and broadcast a transaction |
 | `GET` | `/api/wallet/export` | Download wallet history as CSV. `?type=` selects `transactions` (the default), `tickets`, `votetime`, `balances`, or `dailybalances`. |
@@ -1050,7 +1052,7 @@ gate is on, the session cookie.
 | `GET` | `/api/health` |  |
 | `GET` | `/api/node/sync/stream` | WebSocket |
 
-### Wallet (30 routes)
+### Wallet (32 routes)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1079,11 +1081,13 @@ gate is on, the session cookie.
 | `POST` | `/api/wallet/rename-account` |  |
 | `POST` | `/api/wallet/rescan` | Rate limit 1 per 60s |
 | `GET` | `/api/wallet/seed-words` |  |
+| `POST` | `/api/wallet/sign-message` |  |
 | `POST` | `/api/wallet/sign-publish-transaction` |  |
 | `GET` | `/api/wallet/status` |  |
 | `GET` | `/api/wallet/sync-progress` |  |
 | `GET` | `/api/wallet/transactions` |  |
 | `GET` | `/api/wallet/validate-address` |  |
+| `POST` | `/api/wallet/verify-message` |  |
 
 ### Wallet gRPC (1 routes)
 

@@ -687,6 +687,8 @@ func main() {
 	api.HandleFunc("/wallet/ln/graph/routes", handlers.LightningGraphRoutesHandler).Methods("POST")
 	api.HandleFunc("/wallet/next-address", handlers.NextAddressHandler).Methods("GET")
 	api.HandleFunc("/wallet/validate-address", handlers.ValidateAddressHandler).Methods("GET")
+	api.HandleFunc("/wallet/sign-message", handlers.SignMessageHandler).Methods("POST")
+	api.HandleFunc("/wallet/verify-message", handlers.VerifyMessageHandler).Methods("POST")
 	api.HandleFunc("/wallet/construct-transaction", handlers.ConstructTransactionHandler).Methods("POST")
 	api.HandleFunc("/wallet/sign-publish-transaction", handlers.SignPublishTransactionHandler).Methods("POST")
 	api.HandleFunc("/wallet/decode-signed-transaction", handlers.DecodeSignedTransactionHandler).Methods("POST")

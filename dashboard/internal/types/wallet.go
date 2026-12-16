@@ -146,6 +146,31 @@ type ValidateAddressResponse struct {
 	IsValid       bool   `json:"isValid"`
 	IsMine        bool   `json:"isMine"`
 	AccountNumber uint32 `json:"accountNumber"`
+	IsInternal    bool   `json:"isInternal"`
+	Index         uint32 `json:"index"`
+}
+
+// SignMessageRequest signs a message with the key behind one of the wallet's
+// addresses.
+type SignMessageRequest struct {
+	Address    string `json:"address"`
+	Message    string `json:"message"`
+	Passphrase string `json:"passphrase"`
+}
+
+type SignMessageResponse struct {
+	Signature string `json:"signature"`
+}
+
+// VerifyMessageRequest checks a base64 message signature against an address.
+type VerifyMessageRequest struct {
+	Address   string `json:"address"`
+	Message   string `json:"message"`
+	Signature string `json:"signature"`
+}
+
+type VerifyMessageResponse struct {
+	Valid bool `json:"valid"`
 }
 
 // TxRecipient is one recipient/amount pair of a transaction. It lets a single

@@ -24,6 +24,8 @@ import (
 	"dcrpulse/internal/utils"
 
 	"github.com/decred/dcrd/dcrutil/v4"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 )
@@ -954,7 +956,81 @@ func ValidateAddressHandler(w http.ResponseWriter, r *http.Request) {
 		IsValid:       resp.IsValid,
 		IsMine:        resp.IsMine,
 		AccountNumber: resp.AccountNumber,
+		IsInternal:    resp.IsInternal,
+		Index:         resp.Index,
 	})
+}
+
+// Seams so the sign and verify handlers can be tested without a wallet.
+var (
+	signAddressMessage   = services.SignAddressMessage
+	verifyAddressMessage = services.VerifyMessage
+)
+
+// SignMessageHandler signs a message with the key behind one of the wallet's
+// addresses. The message is signed exactly as sent: trimming it would change
+// what the signature covers.
+func SignMessageHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) || rejectWatchOnly(w, r) {
+		return
+	}
+	var req types.SignMessageRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Message == "" || req.Passphrase == "" {
+		http.Error(w, "address, message and passphrase are required", http.StatusBadRequest)
+		return
+	}
+	if len(req.Passphrase) > 1024 {
+		http.Error(w, "Passphrase too long", http.StatusBadRequest)
+		return
+	}
+	passphrase := []byte(req.Passphrase)
+	defer utils.Zero(passphrase)
+	req.Passphrase = ""
+	sig, err := signAddressMessage(r.Context(), address, req.Message, passphrase)
+	switch {
+	case err == nil:
+		writeJSON(w, types.SignMessageResponse{Signature: sig})
+	case errors.Is(err, services.ErrInvalidAddress),
+		errors.Is(err, services.ErrAddressNotOwned),
+		errors.Is(err, services.ErrAddressWatchOnly):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case isWrongPassphrase(err):
+		http.Error(w, "Wrong passphrase", http.StatusUnauthorized)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
+}
+
+// VerifyMessageHandler checks a base64 signature against an address and
+// message. It needs no keys, so a locked or watch-only wallet can verify.
+func VerifyMessageHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) {
+		return
+	}
+	var req types.VerifyMessageRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Signature == "" {
+		http.Error(w, "address and signature are required", http.StatusBadRequest)
+		return
+	}
+	valid, err := verifyAddressMessage(r.Context(), address, req.Message, req.Signature)
+	switch {
+	case err == nil:
+		writeJSON(w, types.VerifyMessageResponse{Valid: valid})
+	case errors.Is(err, services.ErrBadSignatureEncoding):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case status.Code(err) == codes.InvalidArgument:
+		http.Error(w, status.Convert(err).Message(), http.StatusBadRequest)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
 }
 
 // maxTxAtoms is the total DCR supply in atoms; no single amount or transaction

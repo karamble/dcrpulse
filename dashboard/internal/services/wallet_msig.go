@@ -235,7 +235,8 @@ func WalletTipHeight(ctx context.Context) (int64, error) {
 // other participant can check it against the account's xpub alone.
 //
 // Same per-account unlock discipline as SignMsigTransaction: dcrwallet encrypts
-// per account, so a wallet-wide unlock would leave this key unusable.
+// per account, so a wallet-wide unlock would leave this key unusable. It is
+// also the general sign path behind SignAddressMessage.
 func SignMsigMessage(ctx context.Context, account uint32, address, message string, passphrase []byte) (string, error) {
 	if rpc.WalletGrpcClient == nil {
 		return "", fmt.Errorf("wallet gRPC client not initialized")
@@ -246,6 +247,8 @@ func SignMsigMessage(ctx context.Context, account uint32, address, message strin
 	defer endUnlockedOp()
 
 	didUnlock, err := unlockAccountForSpend(ctx, account, passphrase)
+	// The wallet has it now; nothing below needs the passphrase.
+	utils.Zero(passphrase)
 	if err != nil {
 		return "", err
 	}

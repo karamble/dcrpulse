@@ -43,6 +43,13 @@ type walletValidateInput struct {
 	Address string `json:"address" jsonschema:"Decred address to validate and check ownership of"`
 }
 
+// walletVerifyMessageInput parameterizes wallet_verify_message.
+type walletVerifyMessageInput struct {
+	Address   string `json:"address" jsonschema:"Decred address the message claims to be signed by"`
+	Message   string `json:"message" jsonschema:"the signed message, exactly as signed"`
+	Signature string `json:"signature" jsonschema:"base64 signature, as produced by Decrediton or dcrctl signmessage"`
+}
+
 // txOutputInput is one recipient in a constructed transaction.
 type txOutputInput struct {
 	Address     string `json:"address" jsonschema:"destination Decred address"`
@@ -127,6 +134,15 @@ var walletTools = []toolDef{
 		"Validate a Decred address and report whether it belongs to the active wallet (and which account). Requires 'address'.",
 		func(ctx context.Context, in walletValidateInput) (any, error) {
 			return services.ValidateAddress(ctx, in.Address)
+		}),
+	readTool("wallet", "wallet_verify_message",
+		"Check whether a base64 signature of a message was made by the key behind a Decred address. Needs no keys. Requires 'address', 'message' and 'signature'.",
+		func(ctx context.Context, in walletVerifyMessageInput) (any, error) {
+			valid, err := services.VerifyMessage(ctx, strings.TrimSpace(in.Address), in.Message, in.Signature)
+			if err != nil {
+				return nil, err
+			}
+			return types.VerifyMessageResponse{Valid: valid}, nil
 		}),
 	readTool("wallet", "wallet_sync_progress",
 		"Get the active wallet's sync progress: phase, peer count, header/rescan progress.",
