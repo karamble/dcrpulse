@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, Plus, Server } from 'lucide-react';
 import { ListVSPsResponse, VSPInfo, getVSPInfo, listVSPs } from '../../services/api';
 import { apiError } from '../../utils/apiError';
+import { shorten } from '../../utils/text';
 
 interface Props {
   network: 'mainnet' | 'testnet';
@@ -218,7 +219,7 @@ export const VSPSelect = ({ network, value, onChange }: Props) => {
       )}
       {value && (
         <p className="text-xs text-muted-foreground">
-          PubKey: <span className="font-mono">{value.pubkey ? `${value.pubkey.slice(0, 16)}...` : '(unknown)'}</span>
+          PubKey: <span className="font-mono">{value.pubkey ? `${shorten(value.pubkey)}` : '(unknown)'}</span>
           {value.vspdVersion && <> &middot; vspd {value.vspdVersion}</>}
         </p>
       )}

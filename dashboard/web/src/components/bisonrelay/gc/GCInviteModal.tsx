@@ -11,6 +11,7 @@ import {
 import { apiError } from '../../../utils/apiError';
 import { ContactList, filterContacts, useContacts, useUidSelection } from '../ContactList';
 import { Modal } from '../../common/Modal';
+import { shorten } from '../../../utils/text';
 
 // GCInviteModal lets an admin invite contacts to an existing GC. Members
 // already in the group + already-pending invites are filtered out. BR's
@@ -45,7 +46,7 @@ export const GCInviteModal = ({
         await inviteToBisonrelayGC(gc.id, uid);
       } catch (e: any) {
         const msg = apiError(e, 'invite failed');
-        failed.push(`${uid.slice(0, 8)}…: ${msg}`);
+        failed.push(`${shorten(uid)}: ${msg}`);
       }
     }
     if (failed.length > 0) {

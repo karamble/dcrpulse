@@ -15,6 +15,7 @@ import { InstantCallModal } from './InstantCallModal';
 import { NewRoomModal } from './NewRoomModal';
 import { btn, IconCircle } from './ui';
 import { Alert } from '../../common/Alert';
+import { shorten } from '../../../utils/text';
 
 // RoomList is the tab's landing page: start a call or a room, and every
 // session Bison Relay knows about, grouped by what the user can do with it.
@@ -254,7 +255,7 @@ const SessionRow = ({
   const owned = isOwner(s);
   const host = owned
     ? 'Your room'
-    : `Hosted by ${directory.lookup(s.owner)?.nick || s.publishers.find((p) => p.uid === s.owner)?.alias || `${s.owner.slice(0, 12)}...`}`;
+    : `Hosted by ${directory.lookup(s.owner)?.nick || s.publishers.find((p) => p.uid === s.owner)?.alias || `${shorten(s.owner)}`}`;
   const title = s.is_instant
     ? peer
       ? `Call with ${peer.name}`

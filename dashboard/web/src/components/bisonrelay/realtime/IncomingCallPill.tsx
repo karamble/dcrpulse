@@ -8,6 +8,7 @@ import { Loader2, Phone, PhoneMissed, PhoneOff } from 'lucide-react';
 import { useIncomingCalls } from './IncomingCallsProvider';
 import { callTime } from './callTime';
 import { AuthorAvatar } from '../AuthorAvatar';
+import { shorten } from '../../../utils/text';
 
 // IncomingCallPill is the only place an incoming call is visible from anywhere
 // in the dashboard. It sits above the alerts pill, shows nothing while nobody
@@ -41,7 +42,7 @@ export const IncomingCallPill = () => {
   const call = live[live.length - 1] ?? waiting[waiting.length - 1];
   if (!call) return null;
 
-  const who = call.inviterNick || `${call.inviter.slice(0, 12)}...`;
+  const who = call.inviterNick || `${shorten(call.inviter)}`;
   const busy = busyRV === call.sessRV;
 
   // The call only runs, microphone included, in the Realtime room view, so

@@ -62,6 +62,7 @@ import { BrSidebar } from './BrSidebar';
 import { apiError } from '../../utils/apiError';
 import { displayStatsNick } from './bisonrelayNick';
 import { Alert } from '../common/Alert';
+import { shorten } from '../../utils/text';
 
 type Section = 'overview' | 'payments' | 'network' | 'contacts' | 'content';
 
@@ -1030,7 +1031,7 @@ const BlockedContactsCard = () => {
               >
                 <div className="min-w-0">
                   <div className="text-sm font-mono truncate" title={b.uid}>
-                    {b.uid.slice(0, 16)}...
+                    {shorten(b.uid)}
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-0.5">
                     Blocked {timeAgo(b.blockedAt, { maxDays: Infinity })}
@@ -1052,7 +1053,7 @@ const BlockedContactsCard = () => {
       {confirmUid && (
         <ConfirmDialog
           title="Unblock contact"
-          body={`Unblock ${confirmUid.slice(0, 16)}...? This briefly reconnects Bison Relay so the change takes effect. It only clears your block list - the other person must also unblock you, and a new invite + key exchange is required to reconnect.`}
+          body={`Unblock ${shorten(confirmUid)}? This briefly reconnects Bison Relay so the change takes effect. It only clears your block list - the other person must also unblock you, and a new invite + key exchange is required to reconnect.`}
           confirmLabel="Unblock"
           onClose={() => setConfirmUid(null)}
           onConfirm={() => unblockBisonrelayContact(confirmUid)}

@@ -11,6 +11,7 @@ import { VoteTrickleCard } from './VoteTrickleCard';
 import { PoliteiaArchiveCard } from './PoliteiaArchiveCard';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
+import { shorten } from '../../utils/text';
 
 // Status tabs, mirroring Decrediton. There is no "all" bucket: each tab fetches
 // only its own status from the backend on demand (fetching every status at once
@@ -282,7 +283,7 @@ export const ProposalsTab = () => {
                   <h3 className="text-xl font-semibold truncate">{p.name || p.token}</h3>
                   <p className="text-base text-muted-foreground">
                     by {p.username || 'unknown'} &middot; token{' '}
-                    <span className="font-mono">{p.token.slice(0, 8)}...</span>
+                    <span className="font-mono">{shorten(p.token)}</span>
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">

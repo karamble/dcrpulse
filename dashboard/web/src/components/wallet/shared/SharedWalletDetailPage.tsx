@@ -24,6 +24,7 @@ import { formatAtoms } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
 import { Alert } from '../../common/Alert';
+import { shorten } from '../../../utils/text';
 
 
 // SharedWalletDetailPage shows one multisig wallet: its address, funds,
@@ -215,7 +216,7 @@ export const SharedWalletDetailPage = () => {
                             <td className="py-1 max-w-[16rem]" title={`${u.txid}:${u.vout}`}>
                               <span className="flex items-center gap-2 min-w-0">
                                 <span className="font-mono truncate">
-                                  {(u.address || u.txid).slice(0, 14)}...
+                                  {shorten((u.address || u.txid))}
                                 </span>
                                 {u.locked && (
                                   <span

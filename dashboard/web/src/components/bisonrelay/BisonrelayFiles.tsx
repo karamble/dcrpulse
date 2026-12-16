@@ -37,6 +37,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useConfirm } from '../common/DialogProvider';
 import { Alert } from '../common/Alert';
 import { IconTile } from '../common/IconTile';
+import { shorten } from '../../utils/text';
 
 type Section = 'add' | 'shared' | 'downloads';
 
@@ -398,7 +399,7 @@ const SharedListView = ({ contacts }: { contacts: BisonrelayContact[] }) => {
                   <span className="mx-1.5 opacity-50">·</span>
                   {formatDCR(f.cost)}
                   <span className="mx-1.5 opacity-50">·</span>
-                  <span className="font-mono">{f.fid.slice(0, 16)}…</span>
+                  <span className="font-mono">{shorten(f.fid)}</span>
                 </div>
                 {(f.shares?.length ?? 0) > 0 && (
                   <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">

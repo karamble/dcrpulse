@@ -4,6 +4,7 @@
 
 import type { BisonrelayIdentity, RTDTSession } from '../../../../services/bisonrelayApi';
 import { isOwner } from '../callPhase';
+import { shorten } from '../../../../utils/text';
 
 // At most this many participants get a large video tile; the rest stay small.
 export const MAX_VIDEO_TILES = 9;
@@ -151,7 +152,7 @@ export const otherParty = (
   const alias = s.publishers.find((p) => p.uid === uid)?.alias;
   return {
     uid,
-    name: entry?.nick || alias || fallbackName || `${uid.slice(0, 12)}...`,
+    name: entry?.nick || alias || fallbackName || `${shorten(uid)}`,
     avatar: entry?.avatar,
   };
 };

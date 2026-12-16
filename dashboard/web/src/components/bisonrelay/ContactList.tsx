@@ -7,6 +7,7 @@ import { Check, Loader2 } from 'lucide-react';
 import { BisonrelayContact, getBisonrelayContacts } from '../../services/bisonrelayApi';
 import { apiError } from '../../utils/apiError';
 import { displayNick } from './bisonrelayNick';
+import { shorten } from '../../utils/text';
 
 // useContacts loads the contact list once for a picker.
 export const useContacts = () => {
@@ -96,7 +97,7 @@ export const ContactList = ({
               busy && <Loader2 className="h-3 w-3 animate-spin shrink-0" />
             )}
             <span className="truncate">{displayNick(c)}</span>
-            <span className="ml-auto text-[10px] text-muted-foreground font-mono shrink-0">{uid.slice(0, 8)}…</span>
+            <span className="ml-auto text-[10px] text-muted-foreground font-mono shrink-0">{shorten(uid)}</span>
           </button>
         );
       })}

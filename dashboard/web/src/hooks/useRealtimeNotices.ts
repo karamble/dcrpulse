@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useBisonrelayLive } from '../components/bisonrelay/BisonrelayLiveProvider';
+import { shorten } from '../utils/text';
 
 export interface RealtimeNotice {
   id: number;
@@ -24,7 +25,7 @@ const who = (p: Record<string, unknown>): string => {
   const nick = String(p.byNick ?? p.acceptorNick ?? p.inviterNick ?? '').trim();
   if (nick) return nick;
   const uid = String(p.by ?? p.acceptor ?? p.inviter ?? '').trim();
-  return uid ? `${uid.slice(0, 12)}…` : 'Someone';
+  return uid ? `${shorten(uid)}` : 'Someone';
 };
 
 // noticeFor turns a realtime event into the sentence a user should see, or null
