@@ -249,15 +249,19 @@ func RateLimit(name string, every time.Duration, burst int) func(http.Handler) h
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !lim.Allow() {
-				// A refusal the operator did not cause is someone else at
-				// the port; leave a trace of who.
-				dcrlog.HTTP.Warnf("Rate limit %q refused %s", name, r.RemoteAddr)
-				http.Error(w, "rate limit exceeded, retry later", http.StatusTooManyRequests)
+				refuseRate(name, w, r)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// refuseRate answers a request its allowance has no room for. A refusal the
+// operator did not cause is someone else at the port; leave a trace of who.
+func refuseRate(name string, w http.ResponseWriter, r *http.Request) {
+	dcrlog.HTTP.Warnf("Rate limit %q refused %s", name, r.RemoteAddr)
+	http.Error(w, "rate limit exceeded, retry later", http.StatusTooManyRequests)
 }
 
 // Allowance is a named bucket that a browser route and the MCP tool for the
@@ -275,14 +279,36 @@ func (a Allowance) Middleware() func(http.Handler) http.Handler {
 	return RateLimit(a.Name, a.Every, a.Burst)
 }
 
+// Allow takes one request from the allowance for a handler that picks its
+// allowance from the request, and answers 429 when there is no room.
+func (a Allowance) Allow(w http.ResponseWriter, r *http.Request) bool {
+	if a.Limiter().Allow() {
+		return true
+	}
+	refuseRate(a.Name, w, r)
+	return false
+}
+
 // The shared allowances. Each job is minutes long, leans on a daemon or a
 // third-party service, or (Unlock) costs a daemon a key derivation per call.
 var (
-	TreasuryScan     = Allowance{"treasury-scan", 60 * time.Second, 1}
-	DexRescan        = Allowance{"dex-rescan", 60 * time.Second, 1}
-	DexDiscover      = Allowance{"dex-discover", 10 * time.Second, 1}
-	VSPSync          = Allowance{"vsp-sync", 30 * time.Second, 1}
-	VSPUnmanaged     = Allowance{"vsp-unmanaged", 30 * time.Second, 1}
-	TimestampRefresh = Allowance{"timestamp-refresh", 30 * time.Second, 1}
-	Unlock           = Allowance{"unlock", time.Second, 5}
+	TreasuryScanPayments = Allowance{"treasury-scan-payments", 5 * time.Second, 1}
+	TreasuryScanFlows    = Allowance{"treasury-scan-flows", 60 * time.Second, 1}
+	DexRescan            = Allowance{"dex-rescan", 60 * time.Second, 1}
+	DexDiscover          = Allowance{"dex-discover", 10 * time.Second, 1}
+	VSPSync              = Allowance{"vsp-sync", 30 * time.Second, 1}
+	VSPUnmanaged         = Allowance{"vsp-unmanaged", 30 * time.Second, 1}
+	TimestampRefresh     = Allowance{"timestamp-refresh", 30 * time.Second, 1}
+	Unlock               = Allowance{"unlock", time.Second, 5}
 )
+
+// TreasuryScanFor returns the allowance of a treasury scan kind.
+func TreasuryScanFor(kind string) (Allowance, bool) {
+	switch kind {
+	case "payments":
+		return TreasuryScanPayments, true
+	case "flows":
+		return TreasuryScanFlows, true
+	}
+	return Allowance{}, false
+}

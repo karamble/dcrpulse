@@ -1,5 +1,6 @@
 {
-  "lastSyncHeight": 1118350,
+  "flowsSyncHeight": 1118350,
+  "paymentsSyncHeight": 1118350,
   "tadds": [
     {
       "txHash": "7169c4314b5b2bcb33f0066a0a22e315ff48fd7c299865383eee761c58d14806",
@@ -572,5 +573,5 @@
       "voteResult": "approved"
     }
   ],
-  "version": 2
+  "version": 3
 }

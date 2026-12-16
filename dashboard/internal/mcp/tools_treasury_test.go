@@ -41,12 +41,13 @@ func TestTreasuryScanMCPRejectsAboveTip(t *testing.T) {
 	rpc.DcrdClient = c
 	defer func() { rpc.DcrdClient = old }()
 	// Isolate allowance state from tests that deliberately drain the shared bucket.
-	oldAllowance := middleware.TreasuryScan
-	middleware.TreasuryScan = middleware.Allowance{Name: t.Name(), Every: time.Minute, Burst: 3}
-	defer func() { middleware.TreasuryScan = oldAllowance }()
+	oldAllowance := middleware.TreasuryScanPayments
+	middleware.TreasuryScanPayments = middleware.Allowance{Name: t.Name(), Every: time.Minute, Burst: 4}
+	defer func() { middleware.TreasuryScanPayments = oldAllowance }()
 	cs := connectTo(t, testAgent("treasury-height", "treasury", map[string]bool{"treasury": true}))
-	for _, h := range []int64{600001, math.MaxInt64 - 1023, math.MaxInt64} {
-		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "treasury_scan_start", Arguments: map[string]any{"startHeight": h}})
+	for _, h := range []int64{600002, math.MaxInt64 - 1023, math.MaxInt64} {
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "treasury_scan_start",
+			Arguments: map[string]any{"kind": "payments", "startHeight": h}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,6 +55,16 @@ func TestTreasuryScanMCPRejectsAboveTip(t *testing.T) {
 		if !res.IsError || (h != math.MaxInt64 && !strings.Contains(resultText(res), "exceeds current chain tip 600000")) {
 			t.Fatalf("lost validation error: %s", resultText(res))
 		}
+	}
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "treasury_scan_start",
+		Arguments: map[string]any{"kind": "payments", "startHeight": 600001}})
+	if err != nil || res.IsError || !strings.Contains(resultText(res), `"upToDate":true`) {
+		t.Fatalf("one above the tip is up to date: %v %s", err, resultText(res))
+	}
+	res, err = cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "treasury_scan_start",
+		Arguments: map[string]any{"kind": "everything"}})
+	if err != nil || !res.IsError || !strings.Contains(resultText(res), "kind must be") {
+		t.Fatalf("unknown kind: %v %s", err, resultText(res))
 	}
 	progress, _ := services.GetScanProgress()
 	if progress.IsScanning {

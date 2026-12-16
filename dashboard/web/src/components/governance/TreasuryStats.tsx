@@ -11,6 +11,7 @@ import {
   Hash,
   Hourglass,
   Landmark,
+  RefreshCw,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -44,6 +45,12 @@ import { getDexRates } from '../../services/dcrdexApi';
 import { flowsByMonth, monthlyRows, recentSpend, yearlyRows } from '../../services/treasuryFlows';
 import { parseDcrAmount, toDcr } from '../../utils/amounts';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
+import {
+  TreasuryScanNote,
+  TreasuryScanNoteLine,
+  TreasuryScanProgressBar,
+  TreasuryScanState,
+} from './TreasuryScanProgressBar';
 
 const dcr = (v: number) =>
   v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -182,12 +189,14 @@ const ChartCard = ({
   icon: Icon,
   title,
   caption,
+  footer,
   action,
   children,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   caption?: string;
+  footer?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) => (
@@ -199,6 +208,7 @@ const ChartCard = ({
     </div>
     <div className="h-64">{children}</div>
     {caption && <p className="text-xs text-muted-foreground mt-3">{caption}</p>}
+    {footer}
   </div>
 );
 
@@ -207,11 +217,21 @@ interface TreasuryStatsProps {
   series: BalanceSample[];
   // Bumped when a scan or snapshot sync writes new records to localStorage.
   refreshKey?: number;
+  scan?: TreasuryScanState | null;
+  note?: TreasuryScanNote | null;
+  onRefresh?: () => void;
 }
 
 // The balance and series come from GovernanceDashboard's shared treasury poll;
 // every flow comes from the records the scans stored.
-export const TreasuryStats = ({ balanceAtoms, series, refreshKey = 0 }: TreasuryStatsProps) => {
+export const TreasuryStats = ({
+  balanceAtoms,
+  series,
+  refreshKey = 0,
+  scan = null,
+  note = null,
+  onRefresh,
+}: TreasuryStatsProps) => {
   const [tspends, setTspends] = useState<TSpendRecord[]>(() => getAllTSpends());
   const [tadds, setTadds] = useState<TAddRecord[]>(() => getAllTAdds());
   const [tbase, setTbase] = useState<Record<string, number>>(() => getTBaseByMonth());
@@ -239,7 +259,10 @@ export const TreasuryStats = ({ balanceAtoms, series, refreshKey = 0 }: Treasury
     getTreasuryOutlook().then(setOutlook).catch(() => {});
   }, []);
 
-  const byMonth = useMemo(() => flowsByMonth(tspends, tadds, tbase), [tspends, tadds, tbase]);
+  const byMonth = useMemo(
+    () => flowsByMonth(tspends, tadds, tbase, stats.flowsSyncHeight),
+    [tspends, tadds, tbase, stats.flowsSyncHeight],
+  );
   const yearly = useMemo(() => yearlyRows(byMonth, new Date()), [byMonth]);
   const flowRows = useMemo(
     () =>
@@ -280,6 +303,18 @@ export const TreasuryStats = ({ balanceAtoms, series, refreshKey = 0 }: Treasury
         balance: s.balance,
       })),
     [series],
+  );
+
+  const refreshButton = (
+    <button
+      onClick={onRefresh}
+      disabled={scan !== null}
+      aria-label="Refresh the treasury flows"
+      title={`Read every block since block ${stats.flowsSyncHeight.toLocaleString()} for the block reward and contributions`}
+      className="p-1.5 rounded-lg border border-border/50 hover:bg-muted/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <RefreshCw className={`h-4 w-4 ${scan?.kind === 'flows' ? 'animate-spin' : ''}`} />
+    </button>
   );
 
   const balanceDcr = balanceAtoms === null ? null : toDcr(balanceAtoms);
@@ -323,29 +358,43 @@ export const TreasuryStats = ({ balanceAtoms, series, refreshKey = 0 }: Treasury
         />
       </div>
 
-      {stats.lastSyncHeight === 0 ? (
+      {stats.flowsSyncHeight === 0 && stats.paymentsSyncHeight === 0 ? (
         <div className="p-6 rounded-xl bg-gradient-card border border-border/50 text-sm text-muted-foreground">
-          No treasury history yet. Scan new blocks to populate statistics.
+          <div className="flex items-center gap-3">
+            <span>No treasury history yet. Refresh to read it from the chain.</span>
+            {refreshButton}
+          </div>
+          {scan?.kind === 'flows' && <TreasuryScanProgressBar progress={scan.progress} />}
+          <TreasuryScanNoteLine note={note} />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <ChartCard
             icon={ArrowDownUp}
             title={flowYear === 'all' ? 'Inflow vs Outflow per Year' : `Inflow vs Outflow ${flowYear}`}
-            caption={`Block reward, contributions and spends (fees included) as recorded in each block, through block ${stats.lastSyncHeight.toLocaleString()}.`}
+            caption={`Block reward, contributions and spends (fees included) as recorded in each block, through block ${stats.flowsSyncHeight.toLocaleString()}.`}
+            footer={
+              <>
+                {scan?.kind === 'flows' && <TreasuryScanProgressBar progress={scan.progress} />}
+                <TreasuryScanNoteLine note={note} />
+              </>
+            }
             action={
-              <select
-                value={flowYear}
-                onChange={(e) => setFlowYear(e.target.value)}
-                className="bg-background border border-border rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary"
-              >
-                <option value="all">All time</option>
-                {yearly.map((r) => (
-                  <option key={r.label} value={r.label}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-2">
+                <select
+                  value={flowYear}
+                  onChange={(e) => setFlowYear(e.target.value)}
+                  className="bg-background border border-border rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary"
+                >
+                  <option value="all">All time</option>
+                  {yearly.map((r) => (
+                    <option key={r.label} value={r.label}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                {refreshButton}
+              </div>
             }
           >
             <ResponsiveContainer width="100%" height="100%">

@@ -731,9 +731,7 @@ func main() {
 	api.HandleFunc("/treasury/spend-limit", handlers.GetTreasurySpendLimitHandler).Methods("GET")
 	api.HandleFunc("/treasury/outlook", handlers.GetTreasuryOutlookHandler).Methods("GET")
 	api.HandleFunc("/treasury/runway", handlers.GetTreasuryRunwayHandler).Methods("GET")
-	api.Handle("/treasury/scan-history",
-		middleware.TreasuryScan.Middleware()(
-			http.HandlerFunc(handlers.TriggerTSpendScanHandler))).Methods("POST")
+	api.HandleFunc("/treasury/scan-history", handlers.TriggerTSpendScanHandler).Methods("POST")
 	api.HandleFunc("/treasury/scan-progress", handlers.GetTSpendScanProgressHandler).Methods("GET")
 	api.HandleFunc("/treasury/scan-results", handlers.GetTSpendScanResultsHandler).Methods("GET")
 
