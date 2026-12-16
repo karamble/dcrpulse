@@ -6,6 +6,8 @@ import type { PipelineOptions } from './realtime/AudioPipeline';
 import type { BisonrelayLiveEvent, RTDTSession } from '../../services/bisonrelayApi';
 import {
   dissolveRTDTSession,
+  getBisonrelayContacts,
+  getBisonrelayIdentity,
   getBisonrelayRTDTMessages,
   leaveRTDTSession,
   listRTDTSessions,
@@ -38,6 +40,8 @@ vi.mock('./realtime/AudioPipeline', () => ({
     outboundCounters = () => ({ sent: 0, rateLimited: 0 });
     livePeerIDs = () => [];
     dropPeer = vi.fn();
+    attachVideo = vi.fn();
+    sendVideo = vi.fn(() => false);
   },
 }));
 vi.mock('./BisonrelayLiveProvider', () => ({ useBisonrelayLive: () => ({ addListener: state.addListener }) }));
@@ -46,6 +50,8 @@ vi.mock('../../services/bisonrelayApi', async (original) => ({
   ...await original<typeof import('../../services/bisonrelayApi')>(),
   listRTDTSessions: vi.fn(),
   getBisonrelayRTDTMessages: vi.fn(),
+  getBisonrelayContacts: vi.fn(),
+  getBisonrelayIdentity: vi.fn(),
   dissolveRTDTSession: vi.fn(),
   leaveRTDTSession: vi.fn(),
 }));
@@ -54,8 +60,9 @@ vi.mock('./realtime/ringer', () => ({
   INCOMING_RING: 'ring.mp3',
   startRinger: vi.fn(() => state.stopRinger),
 }));
-// The real limit is a minute; the caller tests only need it to pass.
-vi.mock('../../hooks/useIncomingCalls', () => ({ MISSED_AFTER_MS: 30 }));
+// The real limit is a minute; the caller tests only need it to pass, and the
+// tests that drop a call to the waiting screen need to get it back first.
+vi.mock('../../hooks/useIncomingCalls', () => ({ MISSED_AFTER_MS: 300 }));
 const A = 'a'.repeat(64), B = 'b'.repeat(64);
 const session = (rv: string, live = true): RTDTSession => ({
   rv, live, description: rv, size: 2, owner: 'owner', is_instant: true,
@@ -75,6 +82,8 @@ beforeEach(() => {
   state.addListener.mockImplementation((fn) => { state.listeners.add(fn); return () => state.listeners.delete(fn); });
   vi.mocked(listRTDTSessions).mockReset().mockResolvedValue([session(A), session(B)]);
   vi.mocked(getBisonrelayRTDTMessages).mockReset().mockResolvedValue([]);
+  vi.mocked(getBisonrelayContacts).mockReset().mockResolvedValue([]);
+  vi.mocked(getBisonrelayIdentity).mockReset().mockResolvedValue({});
   vi.mocked(dissolveRTDTSession).mockReset().mockResolvedValue();
   vi.mocked(leaveRTDTSession).mockReset().mockResolvedValue();
   vi.mocked(startRinger).mockClear();
@@ -162,6 +171,16 @@ describe('outgoing call', () => {
     expect(leaveRTDTSession).not.toHaveBeenCalled();
   });
 
+  it('shows who is being called', async () => {
+    vi.mocked(getBisonrelayContacts).mockResolvedValue([{ id: { identity: 'callee', nick: 'Carol' } }]);
+    const toCarol = ringing(A);
+    toCarol.members.push({ uid: 'callee', peer_id: 2, accepted: false, publisher: true });
+    vi.mocked(listRTDTSessions).mockResolvedValue([toCarol]);
+    render(<BisonrelayRealtime />);
+    await screen.findByRole('button', { name: 'Hang up' });
+    expect(await screen.findByText('Carol')).toBeTruthy();
+  });
+
   it('ends the call when nobody answers in time', async () => {
     vi.mocked(listRTDTSessions).mockResolvedValue([ringing(A)]);
     render(<BisonrelayRealtime />);
@@ -220,5 +239,13 @@ describe('outgoing call', () => {
     await waitFor(() => expect(current()).toBeTruthy());
     await fire('rtdt-peer-exited', { sessRV: A, peerID: 2 });
     expect(dissolveRTDTSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('video in a call', () => {
+  it('gives a live call its video side on the media socket', async () => {
+    render(<BisonrelayRealtime />);
+    await waitFor(() => expect(current()).toBeTruthy());
+    await waitFor(() => expect((current() as unknown as { attachVideo: ReturnType<typeof vi.fn> }).attachVideo).toHaveBeenCalledWith(expect.any(Function)));
   });
 });

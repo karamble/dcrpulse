@@ -3,15 +3,21 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, Loader2, Users, X } from 'lucide-react';
+import { Loader2, Minus, Plus, Users } from 'lucide-react';
 import {
   createRTDTSession,
   inviteToRTDTSession,
   joinRTDTSession,
 } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
-import { ContactList, filterContacts, useContacts, useUidSelection } from '../ContactList';
+import { filterContacts, useContacts, useUidSelection } from '../ContactList';
 import { Modal } from '../../common/Modal';
+import { ContactPicker } from './ContactPicker';
+import { btn, DialogFooter, DialogHeader, FIELD, FieldLabel, INPUT, DIALOG_PANEL } from './ui';
+import { Alert } from '../../common/Alert';
+
+const MIN_SEATS = 2;
+const MAX_SEATS = 32;
 
 // NewRoomModal creates a group RTDT room: capacity, description, and an
 // initial multi-select set of invitees. The room owner is auto-joined to
@@ -60,64 +66,24 @@ export const NewRoomModal = ({
     }
   };
 
+  const step = (by: number) => setSize((n) => Math.min(MAX_SEATS, Math.max(MIN_SEATS, n + by)));
+  const stepper =
+    'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border/60 text-foreground transition-colors hover:bg-muted/30 disabled:opacity-40';
+
   return (
-    <Modal
-      closeOnBackdrop
-      onClose={onClose}
-      busy={busy}
-      className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[85vh]"
-    >
+    <Modal onClose={onClose} busy={busy} className={DIALOG_PANEL} labelledBy="rtdt-new-room-title">
       <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-        <div className="p-5 pb-3 space-y-3">
-          <div className="flex items-start justify-between">
-            <h3 className="text-base font-semibold pr-4 flex items-center gap-2">
-              <Users className="h-4 w-4 text-primary" /> New group room
-            </h3>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={busy}
-              className="p-1 -mt-1 -mr-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors disabled:opacity-40"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="rtdt-new-room-size"
-                className="block text-[10px] uppercase tracking-wide text-muted-foreground mb-1"
-              >
-                Capacity
-              </label>
-              <input
-                id="rtdt-new-room-size"
-                type="number"
-                min={2}
-                max={32}
-                value={size}
-                onChange={(e) => setSize(Number(e.target.value))}
-                disabled={busy}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-50"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
-                Invited
-              </label>
-              <div className="px-3 py-2 rounded-lg bg-background border border-border text-sm tabular-nums">
-                {selectedUids.size} / {Math.max(0, size - 1)}
-              </div>
-            </div>
-          </div>
+        <div className="p-5 pb-3 space-y-4">
+          <DialogHeader
+            titleId="rtdt-new-room-title"
+            icon={<Users className="h-5 w-5" />}
+            title="New group room"
+            subtitle="A room stays open for the people you invite. You join it as soon as it exists."
+            onClose={onClose}
+            busy={busy}
+          />
           <div>
-            <label
-              htmlFor="rtdt-new-room-desc"
-              className="block text-[10px] uppercase tracking-wide text-muted-foreground mb-1"
-            >
-              Description (optional)
-            </label>
+            <FieldLabel htmlFor="rtdt-new-room-desc">Name (optional)</FieldLabel>
             <input
               id="rtdt-new-room-desc"
               type="text"
@@ -126,49 +92,72 @@ export const NewRoomModal = ({
               disabled={busy}
               maxLength={120}
               placeholder="What is this room about?"
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-50"
+              className={INPUT}
             />
           </div>
-          {(err || loadErr) && (
-            <div className="flex items-start gap-2 text-xs text-destructive">
-              <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-              <span className="break-words">{err || loadErr}</span>
+          <div>
+            <FieldLabel htmlFor="rtdt-new-room-size">Seats, you included</FieldLabel>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => step(-1)}
+                disabled={busy || size <= MIN_SEATS}
+                aria-label="Fewer seats"
+                className={stepper}
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <input
+                id="rtdt-new-room-size"
+                type="number"
+                min={MIN_SEATS}
+                max={MAX_SEATS}
+                value={size}
+                onChange={(e) => setSize(Number(e.target.value))}
+                disabled={busy}
+                className={`${FIELD} w-20 text-center tabular-nums`}
+              />
+              <button
+                type="button"
+                onClick={() => step(1)}
+                disabled={busy || size >= MAX_SEATS}
+                aria-label="More seats"
+                className={stepper}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <span className="ml-1 text-xs text-muted-foreground">up to {MAX_SEATS}</span>
             </div>
-          )}
+          </div>
+          {(err || loadErr) && <Alert tone="error" className="break-words">{(err || loadErr) as string}</Alert>}
         </div>
         <div className="px-2 pb-2 flex-1 overflow-y-auto min-h-[120px]">
-          <div className="px-3 text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
-            Invite contacts
+          <div className="px-3 mb-1 flex items-baseline justify-between text-xs">
+            <span className="font-medium text-muted-foreground">Invite contacts</span>
+            <span className="tabular-nums text-muted-foreground">
+              {selectedUids.size} of {Math.max(0, size - 1)}
+            </span>
           </div>
           {!loadErr && (
-            <ContactList
+            <ContactPicker
               contacts={contacts && filterContacts(contacts)}
               emptyText="You can create an empty room and invite people later."
               busy={busy}
               selected={selectedUids}
-              onPick={(c) => toggle(c.id?.identity ?? '', size - 1)}
+              onToggle={(uid) => toggle(uid, size - 1)}
               isDisabled={(uid) => !selectedUids.has(uid) && selectedUids.size >= size - 1}
             />
           )}
         </div>
-        <div className="border-t border-border/40 p-3 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="px-3 py-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted/30 disabled:opacity-50"
-          >
+        <DialogFooter>
+          <button type="button" onClick={onClose} disabled={busy} className={btn.secondary}>
             Cancel
           </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-3 py-1.5 rounded-md text-xs bg-gradient-primary text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-            Create + Join
+          <button type="submit" disabled={busy} className={btn.primary}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+            Create and join
           </button>
-        </div>
+        </DialogFooter>
       </form>
     </Modal>
   );

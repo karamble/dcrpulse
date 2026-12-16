@@ -19,6 +19,8 @@
 //   ver = 0x01
 //   dir = 0x01 inbound, 0x02 outbound
 
+import { encodeAudio, parseMedia, type VideoPiece } from './mediaFrame';
+
 export const FRAME_VERSION = 0x01;
 export const FRAME_DIR_INBOUND = 0x01;
 export const FRAME_DIR_OUTBOUND = 0x02;
@@ -116,13 +118,20 @@ export class RealtimeAudioPipeline {
   private rateWindow: number[] = []; // monotonic timestamps in ms
   private static readonly RATE_LIMIT_PPS = 55;
   private static readonly RATE_WINDOW_MS = 1000;
+  // Video has its own budget so a keyframe burst never takes audio's: a
+  // bucket of VIDEO_BURST packets refilled at VIDEO_PPS.
+  private static readonly VIDEO_PPS = 40;
+  private static readonly VIDEO_BURST = 60;
+  private videoTokens = RealtimeAudioPipeline.VIDEO_BURST;
+  private videoRefillAt = 0;
+  private videoSink: ((peerID: number, piece: VideoPiece) => void) | null = null;
   // Jitter buffer bounds (seconds).
   private static readonly BUFFER_MIN_SEC = 0.08;
   private static readonly BUFFER_MAX_SEC = 0.30;
   private static readonly BUFFER_GROW_STEP = 0.02;   // +20 ms on underrun
   private static readonly BUFFER_SHRINK_AFTER = 250; // frames (~5s) of calm
   private static readonly FRAME_DURATION_SEC = 0.02;
-  // Reconnect backoff — two ladders. Pre-connect retries are short
+  // Reconnect backoff: two ladders. Pre-connect retries are short
   // because the most common cause is brclientd's audio handler 409ing
   // because the live UDP session isn't up yet (typically resolves in
   // 2-5s). Post-connect retries are longer because they imply network
@@ -236,7 +245,7 @@ export class RealtimeAudioPipeline {
     if (this.reconnectAttempt >= ladder.length) {
       const msg = this.hadConnection
         ? 'Connection lost. Click Leave and retry.'
-        : 'Could not connect to RTDT audio. The live session may not be ready yet — click Leave and try again.';
+        : 'Could not connect to RTDT audio. The live session may not be ready yet; click Leave and try again.';
       this.cb.onError?.(msg);
       return;
     }
@@ -472,21 +481,37 @@ export class RealtimeAudioPipeline {
 
     const opus = new Uint8Array(chunk.byteLength);
     chunk.copyTo(opus);
-    const buf = new Uint8Array(FRAME_HEADER_LEN + opus.byteLength);
-    buf[0] = FRAME_VERSION;
-    buf[1] = FRAME_DIR_OUTBOUND;
-    // peerID is unused outbound; brclientd ignores it.
-    buf[2] = 0;
-    buf[3] = 0;
-    buf[4] = 0;
-    buf[5] = 0;
-    buf.set(opus, FRAME_HEADER_LEN);
     try {
-      out.ws.send(buf);
+      out.ws.send(outboundFrame(encodeAudio(opus)));
       out.packetsSent++;
       out.ts += 20;
     } catch (err: any) {
       this.cb.onError?.(`WS send: ${err?.message ?? err}`);
+    }
+  }
+
+  // attachVideo hands every incoming video piece to the call's video side.
+  attachVideo(sink: ((peerID: number, piece: VideoPiece) => void) | null): void {
+    this.videoSink = sink;
+  }
+
+  // sendVideo sends one video payload when the socket is up and the video
+  // budget allows; it reports whether the payload went out.
+  sendVideo(payload: Uint8Array): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    const now = performance.now();
+    const P = RealtimeAudioPipeline;
+    this.videoTokens = Math.min(P.VIDEO_BURST, this.videoTokens + ((now - this.videoRefillAt) / 1000) * P.VIDEO_PPS);
+    this.videoRefillAt = now;
+    if (this.videoTokens < 1) return false;
+    this.videoTokens -= 1;
+    try {
+      ws.send(outboundFrame(payload));
+      return true;
+    } catch (err: any) {
+      this.cb.onError?.(`WS send: ${err?.message ?? err}`);
+      return false;
     }
   }
 
@@ -497,7 +522,13 @@ export class RealtimeAudioPipeline {
     if (u8[0] !== FRAME_VERSION) return;
     if (u8[1] !== FRAME_DIR_INBOUND) return;
     const peerID = new DataView(data, 2, 4).getUint32(0, false);
-    const opus = u8.subarray(FRAME_HEADER_LEN);
+    const media = parseMedia(u8.subarray(FRAME_HEADER_LEN));
+    if (!media) return;
+    if (media.kind === 'video') {
+      this.videoSink?.(peerID, media);
+      return;
+    }
+    const opus = media.data;
     if (opus.byteLength === 0) return;
 
     // Lazily build the playback state for this peer; ensureCtx is
@@ -685,3 +716,13 @@ export class RealtimeAudioPipeline {
 // at runtime fails under the document CSP, which allows scripts from 'self'
 // only, and addModule then rejects with a bare AbortError.
 const MIC_TAP_WORKLET_URL = '/rtdt-mic-tap.worklet.js?v=2';
+
+// outboundFrame puts the socket header in front of a media payload; the peer
+// id is unused outbound and brclientd ignores it.
+const outboundFrame = (payload: Uint8Array): Uint8Array => {
+  const buf = new Uint8Array(FRAME_HEADER_LEN + payload.byteLength);
+  buf[0] = FRAME_VERSION;
+  buf[1] = FRAME_DIR_OUTBOUND;
+  buf.set(payload, FRAME_HEADER_LEN);
+  return buf;
+};

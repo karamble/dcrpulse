@@ -4,9 +4,10 @@
 
 import { Loader2, Phone, PhoneMissed, PhoneOff } from 'lucide-react';
 import { useIncomingCalls } from './IncomingCallsProvider';
-import { Alert } from '../../common/Alert';
 import { callTime } from './callTime';
 import { AuthorAvatar } from '../AuthorAvatar';
+import { btn } from './ui';
+import { Alert } from '../../common/Alert';
 
 // IncomingInviteBanner stacks the waiting calls at the top of the Realtime tab.
 // It shares useIncomingCalls with the global pill, so a call that arrived while
@@ -35,62 +36,71 @@ export const IncomingInviteBanner = ({
 
   return (
     <div className="space-y-2">
-      {err && (
-        <Alert tone="error" icon={null} className="break-words">{err}</Alert>
-      )}
+      {err && <Alert tone="error" className="break-words">{err}</Alert>}
       {visible.map((inv) => (
         <div
           key={inv.sessRV}
-          className="rounded-xl bg-gradient-card border border-primary/40 p-4 flex items-center gap-3"
+          className={`rounded-2xl bg-gradient-card border p-3 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-center ${
+            inv.missed ? 'border-border/50' : 'border-primary/40 shadow-sm shadow-primary/10'
+          }`}
         >
-          <div className="relative shrink-0">
-            <AuthorAvatar
-              uid={inv.inviter}
-              nick={inv.inviterNick || inv.inviter}
-              avatarB64={inv.avatarB64}
-              size="md"
-            />
-            <span className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-card border border-border/50 flex items-center justify-center">
-              {inv.missed ? (
-                <PhoneMissed className="h-3 w-3 text-muted-foreground" />
-              ) : (
-                <Phone className="h-3 w-3 text-primary" />
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="relative shrink-0">
+              {!inv.missed && (
+                <span className="absolute inset-0 rounded-full bg-primary/30 animate-ping" aria-hidden />
               )}
-            </span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium truncate">
-              {inv.missed ? 'Missed call' : 'Incoming call'} from{' '}
-              {inv.inviterNick || inv.inviter.slice(0, 12)}
+              <span className="relative block">
+                <AuthorAvatar
+                  uid={inv.inviter}
+                  nick={inv.inviterNick || inv.inviter}
+                  avatarB64={inv.avatarB64}
+                  size="md"
+                />
+              </span>
+              <span className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-card border border-border/50 flex items-center justify-center">
+                {inv.missed ? (
+                  <PhoneMissed className="h-3 w-3 text-muted-foreground" />
+                ) : (
+                  <Phone className="h-3 w-3 text-primary" />
+                )}
+              </span>
             </div>
-            <div className="text-[11px] text-muted-foreground truncate">
-              {inv.isInstant ? '1:1 instant call' : `Group room (cap ${inv.size})`}
-              {` · ${inv.missed ? 'called' : 'received'} at ${callTime(inv.receivedMs)}`}
-              {inv.description ? ` · ${inv.description}` : ''}
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium truncate">
+                {inv.missed ? 'Missed call' : 'Incoming call'} from{' '}
+                {inv.inviterNick || inv.inviter.slice(0, 12)}
+              </div>
+              <div className="text-[11px] text-muted-foreground truncate">
+                {inv.isInstant ? '1:1 instant call' : `Group room (cap ${inv.size})`}
+                {` · ${inv.missed ? 'called' : 'received'} at ${callTime(inv.receivedMs)}`}
+                {inv.description ? ` · ${inv.description}` : ''}
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void decline(inv)}
-            disabled={busyRV === inv.sessRV}
-            className="px-2.5 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30 inline-flex items-center gap-1.5 disabled:opacity-50"
-            title={inv.missed ? 'Clear this missed call' : 'Decline; the caller is told'}
-          >
-            <PhoneOff className="h-3 w-3" /> {inv.missed ? 'Dismiss' : 'Decline'}
-          </button>
-          <button
-            type="button"
-            onClick={() => (inv.missed ? handleCallBack(inv) : handleAccept(inv))}
-            disabled={busyRV === inv.sessRV}
-            className="px-3 py-1.5 rounded-md text-xs bg-gradient-primary text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            {busyRV === inv.sessRV ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Phone className="h-3 w-3" />
-            )}
-            {inv.missed ? 'Call back' : 'Accept'}
-          </button>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+            <button
+              type="button"
+              onClick={() => void decline(inv)}
+              disabled={busyRV === inv.sessRV}
+              className={btn.secondary}
+              title={inv.missed ? 'Clear this missed call' : 'Decline; the caller is told'}
+            >
+              <PhoneOff className="h-4 w-4" /> {inv.missed ? 'Dismiss' : 'Decline'}
+            </button>
+            <button
+              type="button"
+              onClick={() => (inv.missed ? handleCallBack(inv) : handleAccept(inv))}
+              disabled={busyRV === inv.sessRV}
+              className={btn.primary}
+            >
+              {busyRV === inv.sessRV ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Phone className="h-4 w-4" />
+              )}
+              {inv.missed ? 'Call back' : 'Accept'}
+            </button>
+          </div>
         </div>
       ))}
     </div>

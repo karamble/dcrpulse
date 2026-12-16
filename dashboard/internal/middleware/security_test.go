@@ -147,15 +147,18 @@ func headersFor(t *testing.T) http.Header {
 	return rec.Header()
 }
 
-// Realtime calls capture the mic in our own document. An empty allowlist denies
-// every origin including ours, so getUserMedia fails before a call can start.
-func TestSecurityHeadersAllowOurOwnMicrophone(t *testing.T) {
+// Realtime calls capture the mic and camera in our own document. An empty
+// allowlist denies every origin including ours, so getUserMedia fails before a
+// call can start or its camera can turn on.
+func TestSecurityHeadersAllowOurOwnMicrophoneAndCamera(t *testing.T) {
 	pp := headersFor(t).Get("Permissions-Policy")
 
-	if !strings.Contains(pp, "microphone=(self)") {
-		t.Errorf("Permissions-Policy = %q, want the microphone allowed to our own origin", pp)
+	for _, allowed := range []string{"microphone=(self)", "camera=(self)"} {
+		if !strings.Contains(pp, allowed) {
+			t.Errorf("Permissions-Policy = %q, want %s for our own origin", pp, allowed)
+		}
 	}
-	for _, denied := range []string{"camera=()", "geolocation=()", "payment=()", "usb=()"} {
+	for _, denied := range []string{"geolocation=()", "payment=()", "usb=()"} {
 		if !strings.Contains(pp, denied) {
 			t.Errorf("Permissions-Policy = %q, lost the %s denial", pp, denied)
 		}

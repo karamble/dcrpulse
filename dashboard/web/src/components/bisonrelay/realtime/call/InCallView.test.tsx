@@ -1,0 +1,161 @@
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RTDTSession } from '../../../../services/bisonrelayApi';
+import { getBisonrelayRTDTMessages } from '../../../../services/bisonrelayApi';
+import { createFakeVideoCall, type VideoCall } from '../videoCall';
+import { InCallView, type InCallViewProps } from './InCallView';
+
+vi.mock('../../BisonrelayLiveProvider', () => ({
+  useBisonrelayLive: () => ({ addListener: () => () => undefined }),
+}));
+vi.mock('../../../../services/bisonrelayApi', async (original) => ({
+  ...await original<typeof import('../../../../services/bisonrelayApi')>(),
+  getBisonrelayRTDTMessages: vi.fn(),
+}));
+
+const RV = 'c'.repeat(64);
+const NAMES: Record<number, string> = { 2: 'Bob', 3: 'Carol', 4: 'Dave' };
+const nameOf = (id: number) => NAMES[id] ?? `Guest ${id}`;
+
+// sessionWith is a live room we are in as peer 1, with the given remote peers.
+const sessionWith = (peers: number[]): RTDTSession => ({
+  rv: RV, live: true, description: 'standup', size: 16, owner: 'me', is_instant: false,
+  local_peer_id: 1, is_admin: false, hot_audio: false,
+  members: [1, ...peers].map((id) => ({ uid: `uid-${id}`, peer_id: id, accepted: true, publisher: true })),
+  publishers: [1, ...peers].map((id) => ({ uid: `uid-${id}`, peer_id: id, alias: id === 1 ? 'Me' : nameOf(id) })),
+});
+
+const props = (video: VideoCall | null, peers: number[]): InCallViewProps => {
+  const session = sessionWith(peers);
+  return {
+    rv: RV, session, connected: true, reconnecting: null, err: null, sendErr: null,
+    onDismissSendErr: vi.fn(), muted: false, onToggleMute: vi.fn(), video,
+    livePeerIDs: peers, speakingMap: {}, bufferDepthMap: {}, peerGains: {}, departed: {}, gone: [],
+    directory: { lookup: () => undefined, me: null },
+    peerLabel: (id) => session.publishers.find((p) => p.peer_id === id)?.alias ?? `peer ${id}`,
+    onPeerGainChange: vi.fn(), onKickPeer: vi.fn(), busyAdmin: null,
+    onInvite: vi.fn(), onRotateCookies: vi.fn(), onDissolve: vi.fn(), onLeave: vi.fn(),
+    stats: {
+      packetsSent: 0, packetsInbound: 0, livePeers: peers.length, allowanceRefreshes: 0,
+      allowanceAddedMatoms: 0, lastRefreshAt: null, rttMs: null,
+    },
+  };
+};
+
+const stage = () => screen.getByRole('list', { name: 'Call stage' });
+const order = () => within(stage()).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'));
+const videoTiles = () => within(stage()).queryAllByRole('img', { name: /^Video from / });
+
+beforeEach(() => {
+  vi.mocked(getBisonrelayRTDTMessages).mockReset().mockResolvedValue([]);
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+});
+afterEach(cleanup);
+
+describe('call stage', () => {
+  it('moves participants with video to the front and back among the avatars when it stops', () => {
+    const fake = createFakeVideoCall();
+    render(<InCallView {...props(fake.call, [2, 3, 4])} />);
+    expect(order()).toEqual(['You', 'Bob', 'Carol', 'Dave']);
+    expect(videoTiles()).toHaveLength(0);
+
+    act(() => fake.setVideoPeers([4]));
+    expect(order()).toEqual(['Dave', 'You', 'Bob', 'Carol']);
+    expect(within(stage()).getByRole('img', { name: 'Video from Dave' })).toBeTruthy();
+
+    act(() => fake.setVideoPeers([3]));
+    expect(order()).toEqual(['Carol', 'You', 'Bob', 'Dave']);
+    expect(within(stage()).queryByRole('img', { name: 'Video from Dave' })).toBeNull();
+
+    // Our own camera puts us among the video tiles too.
+    act(() => fake.setCameraState('on'));
+    expect(order()).toEqual(['You', 'Carol', 'Bob', 'Dave']);
+    expect(within(stage()).getByLabelText('Your camera')).toBeTruthy();
+
+    act(() => fake.setVideoPeers([]));
+    act(() => fake.setCameraState('off'));
+    expect(order()).toEqual(['You', 'Bob', 'Carol', 'Dave']);
+    expect(videoTiles()).toHaveLength(0);
+  });
+
+  it('gives at most nine participants a video tile and badges the rest', () => {
+    const peers = Array.from({ length: 12 }, (_, i) => i + 2);
+    const fake = createFakeVideoCall();
+    render(<InCallView {...props(fake.call, peers)} />);
+    act(() => fake.setVideoPeers(peers));
+
+    expect(videoTiles().map((el) => el.getAttribute('aria-label'))).toEqual(
+      peers.slice(0, 9).map((id) => `Video from ${nameOf(id)}`),
+    );
+    const items = within(stage()).getAllByRole('listitem');
+    expect(items).toHaveLength(13);
+    // The three past the cap come next, small and badged; we follow without video.
+    expect(items.slice(9, 12).map((li) => li.getAttribute('aria-label'))).toEqual(['Guest 11', 'Guest 12', 'Guest 13']);
+    for (const li of items.slice(9, 12)) expect(within(li).getByText('Video')).toBeTruthy();
+    expect(within(stage()).getAllByText('Video')).toHaveLength(3);
+    expect(items[12].getAttribute('aria-label')).toBe('You');
+  });
+
+  it('switches a participant\'s video off and on here, from the tile and from the panel', () => {
+    const fake = createFakeVideoCall();
+    const setPeerVisible = vi.spyOn(fake.call, 'setPeerVisible');
+    render(<InCallView {...props(fake.call, [2, 3])} />);
+    act(() => fake.setVideoPeers([2]));
+    expect(order()).toEqual(['Bob', 'You', 'Carol']);
+
+    fireEvent.click(within(stage()).getByRole('button', { name: 'Hide video from Bob' }));
+    expect(setPeerVisible).toHaveBeenLastCalledWith(2, false);
+    expect(fake.isVisible(2)).toBe(false);
+    expect(within(stage()).queryByRole('img', { name: 'Video from Bob' })).toBeNull();
+    expect(order()).toEqual(['You', 'Bob', 'Carol']);
+
+    fireEvent.click(within(stage()).getByRole('button', { name: 'Show video from Bob' }));
+    expect(setPeerVisible).toHaveBeenLastCalledWith(2, true);
+    expect(fake.isVisible(2)).toBe(true);
+    expect(within(stage()).getByRole('img', { name: 'Video from Bob' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Participants' }));
+    const list = screen.getByRole('list', { name: 'Participants list' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Hide video from Bob' }));
+    expect(fake.isVisible(2)).toBe(false);
+    expect(within(stage()).queryByRole('img', { name: 'Video from Bob' })).toBeNull();
+    fireEvent.click(within(list).getByRole('button', { name: 'Show video from Bob' }));
+    expect(fake.isVisible(2)).toBe(true);
+  });
+});
+
+describe('camera button', () => {
+  it('turns the camera on and off and says why it could not start', async () => {
+    const fake = createFakeVideoCall();
+    const setCamera = vi.spyOn(fake.call, 'setCamera');
+    render(<InCallView {...props(fake.call, [2])} />);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Camera off' })); });
+    expect(setCamera).toHaveBeenLastCalledWith(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Camera on' })); });
+    expect(setCamera).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Camera off' })).toBeTruthy();
+
+    act(() => fake.setCameraState('starting'));
+    expect((screen.getByRole('button', { name: 'Starting camera' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => fake.setCameraState('denied', 'NotAllowedError'));
+    expect(screen.getByText(/^Camera blocked\. Allow camera access/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Camera blocked' })); });
+    expect(setCamera).toHaveBeenLastCalledWith(true);
+
+    act(() => fake.setCameraState('error', 'Could not start video source'));
+    expect(screen.getByRole('button', { name: 'Camera failed' })).toBeTruthy();
+    expect(screen.getByText('Camera failed: Could not start video source.')).toBeTruthy();
+  });
+
+  it('is shown but disabled while the call has no video', () => {
+    render(<InCallView {...props(null, [2])} />);
+    expect((screen.getByRole('button', { name: 'Camera off' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(stage()).queryAllByRole('button', { name: /video from/ })).toHaveLength(0);
+  });
+});

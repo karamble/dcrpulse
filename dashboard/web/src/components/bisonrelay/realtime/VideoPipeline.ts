@@ -1,0 +1,335 @@
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
+import { FrameAssembler, encodeVideo, type VideoPiece } from './mediaFrame';
+import { OFF_STATE, type VideoCall, type VideoCallState } from './videoCall';
+
+// VideoTransport is what the video side needs from the call's media socket.
+export interface VideoTransport {
+  sendVideo(payload: Uint8Array): boolean;
+  attachVideo(sink: ((peerID: number, piece: VideoPiece) => void) | null): void;
+}
+
+// Capture turns a camera track into frames at about fps; it returns a stop.
+export type Capture = (track: MediaStreamTrack, fps: number, onFrame: (f: VideoFrame) => void) => () => void;
+
+const WIDTH = 320;
+const HEIGHT = 240;
+const FPS = 15;
+const BITRATE = 150_000;
+// A keyframe every 2 s erases the smear of lost frames and lets a late joiner
+// or a re-shown tile start; nothing else asks for one.
+const KEYFRAME_EVERY = 30;
+// A tile falls back to the avatar after this long without a picture.
+const VIDEO_STALE_MS = 3000;
+
+interface PeerVideo {
+  assembler: FrameAssembler;
+  decoder: VideoDecoder | null;
+  waitingKey: boolean;
+  visible: boolean;
+  lastFrameAt: number;
+  draws: Set<(f: VideoFrame) => void>;
+}
+
+// VideoPipeline sends our camera and shows everyone else's, over the same
+// socket and RTDT stream as the call audio.
+export class VideoPipeline implements VideoCall {
+  private state: VideoCallState = OFF_STATE;
+  private listeners = new Set<() => void>();
+  private peers = new Map<number, PeerVideo>();
+  private sweep: ReturnType<typeof setInterval> | null = null;
+  private encoder: VideoEncoder | null = null;
+  private stream: MediaStream | null = null;
+  private stopCapture: (() => void) | null = null;
+  private cameraGen = 0;
+  private frameNo = 0;
+  private framesEncoded = 0;
+
+  constructor(
+    private transport: VideoTransport,
+    private capture: Capture = captureTrack,
+    private now: () => number = () => performance.now(),
+  ) {
+    transport.attachVideo((peerID, piece) => this.receive(peerID, piece));
+  }
+
+  getState(): VideoCallState {
+    return this.state;
+  }
+
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  private set(next: Partial<VideoCallState>): void {
+    this.state = { ...this.state, ...next };
+    this.listeners.forEach((fn) => fn());
+  }
+
+  async setCamera(on: boolean): Promise<void> {
+    const gen = ++this.cameraGen;
+    this.stopSending();
+    if (!on) {
+      this.set({ camera: 'off', cameraError: null, localStream: null });
+      return;
+    }
+    this.set({ camera: 'starting', cameraError: null });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { width: { ideal: WIDTH }, height: { ideal: HEIGHT }, frameRate: { ideal: FPS }, resizeMode: 'crop-and-scale' } as MediaTrackConstraints,
+      });
+    } catch (err: any) {
+      if (gen !== this.cameraGen) return;
+      const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+      this.set({
+        camera: denied ? 'denied' : 'error',
+        cameraError: denied ? 'Camera access was refused.' : String(err?.message ?? err),
+      });
+      return;
+    }
+    const drop = () => stream.getTracks().forEach((t) => t.stop());
+    if (gen !== this.cameraGen) return drop();
+    let encoder: VideoEncoder;
+    try {
+      encoder = await this.createEncoder();
+    } catch (err: any) {
+      drop();
+      if (gen === this.cameraGen) this.set({ camera: 'error', cameraError: String(err?.message ?? err) });
+      return;
+    }
+    if (gen !== this.cameraGen) {
+      encoder.close();
+      return drop();
+    }
+    this.encoder = encoder;
+    this.stream = stream;
+    this.framesEncoded = 0;
+    this.stopCapture = this.capture(stream.getVideoTracks()[0], FPS, (f) => this.encode(f));
+    this.set({ camera: 'on', localStream: stream });
+  }
+
+  private async createEncoder(): Promise<VideoEncoder> {
+    const base: VideoEncoderConfig = {
+      codec: 'vp8',
+      width: WIDTH,
+      height: HEIGHT,
+      bitrate: BITRATE,
+      framerate: FPS,
+      latencyMode: 'realtime',
+    };
+    // Two temporal layers make every other frame one no later frame refers
+    // to, so losing it costs one picture rather than smear.
+    const layered: VideoEncoderConfig = { ...base, scalabilityMode: 'L1T2' };
+    const config = (await VideoEncoder.isConfigSupported(layered)).supported ? layered : base;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => this.send(chunk, meta),
+      error: (err) => this.set({ camera: 'error', cameraError: err.message }),
+    });
+    encoder.configure(config);
+    return encoder;
+  }
+
+  private encode(frame: VideoFrame): void {
+    const enc = this.encoder;
+    // A backed-up encoder skips frames instead of piling up delay.
+    if (!enc || enc.state !== 'configured' || enc.encodeQueueSize > 2) {
+      frame.close();
+      return;
+    }
+    enc.encode(frame, { keyFrame: this.framesEncoded % KEYFRAME_EVERY === 0 });
+    this.framesEncoded++;
+    frame.close();
+  }
+
+  private send(chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata): void {
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    const key = chunk.type === 'key';
+    const frameNo = this.frameNo;
+    this.frameNo = (this.frameNo + 1) & 0xffff;
+    const pieces = encodeVideo(data, {
+      key,
+      droppable: !key && ((meta as { svc?: { temporalLayerId?: number } } | undefined)?.svc?.temporalLayerId ?? 0) > 0,
+      frameNo,
+      ts: Math.round(chunk.timestamp / 1000),
+    });
+    // Once a piece is refused the rest of the frame is useless.
+    for (const p of pieces) if (!this.transport.sendVideo(p)) break;
+  }
+
+  private stopSending(): void {
+    this.stopCapture?.();
+    this.stopCapture = null;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    if (this.encoder && this.encoder.state !== 'closed') this.encoder.close();
+    this.encoder = null;
+  }
+
+  private peer(peerID: number): PeerVideo {
+    let p = this.peers.get(peerID);
+    if (!p) {
+      p = { assembler: new FrameAssembler(), decoder: null, waitingKey: true, visible: true, lastFrameAt: 0, draws: new Set() };
+      this.peers.set(peerID, p);
+    }
+    return p;
+  }
+
+  private receive(peerID: number, piece: VideoPiece): void {
+    const peer = this.peer(peerID);
+    if (!peer.visible) return;
+    const frame = peer.assembler.push(piece, this.now());
+    if (!frame || (peer.waitingKey && !frame.key)) return;
+    const dec = this.decoderFor(peerID, peer);
+    if (!dec) return;
+    peer.waitingKey = false;
+    try {
+      dec.decode(new EncodedVideoChunk({ type: frame.key ? 'key' : 'delta', timestamp: frame.ts * 1000, data: frame.data }));
+    } catch {
+      this.resetDecoder(peer);
+    }
+  }
+
+  private decoderFor(peerID: number, peer: PeerVideo): VideoDecoder | null {
+    if (peer.decoder && peer.decoder.state !== 'closed') return peer.decoder;
+    try {
+      const dec = new VideoDecoder({
+        output: (f) => this.show(peerID, f),
+        error: () => this.resetDecoder(peer),
+      });
+      dec.configure({ codec: 'vp8', optimizeForLatency: true });
+      peer.decoder = dec;
+      return dec;
+    } catch {
+      return null;
+    }
+  }
+
+  // resetDecoder starts a peer over: nothing is decoded until its next keyframe.
+  private resetDecoder(peer: PeerVideo): void {
+    try {
+      if (peer.decoder && peer.decoder.state !== 'closed') peer.decoder.close();
+    } catch {
+      /* already closed */
+    }
+    peer.decoder = null;
+    peer.waitingKey = true;
+  }
+
+  private show(peerID: number, frame: VideoFrame): void {
+    try {
+      const peer = this.peers.get(peerID);
+      if (!peer?.visible) return;
+      peer.lastFrameAt = this.now();
+      peer.draws.forEach((draw) => draw(frame));
+      if (!this.state.videoPeers.includes(peerID)) this.set({ videoPeers: [...this.state.videoPeers, peerID] });
+      this.startSweep();
+    } finally {
+      frame.close();
+    }
+  }
+
+  private startSweep(): void {
+    if (this.sweep) return;
+    this.sweep = setInterval(() => {
+      const now = this.now();
+      const live = this.state.videoPeers.filter((id) => now - (this.peers.get(id)?.lastFrameAt ?? 0) < VIDEO_STALE_MS);
+      if (live.length !== this.state.videoPeers.length) this.set({ videoPeers: live });
+      if (live.length === 0 && this.sweep) {
+        clearInterval(this.sweep);
+        this.sweep = null;
+      }
+    }, 1000);
+  }
+
+  subscribe(peerID: number, draw: (frame: VideoFrame) => void): () => void {
+    const peer = this.peer(peerID);
+    peer.draws.add(draw);
+    return () => peer.draws.delete(draw);
+  }
+
+  setPeerVisible(peerID: number, visible: boolean): void {
+    const peer = this.peer(peerID);
+    if (peer.visible === visible) return;
+    peer.visible = visible;
+    if (!visible) {
+      this.resetDecoder(peer);
+      peer.assembler.reset();
+      if (this.state.videoPeers.includes(peerID)) this.set({ videoPeers: this.state.videoPeers.filter((id) => id !== peerID) });
+    }
+  }
+
+  // dropPeer releases a peer that left the call.
+  dropPeer(peerID: number): void {
+    const peer = this.peers.get(peerID);
+    if (!peer) return;
+    this.resetDecoder(peer);
+    this.peers.delete(peerID);
+    if (this.state.videoPeers.includes(peerID)) this.set({ videoPeers: this.state.videoPeers.filter((id) => id !== peerID) });
+  }
+
+  // stop ends the call's video: camera off, every decoder closed.
+  stop(): void {
+    this.cameraGen++;
+    this.stopSending();
+    this.transport.attachVideo(null);
+    for (const peer of this.peers.values()) this.resetDecoder(peer);
+    this.peers.clear();
+    if (this.sweep) clearInterval(this.sweep);
+    this.sweep = null;
+    this.set(OFF_STATE);
+  }
+}
+
+// captureTrack reads camera frames at about fps: through a track processor
+// where the browser has one, otherwise by drawing the camera into a canvas.
+export const captureTrack: Capture = (track, fps, onFrame) => {
+  const interval = 1000 / fps;
+  const Processor = (window as any).MediaStreamTrackProcessor;
+  if (Processor) {
+    const reader = new Processor({ track }).readable.getReader() as ReadableStreamDefaultReader<VideoFrame>;
+    let stopped = false;
+    let nextAt = 0;
+    void (async () => {
+      while (!stopped) {
+        const { value, done } = await reader.read();
+        if (done || !value) break;
+        const t = value.timestamp / 1000;
+        if (t >= nextAt) {
+          nextAt = t + interval;
+          onFrame(value);
+        } else {
+          value.close();
+        }
+      }
+    })().catch(() => undefined);
+    return () => {
+      stopped = true;
+      void reader.cancel().catch(() => undefined);
+    };
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = new MediaStream([track]);
+  void video.play().catch(() => undefined);
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  const start = performance.now();
+  const id = setInterval(() => {
+    if (!ctx || video.readyState < 2) return;
+    ctx.drawImage(video, 0, 0, WIDTH, HEIGHT);
+    onFrame(new VideoFrame(canvas, { timestamp: Math.round((performance.now() - start) * 1000) }));
+  }, interval);
+  return () => {
+    clearInterval(id);
+    video.srcObject = null;
+  };
+};
