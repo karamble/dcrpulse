@@ -131,7 +131,7 @@ export class RealtimeAudioPipeline {
   private static readonly BUFFER_GROW_STEP = 0.02;   // +20 ms on underrun
   private static readonly BUFFER_SHRINK_AFTER = 250; // frames (~5s) of calm
   private static readonly FRAME_DURATION_SEC = 0.02;
-  // Reconnect backoff — two ladders. Pre-connect retries are short
+  // Reconnect backoff: two ladders. Pre-connect retries are short
   // because the most common cause is brclientd's audio handler 409ing
   // because the live UDP session isn't up yet (typically resolves in
   // 2-5s). Post-connect retries are longer because they imply network
@@ -245,7 +245,7 @@ export class RealtimeAudioPipeline {
     if (this.reconnectAttempt >= ladder.length) {
       const msg = this.hadConnection
         ? 'Connection lost. Click Leave and retry.'
-        : 'Could not connect to RTDT audio. The live session may not be ready yet — click Leave and try again.';
+        : 'Could not connect to RTDT audio. The live session may not be ready yet; click Leave and try again.';
       this.cb.onError?.(msg);
       return;
     }
