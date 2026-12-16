@@ -3,9 +3,10 @@
 // license that can be found in the LICENSE file.
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BisonrelaySettingsTab } from './BisonrelaySettingsTab';
 import * as api from '../../services/bisonrelayApi';
+import { getBrNotifPrefs } from './brNotifPrefs';
 
 vi.mock('../../services/bisonrelayApi', async (original) => ({
   ...(await original<typeof import('../../services/bisonrelayApi')>()),
@@ -29,4 +30,58 @@ it('saves a case-insensitive Go filter pattern', async () => {
   });
   expect(api.upsertBisonrelayFilter).toHaveBeenCalledTimes(1);
   expect(vi.mocked(api.upsertBisonrelayFilter).mock.calls[0][0].regexp).toBe('(?i)casino');
+});
+
+describe('call switches', () => {
+  // The switch is the button next to its label.
+  const toggle = (label: string) =>
+    screen.getByText(label).closest('div.flex')!.querySelector('button') as HTMLButtonElement;
+
+  beforeEach(() => {
+    // jsdom here has no localStorage; a map stands in for it.
+    const items = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    });
+    window.location.hash = '#settings/notifications';
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('turns the ring for incoming calls off', async () => {
+    render(<BisonrelaySettingsTab />);
+    const ring = await screen.findByText('Ring on incoming calls');
+    expect(ring).toBeTruthy();
+    expect(toggle('Ring on incoming calls').textContent).toBe('On');
+    fireEvent.click(toggle('Ring on incoming calls'));
+    expect(getBrNotifPrefs().callRing).toBe(false);
+  });
+
+  it('asks for permission and keeps desktop notifications off when refused', async () => {
+    const requestPermission = vi.fn(async () => 'denied');
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+    render(<BisonrelaySettingsTab />);
+    await screen.findByText('Desktop notification for incoming calls');
+    await act(async () => {
+      fireEvent.click(toggle('Desktop notification for incoming calls'));
+    });
+    expect(requestPermission).toHaveBeenCalled();
+    expect(getBrNotifPrefs().callDesktop).toBe(false);
+
+    requestPermission.mockResolvedValue('granted');
+    await act(async () => {
+      fireEvent.click(toggle('Desktop notification for incoming calls'));
+    });
+    expect(getBrNotifPrefs().callDesktop).toBe(true);
+  });
+
+  it('cannot turn desktop notifications on over plain http', async () => {
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn() });
+    render(<BisonrelaySettingsTab />);
+    await screen.findByText('Desktop notification for incoming calls');
+    expect(toggle('Desktop notification for incoming calls').disabled).toBe(true);
+  });
 });

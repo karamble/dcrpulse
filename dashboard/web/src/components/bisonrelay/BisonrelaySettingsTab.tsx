@@ -73,7 +73,7 @@ import { avatarDataUrl } from './bisonrelayAvatar';
 import { BR_TEXT_SCALES, BrTextScale, setBrTextScale, useBrTextScale } from './brTextScale';
 import { ChannelList } from '../lightning/channels/ChannelList';
 import { RequestLiquidityModal } from '../lightning/channels/RequestLiquidityModal';
-import { setBrNotifPrefs, useBrNotifPrefs } from './brNotifPrefs';
+import { getBrNotifPrefs, setBrNotifPrefs, useBrNotifPrefs } from './brNotifPrefs';
 import { BrMcpSection } from '../settings/BrMcpSection';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
@@ -350,12 +350,14 @@ const Toggle = ({
   checked,
   onChange,
   pending,
+  disabled,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   pending?: boolean;
+  disabled?: boolean;
 }) => (
   <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-muted/10 border border-border/50">
     <div>
@@ -368,7 +370,8 @@ const Toggle = ({
     <button
       type="button"
       onClick={() => onChange(!checked)}
-      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+      disabled={disabled}
+      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
         checked
           ? 'bg-success/20 text-success hover:bg-success/30'
           : 'bg-muted/20 text-muted-foreground hover:bg-muted/30'
@@ -379,8 +382,24 @@ const Toggle = ({
   </div>
 );
 
+// Desktop notifications need a secure context (https or localhost); on a
+// plain-http LAN address the browser offers no permission to ask for.
+const canNotify = () => typeof Notification !== 'undefined' && window.isSecureContext;
+
 const NotificationsCard = () => {
   const prefs = useBrNotifPrefs();
+  const [blocked, setBlocked] = useState(() => canNotify() && Notification.permission === 'denied');
+
+  const setCallDesktop = async (on: boolean) => {
+    if (on && Notification.permission !== 'granted') {
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') {
+        setBlocked(p === 'denied');
+        return;
+      }
+    }
+    setBrNotifPrefs({ ...getBrNotifPrefs(), callDesktop: on });
+  };
 
   return (
     <SectionCard title="Notifications" icon={Bell}>
@@ -407,6 +426,28 @@ const NotificationsCard = () => {
           description="Mark posts with new activity in the feed."
           checked={prefs.feedPosts}
           onChange={(v) => setBrNotifPrefs({ ...prefs, feedPosts: v })}
+        />
+      </div>
+      <h4 className="text-sm font-semibold pt-1">Calls</h4>
+      <div className="space-y-2">
+        <Toggle
+          label="Ring on incoming calls"
+          description="Ring in every open dashboard tab while a 1:1 call waits for an answer. A tab you have not clicked since loading it may stay silent."
+          checked={prefs.callRing}
+          onChange={(v) => setBrNotifPrefs({ ...prefs, callRing: v })}
+        />
+        <Toggle
+          label="Desktop notification for incoming calls"
+          description={
+            !canNotify()
+              ? 'Needs the dashboard on https or localhost; browsers do not allow notifications on plain http.'
+              : blocked
+                ? 'Notifications are blocked for this site; allow them in the browser settings first.'
+                : 'Show a system notification when someone calls, even with the dashboard in the background. The browser asks for permission once.'
+          }
+          checked={prefs.callDesktop && canNotify()}
+          onChange={(v) => void setCallDesktop(v)}
+          disabled={!canNotify()}
         />
       </div>
     </SectionCard>

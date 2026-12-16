@@ -3,8 +3,11 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { Loader2, Phone, PhoneOff } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Loader2, Phone, PhoneMissed, PhoneOff } from 'lucide-react';
 import { useIncomingCalls } from './IncomingCallsProvider';
+import { callTime } from './callTime';
+import { AuthorAvatar } from '../AuthorAvatar';
 
 // IncomingCallPill is the only place an incoming call is visible from anywhere
 // in the dashboard. It sits above the alerts pill, shows nothing while nobody
@@ -21,7 +24,9 @@ const openRoom = (): string | null => {
 };
 
 export const IncomingCallPill = () => {
-  const { calls, accept, dismiss, busyRV, error } = useIncomingCalls();
+  const { calls, accept, decline, callBack, busyRV, error } = useIncomingCalls();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [active, setActive] = useState<string | null>(openRoom);
 
   useEffect(() => {
@@ -31,26 +36,40 @@ export const IncomingCallPill = () => {
   }, []);
 
   const waiting = calls.filter((c) => c.sessRV !== active);
-  const call = waiting[waiting.length - 1];
+  // A call that still rings outranks one that was missed.
+  const live = waiting.filter((c) => !c.missed);
+  const call = live[live.length - 1] ?? waiting[waiting.length - 1];
   if (!call) return null;
 
   const who = call.inviterNick || `${call.inviter.slice(0, 12)}...`;
   const busy = busyRV === call.sessRV;
 
+  // The call only runs, microphone included, in the Realtime room view, so
+  // answering takes the user there from whatever page they are on. On the
+  // Bison Relay page itself only the hash changes, which it listens for.
+  const openCall = (rv: string) => {
+    const hash = `#realtime/room/${rv}`;
+    if (pathname === '/br') window.location.hash = hash;
+    else navigate(`/br${hash}`);
+  };
   const answer = async () => {
-    if (await accept(call)) {
-      // The room view only mounts for #realtime/room/<rv>; a bare #realtime
-      // would drop the user on the room list instead of into the call.
-      window.location.hash = `#realtime/room/${call.sessRV}`;
-    }
+    if (await accept(call)) openCall(call.sessRV);
+  };
+  const ringBack = async () => {
+    const rv = await callBack(call);
+    if (rv) openCall(rv);
   };
 
   return (
     <div className="fixed bottom-20 right-4 z-40 w-72 rounded-xl bg-card text-card-foreground shadow-xl ring-2 ring-primary/60 overflow-hidden">
-      <div className="flex items-center gap-2 px-3.5 py-2.5 bg-primary text-primary-foreground">
-        <Phone className="h-4 w-4 animate-pulse" />
+      <div
+        className={`flex items-center gap-2 px-3.5 py-2.5 ${
+          call.missed ? 'bg-muted text-foreground' : 'bg-primary text-primary-foreground'
+        }`}
+      >
+        {call.missed ? <PhoneMissed className="h-4 w-4" /> : <Phone className="h-4 w-4 animate-pulse" />}
         <span className="text-xs font-semibold">
-          {call.isInstant ? 'Incoming call' : 'Call invitation'}
+          {call.missed ? 'Missed call' : call.isInstant ? 'Incoming call' : 'Call invitation'}
         </span>
         {waiting.length > 1 && (
           <span className="ml-auto text-[11px] opacity-80">+{waiting.length - 1} waiting</span>
@@ -58,9 +77,17 @@ export const IncomingCallPill = () => {
       </div>
 
       <div className="px-3.5 py-3 space-y-2">
-        <p className="text-sm font-medium truncate" title={call.inviter}>
-          {who}
-        </p>
+        <div className="flex items-center gap-2.5">
+          <AuthorAvatar uid={call.inviter} nick={who} avatarB64={call.avatarB64} size="md" />
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate" title={call.inviter}>
+              {who}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {call.missed ? 'Called at' : 'Received at'} {callTime(call.receivedMs)}
+            </p>
+          </div>
+        </div>
         {call.description && (
           <p className="text-xs text-muted-foreground line-clamp-2">{call.description}</p>
         )}
@@ -69,21 +96,21 @@ export const IncomingCallPill = () => {
         <div className="flex gap-2 pt-0.5">
           <button
             type="button"
-            onClick={answer}
+            onClick={call.missed ? ringBack : answer}
             disabled={busy}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Phone className="h-3.5 w-3.5" />}
-            Answer
+            {call.missed ? 'Call back' : 'Answer'}
           </button>
           <button
             type="button"
-            onClick={() => dismiss(call.sessRV)}
+            onClick={() => void decline(call)}
             disabled={busy}
             className="inline-flex items-center justify-center gap-1.5 rounded-md bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground disabled:opacity-60"
           >
             <PhoneOff className="h-3.5 w-3.5" />
-            Ignore
+            {call.missed ? 'Dismiss' : 'Decline'}
           </button>
         </div>
       </div>

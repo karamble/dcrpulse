@@ -1037,6 +1037,7 @@ export type BisonrelayEventType =
   | 'rtdt-invited'
   | 'rtdt-invite-accepted'
   | 'rtdt-invite-canceled'
+  | 'rtdt-invite-removed'
   | 'rtdt-session-updated'
   | 'rtdt-live-joined'
   | 'rtdt-allowance-refreshed'
@@ -1658,6 +1659,11 @@ export const inviteToRTDTSession = async (rv: string, uids: string[], asPublishe
 
 export const acceptRTDTSession = async (rv: string, inviter: string, asPublisher: boolean): Promise<void> => {
   await api.post(`/br/rtdt/sessions/${rv}/accept`, { inviter, as_publisher: asPublisher });
+};
+
+// declineRTDTSession turns an invite down; Bison Relay tells the caller.
+export const declineRTDTSession = async (rv: string, inviter: string): Promise<void> => {
+  await api.post(`/br/rtdt/sessions/${rv}/decline`, { inviter });
 };
 
 export const joinRTDTSession = async (rv: string): Promise<void> => {
