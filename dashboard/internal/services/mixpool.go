@@ -27,6 +27,8 @@ const (
 	MixpoolUnreachable = "unreachable"
 	// MixpoolErrored: dcrd answered but getmixpoolinfo failed; Error says why.
 	MixpoolErrored = "error"
+	// MixpoolSPV: the box runs in SPV mode, so there is no node to ask.
+	MixpoolSPV = "spv"
 )
 
 const (
@@ -659,6 +661,10 @@ func StartMixpoolTracker(ctx context.Context) {
 }
 
 func mixpoolTick(ctx context.Context) time.Duration {
+	if DcrdOff() {
+		mixTrack.setUnavailable(time.Now(), MixpoolSPV, "the mixpool view needs the full node")
+		return mixpoolPollUnreachable
+	}
 	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	raw, err := fetchMixpoolInfo(fetchCtx)

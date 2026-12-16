@@ -44,10 +44,14 @@ const pctOf = (percent: number) => `${percent.toFixed(1)}%`;
 const AgendaCard = ({
   agenda,
   quorum,
+  offline = false,
   onChoose,
 }: {
   agenda: Agenda;
   quorum: number;
+  // offline: built without dcrd (SPV mode), so there is no status or tally;
+  // the wallet still takes a choice for its current vote version.
+  offline?: boolean;
   onChoose: (agendaID: string, choiceID: string) => void;
 }) => {
   const [votes, setVotes] = useState<AgendaVotes | null>(null);
@@ -57,7 +61,7 @@ const AgendaCard = ({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || requested.current) return;
+    if (!el || requested.current || offline) return;
 
     const load = () => {
       if (requested.current) return;
@@ -89,7 +93,7 @@ const AgendaCard = ({
   const live = agenda.status === 'started';
   // A preference can only be changed before the vote settles; a settled
   // agenda keeps its card as a read-only record.
-  const votable = agenda.status === 'defined' || agenda.status === 'started';
+  const votable = offline || agenda.status === 'defined' || agenda.status === 'started';
   const tally = votes;
   const showTally = live || tally !== null;
 
@@ -144,9 +148,11 @@ const AgendaCard = ({
           <h3 className="font-semibold">{agenda.id}</h3>
           <p className="text-sm text-muted-foreground mt-1">{agenda.description}</p>
         </div>
-        <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColor(agenda.status)}`}>
-          {agenda.status}
-        </span>
+        {!offline && (
+          <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColor(agenda.status)}`}>
+            {agenda.status}
+          </span>
+        )}
       </div>
 
       {agenda.status !== 'started' && agenda.since > 0 && (
@@ -344,7 +350,16 @@ export const ConsensusTab = () => {
           {feedback}
         </div>
       )}
-      {voteInfo && (
+      {voteInfo?.progressUnavailable && (
+        <div className="px-4 py-3 rounded-xl bg-muted/10 border border-border/50 text-xs text-muted-foreground flex flex-wrap gap-x-6 gap-y-1">
+          <span>
+            Current vote version{' '}
+            <span className="text-foreground font-medium">{voteInfo.currentVoteVersion}</span>
+          </span>
+          <span>Vote status and progress need the full node; your choices still apply.</span>
+        </div>
+      )}
+      {voteInfo && !voteInfo.progressUnavailable && (
         <div className="px-4 py-3 rounded-xl bg-muted/10 border border-border/50 text-xs text-muted-foreground flex flex-wrap gap-x-6 gap-y-1">
           <span>
             Current vote version{' '}
@@ -385,6 +400,7 @@ export const ConsensusTab = () => {
               key={a.id}
               agenda={a}
               quorum={voteInfo?.quorum ?? 0}
+              offline={!!voteInfo?.progressUnavailable}
               onChoose={(agendaID, choiceID) => {
                 setFeedback(null);
                 setPending({ agendaID, choiceID });

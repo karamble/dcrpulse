@@ -21,6 +21,15 @@ WALLET_KEY="${WALLET_KEY:-${WALLET_CERT%.cert}.key}"
 CHILD_PID=""
 RUNNING_DIR="__none__"
 RUNNING_TOR_REV="__none__"
+# The sync-mode pointer (full node or SPV): a rev change restarts dcrlnd along
+# with the wallet it runs on.
+CHAIN_POINTER="/app-data/control/chain.json"
+RUNNING_CHAIN_REV="__none__"
+chain_rev() {
+    [ -f "${CHAIN_POINTER}" ] || { echo 0; return; }
+    v=$(sed -n 's/.*"rev"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "${CHAIN_POINTER}" 2>/dev/null | head -1)
+    [ -n "${v}" ] && echo "${v}" || echo 0
+}
 
 # Tor is toggled at runtime via the shared pointer the dashboard writes; the
 # proxy endpoint comes from env. These flags route dcrlnd's outbound Lightning
@@ -183,10 +192,11 @@ while true; do
     fi
 
     TOR_REV=$(tor_field rev 0)
+    CHAIN_REV=$(chain_rev)
     RESET_FLAG="${DIR}/.reset-macaroons"
-    if [ "${DIR}" != "${RUNNING_DIR}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ -f "${RESET_FLAG}" ] || [ -z "${CHILD_PID}" ]; then
+    if [ "${DIR}" != "${RUNNING_DIR}" ] || [ "${TOR_REV}" != "${RUNNING_TOR_REV}" ] || [ "${CHAIN_REV}" != "${RUNNING_CHAIN_REV}" ] || [ -f "${RESET_FLAG}" ] || [ -z "${CHILD_PID}" ]; then
         if [ -n "${CHILD_PID}" ]; then
-            echo "Restarting dcrlnd for wallet '${NAME}' (tor rev ${TOR_REV})"
+            echo "Restarting dcrlnd for wallet '${NAME}' (tor rev ${TOR_REV}, chain rev ${CHAIN_REV})"
             stop_child
         fi
         # The dashboard arms the flag after a passphrase rotation: the macaroon
@@ -204,6 +214,7 @@ while true; do
         launch "${DIR}" "${LN_ACCOUNT}"
         RUNNING_DIR="${DIR}"
         RUNNING_TOR_REV="${TOR_REV}"
+        RUNNING_CHAIN_REV="${CHAIN_REV}"
     fi
 
     write_state "${NAME}" "${DIR}"

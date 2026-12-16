@@ -60,6 +60,9 @@ type ConsensusVoteInfo struct {
 	WindowStartHeight  int64    `json:"windowStartHeight"`
 	WindowEndHeight    int64    `json:"windowEndHeight"`
 	Agendas            []Agenda `json:"agendas"`
+	// ProgressUnavailable marks a list built without dcrd (SPV mode): the
+	// agendas and the wallet's choices, but no status, tally or window.
+	ProgressUnavailable bool `json:"progressUnavailable,omitempty"`
 }
 
 // AgendaVotes is one agenda's tally over its own voting window, reconstructed

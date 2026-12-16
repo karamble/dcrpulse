@@ -5,6 +5,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,8 @@ import (
 	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/wire"
+
+	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 
 	"dcrpulse/internal/politeia/archive"
 	"dcrpulse/internal/politeia/verify"
@@ -50,18 +53,38 @@ type votesBundle struct {
 // ticketCommitmentAddr returns the ticket's largest commitment address, which
 // Politeia requires a ballot to be signed with. A variable for tests.
 var ticketCommitmentAddr = func(ctx context.Context, ticket string, params *chaincfg.Params) (string, error) {
-	if rpc.DcrdClient == nil {
-		return "", errors.New("dcrd client not available")
-	}
 	hash, err := chainhash.NewHashFromStr(ticket)
 	if err != nil {
 		return "", err
+	}
+	if SPVActive() {
+		return walletTicketCommitmentAddr(ctx, hash, params)
+	}
+	if rpc.DcrdClient == nil {
+		return "", errors.New("dcrd client not available")
 	}
 	tx, err := rpc.DcrdClient.GetRawTransaction(ctx, hash)
 	if err != nil {
 		return "", err
 	}
 	return largestCommitmentAddr(tx.MsgTx(), params)
+}
+
+// walletTicketCommitmentAddr reads the ticket from the wallet, which holds every
+// ticket it bought, when dcrd is not there to look it up.
+func walletTicketCommitmentAddr(ctx context.Context, hash *chainhash.Hash, params *chaincfg.Params) (string, error) {
+	if rpc.WalletGrpcClient == nil {
+		return "", errors.New("wallet gRPC client not initialized")
+	}
+	resp, err := rpc.WalletGrpcClient.GetTransaction(ctx, &pb.GetTransactionRequest{TransactionHash: hash[:]})
+	if err != nil {
+		return "", err
+	}
+	var tx wire.MsgTx
+	if err := tx.Deserialize(bytes.NewReader(resp.GetTransaction().GetTransaction())); err != nil {
+		return "", fmt.Errorf("decode ticket %s: %w", hash, err)
+	}
+	return largestCommitmentAddr(&tx, params)
 }
 
 // largestCommitmentAddr picks the commitment with the largest amount, the

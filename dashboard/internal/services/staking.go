@@ -745,8 +745,8 @@ func listTickets(ctx context.Context) ([]types.TicketRecord, error) {
 
 	// Annotate immature tickets with the blocks remaining until they mature into
 	// the live pool, using the active network's ticket-maturity parameter.
-	if ticketMaturity := currentTicketMaturity(ctx); ticketMaturity > 0 && rpc.DcrdClient != nil {
-		if bestHeight, herr := rpc.DcrdClient.GetBlockCount(ctx); herr == nil && bestHeight > 0 {
+	if ticketMaturity := currentTicketMaturity(ctx); ticketMaturity > 0 {
+		if bestHeight, herr := chainTip(ctx); herr == nil && bestHeight > 0 {
 			for i := range records {
 				if records[i].Status != "IMMATURE" || records[i].BlockHeight <= 0 {
 					continue

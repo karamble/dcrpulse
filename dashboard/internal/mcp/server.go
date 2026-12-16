@@ -20,6 +20,7 @@ import (
 	"dcrpulse/internal/auth"
 	"dcrpulse/internal/config"
 	dcrlog "dcrpulse/internal/log"
+	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
 )
 
@@ -739,10 +740,31 @@ func newTool[In any](domain, name string, readOnly bool, describe func(*agent) s
 				if err := requireDomain(a, domain); err != nil {
 					return nil, nil, err
 				}
+				if needsFullNode(domain, name) && dcrdOff() {
+					return nil, nil, errNeedsFullNode
+				}
 				v, err := fn(ctx, a, in)
 				return okFrom(name, v, err)
 			})
 	}}
+}
+
+// errNeedsFullNode answers a tool that reads from dcrd while it is off.
+var errNeedsFullNode = errors.New("not available in SPV mode: needs the full node")
+
+// dcrdOff is a seam so the guard can be tested without a stack.
+var dcrdOff = services.DcrdOff
+
+// needsFullNode reports whether a tool reads from dcrd, which SPV mode does
+// not run. capabilities only reports the agent's own permissions.
+func needsFullNode(domain, name string) bool {
+	switch {
+	case name == "capabilities":
+		return false
+	case domain == "node", domain == "explorer", domain == "treasury":
+		return true
+	}
+	return name == "privacy_mixpool"
 }
 
 // readTool builds a read-only tool: a thin adapter that calls fn.

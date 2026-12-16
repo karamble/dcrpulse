@@ -7,9 +7,12 @@ package services
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
+	"dcrpulse/internal/config"
 	"dcrpulse/internal/rpc"
 
 	"github.com/decred/dcrd/chaincfg/v3"
@@ -20,15 +23,28 @@ var (
 	networkVal string
 )
 
+// networkPath is where the resolved network is kept for SPV mode, where there
+// is no dcrd to ask. A var so tests can point it at a temp file.
+var networkPath = func() string { return filepath.Join(config.StackControlDir(), "network") }
+
 // CurrentNetwork returns "mainnet" or "testnet", lazily resolved via
 // dcrd's getblockchaininfo. Only a successful resolution is cached for
 // the process lifetime, since the chain identity doesn't change at
 // runtime; a failed lookup (e.g. dcrd not yet reachable at startup) is
-// returned without caching so a later call retries.
+// returned without caching so a later call retries. The answer is also kept
+// on disk, which is where SPV mode, with dcrd off, reads it from.
 func CurrentNetwork(ctx context.Context) (string, error) {
 	networkMu.Lock()
 	defer networkMu.Unlock()
 	if networkVal != "" {
+		return networkVal, nil
+	}
+	if DcrdOff() {
+		data, err := os.ReadFile(networkPath())
+		if err != nil {
+			return "", fmt.Errorf("network unknown in SPV mode: %w", err)
+		}
+		networkVal = strings.TrimSpace(string(data))
 		return networkVal, nil
 	}
 	if rpc.DcrdClient == nil {
@@ -48,6 +64,11 @@ func CurrentNetwork(ctx context.Context) (string, error) {
 		networkVal = "simnet"
 	default:
 		networkVal = chain
+	}
+	if err := os.MkdirAll(filepath.Dir(networkPath()), 0o700); err != nil {
+		settLog.Warnf("Keep network for SPV mode: %v", err)
+	} else if err := os.WriteFile(networkPath(), []byte(networkVal), 0o644); err != nil {
+		settLog.Warnf("Keep network for SPV mode: %v", err)
 	}
 	return networkVal, nil
 }

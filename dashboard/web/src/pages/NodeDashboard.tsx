@@ -2,6 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { useChainMode } from '../hooks/useChainMode';
+import { NeedsFullNode } from '../components/common/FullNodeGate';
+import { SpvStatusCard } from '../components/SpvStatusCard';
 import { useEffect, useState } from 'react';
 import { 
   Users, Layers, TrendingUp, Coins, Wallet, 
@@ -51,7 +54,23 @@ const dcr = (amount: number | undefined, digits = 0) =>
         maximumFractionDigits: digits,
       });
 
+// NodeDashboard is the home page: the node's status on a full node, the
+// wallet's SPV sync state when the node is off.
 export const NodeDashboard = () => {
+  const { mode, loading } = useChainMode();
+  if (loading) return null;
+  if (mode === 'spv') {
+    return (
+      <div className="space-y-6">
+        <SpvStatusCard />
+        <NeedsFullNode feature="Node status and network" />
+      </div>
+    );
+  }
+  return <FullNodeDashboard />;
+};
+
+const FullNodeDashboard = () => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

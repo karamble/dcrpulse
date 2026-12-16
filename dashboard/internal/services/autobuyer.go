@@ -289,10 +289,8 @@ func autobuyerSinceHeight(ctx context.Context) int32 {
 	if tip := GetNodeSyncSnapshot().Blocks; tip > 0 {
 		return int32(tip)
 	}
-	if rpc.DcrdClient != nil {
-		if tip, err := rpc.DcrdClient.GetBlockCount(ctx); err == nil && tip > 0 {
-			return int32(tip)
-		}
+	if tip, err := chainTip(ctx); err == nil && tip > 0 {
+		return int32(tip)
 	}
 	return 0
 }

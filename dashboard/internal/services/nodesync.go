@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"dcrpulse/internal/alerts"
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/utils"
 
@@ -164,10 +165,28 @@ func notReadySnapshot() NodeSyncSnapshot {
 	return snap
 }
 
+// publishSPVNodeSync reports that the node is off by choice. Node alerts raised
+// while dcrd was stopping no longer apply.
+func publishSPVNodeSync() {
+	snap := NodeSyncSnapshot{Status: "spv", SyncPhase: "spv", SyncMessage: "SPV mode: the node is off"}
+	nodeSyncMu.Lock()
+	prev := nodeSyncSnap.Status
+	nodeSyncSnap = snap
+	nodeSyncMu.Unlock()
+	if prev != "spv" {
+		alerts.ResolveCategories(alerts.CategoryNode)
+	}
+	broadcastNodeSync(snap)
+}
+
 // RefreshNodeSync recomputes the snapshot from getblockchaininfo and broadcasts
 // it to subscribers. A node that is not serving yet is published as its own
 // state rather than dropped, so the UI can explain the wait.
 func RefreshNodeSync() {
+	if DcrdOff() {
+		publishSPVNodeSync()
+		return
+	}
 	var (
 		snap  NodeSyncSnapshot
 		ready *chainjson.GetBlockChainInfoResult

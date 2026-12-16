@@ -37,10 +37,11 @@ type selectedWallet struct {
 // walletState is the shape the supervisor writes back to report the wallet it
 // has running.
 type walletState struct {
-	Running string `json:"running"`
-	Appdata string `json:"appdata,omitempty"`
-	PID     int    `json:"pid,omitempty"`
-	Epoch   int64  `json:"epoch,omitempty"`
+	Running  string `json:"running"`
+	Appdata  string `json:"appdata,omitempty"`
+	PID      int    `json:"pid,omitempty"`
+	Epoch    int64  `json:"epoch,omitempty"`
+	ChainRev string `json:"chainRev,omitempty"`
 }
 
 // CurrentWalletName returns the active wallet's name, falling back to the

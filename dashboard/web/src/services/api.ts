@@ -580,6 +580,27 @@ export const validateAddress = async (address: string): Promise<ValidateAddressR
   return response.data;
 };
 
+// ChainModeStatus is the stack's sync mode: a full node or SPV. handover marks a
+// full node that is still catching up while the wallet syncs over SPV.
+export interface ChainModeStatus {
+  mode: 'full' | 'spv';
+  handover: boolean;
+  dcrdSynced: boolean;
+  walletSync: 'spv' | 'rpc';
+}
+
+export const getChainMode = async (): Promise<ChainModeStatus> => {
+  const response = await api.get<ChainModeStatus>('/wallet/chain-mode');
+  return response.data;
+};
+
+// setChainMode restarts the wallet daemons when switching to SPV, which takes a
+// while, hence the long timeout.
+export const setChainMode = async (mode: 'full' | 'spv'): Promise<ChainModeStatus> => {
+  const response = await api.post<ChainModeStatus>('/wallet/chain-mode', { mode }, { timeout: 120000 });
+  return response.data;
+};
+
 // signMessage signs message with the key behind one of the wallet's addresses
 // and returns the signature in base64.
 export const signMessage = async (address: string, message: string, passphrase: string): Promise<string> => {
@@ -1281,6 +1302,8 @@ export interface ConsensusVoteInfo {
   windowStartHeight: number;
   windowEndHeight: number;
   agendas: Agenda[];
+  // Built without dcrd (SPV mode): agendas and choices, no status or tally.
+  progressUnavailable?: boolean;
 }
 
 export interface TreasuryKeyPolicy {

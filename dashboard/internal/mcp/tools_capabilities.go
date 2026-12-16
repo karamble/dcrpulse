@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/decred/dcrd/dcrutil/v4"
+
+	"dcrpulse/internal/services"
 )
 
 // spendCapability is the agent-facing view of its spend grant (no passphrase).
@@ -34,6 +36,9 @@ type capabilityReport struct {
 	Resources []string        `json:"resources,omitempty"`
 	Spend     spendCapability `json:"spend"`
 	Note      string          `json:"note"`
+	// SyncMode is "full" or "spv"; in SPV mode the node, explorer and treasury
+	// tools answer that they need the full node.
+	SyncMode string `json:"syncMode"`
 }
 
 func dcr(atoms int64) float64 { return dcrutil.Amount(atoms).ToCoin() }
@@ -45,6 +50,7 @@ var capabilityTools = []toolDef{
 		"Report what this agent may do: its granted capability domains and current spend grant (account scope, caps, remaining daily allowance). Call this to discover your own permissions before attempting actions.",
 		func(_ context.Context, a *agent, _ emptyInput) (any, error) {
 			rep := capabilityReport{
+				SyncMode:  services.ReadChainMode().Mode,
 				Agent:     a.name,
 				Domains:   sortedDomains(a.domainMap()),
 				Resources: agentResourceURIs(a),

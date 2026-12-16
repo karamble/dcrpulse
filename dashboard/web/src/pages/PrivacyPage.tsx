@@ -2,6 +2,8 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { useChainMode } from '../hooks/useChainMode';
+import { NeedsFullNode } from '../components/common/FullNodeGate';
 import { useCallback, useRef, useState } from 'react';
 import {
   AccountInfo,
@@ -93,9 +95,13 @@ export const PrivacyPage = () => {
   }, [loadRounds]);
 
   const configured = !!status?.configured;
+  // The mixpool view reads dcrd's mixpool, which SPV mode does not run; mixing
+  // itself goes on through the wallet's peers.
+  const { mode: chainMode } = useChainMode();
+  const spv = chainMode === 'spv';
   useVisiblePoll(load, 5000);
-  useVisiblePoll(loadPool, POOL_POLL_MS, { enabled: configured });
-  useVisiblePoll(loadRounds, HISTORY_POLL_MS, { enabled: configured });
+  useVisiblePoll(loadPool, POOL_POLL_MS, { enabled: configured && !spv });
+  useVisiblePoll(loadRounds, HISTORY_POLL_MS, { enabled: configured && !spv });
 
   const accountFor = (n: number | undefined) =>
     n === undefined ? undefined : accounts.find((a) => a.accountNumber === n);
@@ -148,9 +154,14 @@ export const PrivacyPage = () => {
             running={running}
           />
 
-          <MixQueuePanel snapshot={pool} failed={poolFailed} running={running} />
-
-          {showHistory && <MixRoundHistory rounds={rounds} epochSeconds={epochSeconds} />}
+          {spv ? (
+            <NeedsFullNode feature="The mixpool view" />
+          ) : (
+            <>
+              <MixQueuePanel snapshot={pool} failed={poolFailed} running={running} />
+              {showHistory && <MixRoundHistory rounds={rounds} epochSeconds={epochSeconds} />}
+            </>
+          )}
 
           <MixerEventLog />
 
