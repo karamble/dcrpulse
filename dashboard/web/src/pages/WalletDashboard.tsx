@@ -301,6 +301,7 @@ export const WalletDashboard = () => {
           autobuyerRunning={autobuyerRunning}
           voteTrickleRunning={voteTrickleRunning}
           isWatchOnly={data.walletStatus.isWatchOnly}
+          message={data.walletStatus.syncMessage}
         />
       )}
 
