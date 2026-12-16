@@ -210,6 +210,9 @@ func TestBrclientdWireBytes(t *testing.T) {
 		{"rtdt accept", func(c context.Context) error {
 			return BrclientdRTDTAccept(c, rvID, testUID, false)
 		}, "POST " + status + "/rtdt/sessions/" + testRV + "/accept"},
+		{"rtdt decline", func(c context.Context) error {
+			return BrclientdRTDTDecline(c, rvID, testUID)
+		}, "POST " + status + "/rtdt/sessions/" + testRV + "/decline"},
 		{"rtdt join", func(c context.Context) error {
 			return BrclientdRTDTJoin(c, rvID)
 		}, "POST " + status + "/rtdt/sessions/" + testRV + "/join"},
@@ -366,6 +369,7 @@ func TestEveryIdentifierRouteRefusesTheZeroID(t *testing.T) {
 		"RTDTChat":          func(c context.Context) error { return BrclientdRTDTChat(c, zero, "x") },
 		"RTDTInvite":        func(c context.Context) error { return BrclientdRTDTInvite(c, zero, nil, false) },
 		"RTDTAccept":        func(c context.Context) error { return BrclientdRTDTAccept(c, zero, testUID, false) },
+		"RTDTDecline":       func(c context.Context) error { return BrclientdRTDTDecline(c, zero, testUID) },
 		"RTDTJoin":          func(c context.Context) error { return BrclientdRTDTJoin(c, zero) },
 		"RTDTLeave":         func(c context.Context) error { return BrclientdRTDTLeave(c, zero) },
 		"RTDTDissolve":      func(c context.Context) error { return BrclientdRTDTDissolve(c, zero) },
@@ -375,9 +379,9 @@ func TestEveryIdentifierRouteRefusesTheZeroID(t *testing.T) {
 		"RTDTAudioDial":     func(context.Context) error { _, _, e := BrclientdRTDTAudioDial(zero); return e },
 	}
 
-	// 25 wrappers plus the audio dialler.
-	if len(routes) != 26 {
-		t.Fatalf("covering %d identifier routes, want 26", len(routes))
+	// 26 wrappers plus the audio dialler.
+	if len(routes) != 27 {
+		t.Fatalf("covering %d identifier routes, want 27", len(routes))
 	}
 
 	for name, call := range routes {

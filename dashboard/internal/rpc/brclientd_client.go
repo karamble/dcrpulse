@@ -979,6 +979,13 @@ func BrclientdRTDTAccept(ctx context.Context, rv ShortIDHex, inviter string, asP
 	})
 }
 
+// BrclientdRTDTDecline turns down a pending invite to an RTDT session.
+func BrclientdRTDTDecline(ctx context.Context, rv ShortIDHex, inviter string) error {
+	return brclientdPostJSONID(ctx, "/rtdt/sessions", rv, "/decline", map[string]any{
+		"inviter": inviter,
+	})
+}
+
 // BrclientdRTDTJoin connects the live UDP audio for an accepted session.
 func BrclientdRTDTJoin(ctx context.Context, rv ShortIDHex) error {
 	return brclientdPostJSONID(ctx, "/rtdt/sessions", rv, "/join", map[string]any{})

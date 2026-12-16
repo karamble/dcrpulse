@@ -598,6 +598,7 @@ func main() {
 	api.HandleFunc("/br/rtdt/sessions/create-instant", handlers.BisonrelayRTDTCreateInstantHandler).Methods("POST")
 	api.HandleFunc("/br/rtdt/sessions/{rv}/invite", handlers.BisonrelayRTDTInviteHandler).Methods("POST")
 	api.HandleFunc("/br/rtdt/sessions/{rv}/accept", handlers.BisonrelayRTDTAcceptHandler).Methods("POST")
+	api.HandleFunc("/br/rtdt/sessions/{rv}/decline", handlers.BisonrelayRTDTDeclineHandler).Methods("POST")
 	api.HandleFunc("/br/rtdt/sessions/{rv}/join", handlers.BisonrelayRTDTJoinHandler).Methods("POST")
 	api.HandleFunc("/br/rtdt/sessions/{rv}/leave", handlers.BisonrelayRTDTLeaveHandler).Methods("POST")
 	api.HandleFunc("/br/rtdt/sessions/{rv}/dissolve", handlers.BisonrelayRTDTDissolveHandler).Methods("POST")

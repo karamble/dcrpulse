@@ -742,6 +742,9 @@ var catalog = []spec{
 	sp("bisonrelay", "br_rtdt_accept", "no spend grant", "", func(*discovered) map[string]any {
 		return map[string]any{"rv": phHex, "inviter": phHex}
 	}),
+	sp("bisonrelay", "br_rtdt_decline", "no spend grant", "", func(*discovered) map[string]any {
+		return map[string]any{"rv": phHex, "inviter": phHex}
+	}),
 	sp("bisonrelay", "br_rtdt_join", "no spend grant", "", func(*discovered) map[string]any {
 		return map[string]any{"rv": phHex}
 	}),
