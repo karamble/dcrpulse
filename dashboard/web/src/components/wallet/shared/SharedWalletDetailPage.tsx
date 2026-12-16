@@ -23,6 +23,7 @@ import { ProposalList } from './ProposalList';
 import { formatAtoms } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
+import { Alert } from '../../common/Alert';
 
 
 // SharedWalletDetailPage shows one multisig wallet: its address, funds,
@@ -161,9 +162,7 @@ export const SharedWalletDetailPage = () => {
       )}
 
       {rec.failReason && (
-        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-sm text-destructive">
-          {rec.failReason}
-        </div>
+        <Alert tone="error" size="lg" icon={null}>{rec.failReason}</Alert>
       )}
 
       {active && rec.address ? (

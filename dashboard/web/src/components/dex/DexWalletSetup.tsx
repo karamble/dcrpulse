@@ -3,10 +3,11 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, Wallet } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { createDexWallet } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 interface DexWalletSetupProps {
   onReady: () => void;
@@ -31,6 +32,7 @@ export const DexWalletSetup = ({ onReady }: DexWalletSetupProps) => {
       onReady();
     } catch (e2: any) {
       setErr(apiError(e2, 'Request failed'));
+      setPass('');
       setBusy(false);
     }
   };
@@ -54,10 +56,8 @@ export const DexWalletSetup = ({ onReady }: DexWalletSetupProps) => {
             <label className="block text-xs text-muted-foreground mb-1" htmlFor="dex-wallet-pass">
               Wallet passphrase
             </label>
-            <input
-              {...secretFieldProps}
+            <SecretInput
               id="dex-wallet-pass"
-              type="password"
               autoFocus
               value={pass}
               onChange={(e) => setPass(e.target.value)}
@@ -66,10 +66,7 @@ export const DexWalletSetup = ({ onReady }: DexWalletSetupProps) => {
           </div>
 
           {err && (
-            <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
+            <Alert tone="error" className="break-words">{err}</Alert>
           )}
 
           <button

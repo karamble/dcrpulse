@@ -4,6 +4,7 @@
 
 import { Target, TrendingUp, TrendingDown, Minus, Clock } from 'lucide-react';
 import { StakingInfo } from '../services/api';
+import { IconTile } from './common/IconTile';
 
 interface TicketPoolCardProps {
   data?: StakingInfo;
@@ -109,9 +110,7 @@ export const TicketPoolCard = ({ data, currentBlockHeight }: TicketPoolCardProps
           </div>
           
           {/* Icon */}
-          <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 transition duration-300">
-            <Target className="h-5 w-5 text-primary" />
-          </div>
+          <IconTile icon={Target} />
         </div>
 
         {/* Divider */}

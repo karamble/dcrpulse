@@ -5,6 +5,8 @@ import { getWalletTransactions, WalletTransaction } from '../services/api';
 import { calculateTicketMaturity } from '../services/ticketService';
 import { MaturityBar } from './MaturityBar';
 import { DexRecentWhen, TxCategoryIcon, formatTxAmount, isFoldedTx, txAmountColor, txCategoryLabel } from './walletTxFormat';
+import { Spinner } from './common/Spinner';
+import { CardHeader } from './common/CardHeader';
 
 const RECENT_LIMIT = 5;
 // Folded DEX splits are skipped, so fetch a few more rows than are shown.
@@ -40,30 +42,28 @@ export const RecentTransactions = ({ hideViewAll = false }: { hideViewAll?: bool
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Clock className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Recent Transactions</h2>
-            <p className="text-sm text-muted-foreground">Latest wallet activity</p>
-          </div>
-        </div>
-        {!hideViewAll && (
-          <Link
-            to="/wallet/transactions/history"
-            className="flex items-center gap-1 text-sm text-primary hover:underline"
-          >
-            View all
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        )}
-      </div>
+      <CardHeader
+        icon={Clock}
+        variant="section"
+        title="Recent Transactions"
+        subtitle="Latest wallet activity"
+        actions={
+          !hideViewAll && (
+            <Link
+              to="/wallet/transactions/history"
+              className="flex items-center gap-1 text-sm text-primary hover:underline"
+            >
+              View all
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          )
+        }
+        className="mb-6"
+      />
 
       {loading ? (
         <div className="flex items-center justify-center py-8">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
+          <Spinner className="h-6 w-6" />
         </div>
       ) : error ? (
         <p className="text-center py-8 text-muted-foreground">{error}</p>

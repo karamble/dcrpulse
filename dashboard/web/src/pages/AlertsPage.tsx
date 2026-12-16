@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useAlertEntries } from '../hooks/useAlertEntries';
 import { AlertRow, alertCategoryRoute } from '../components/alerts/AlertRow';
+import { CardHeader } from '../components/common/CardHeader';
 
 const CATEGORY_LABELS: Record<string, string> = {
   node: 'Node',
@@ -47,27 +48,24 @@ export const AlertsPage = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Bell className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Alerts</h3>
-          <p className="text-sm text-muted-foreground">
-            Operator events and conditions across the stack
-          </p>
-        </div>
-        {hasUnread && (
-          <button
-            type="button"
-            onClick={readAll}
-            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted/20 text-muted-foreground text-xs hover:bg-muted/30 hover:text-foreground transition-colors"
-          >
-            <CheckCheck className="h-3.5 w-3.5" />
-            Mark all read
-          </button>
-        )}
-      </div>
+      <CardHeader
+        icon={Bell}
+        title="Alerts"
+        subtitle="Operator events and conditions across the stack"
+        actions={
+          hasUnread && (
+            <button
+              type="button"
+              onClick={readAll}
+              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted/20 text-muted-foreground text-xs hover:bg-muted/30 hover:text-foreground transition-colors"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              Mark all read
+            </button>
+          )
+        }
+        className="mb-6"
+      />
 
       <div className="flex flex-wrap items-center gap-1.5 mb-2">
         <button type="button" onClick={() => setCategory('')} className={chipClass(category === '')}>

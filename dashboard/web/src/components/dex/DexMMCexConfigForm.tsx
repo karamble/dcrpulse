@@ -3,11 +3,12 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { updateMMCexConfig } from '../../services/dcrdexApi';
 import { CEX_DISPLAY, CexIcon, SUPPORTED_CEXES } from './CexIcon';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 // DexMMCexConfigForm stores a centralized-exchange API key/secret for the arb
 // bots. v1.0.6 supports Binance and BinanceUS. The dashboard never stores them;
@@ -76,28 +77,21 @@ export const DexMMCexConfigForm = ({
         )}
       </div>
 
-      <input
-        {...secretFieldProps}
+      <SecretInput
         value={apiKey}
         onChange={(e) => setApiKey(e.target.value)}
-        type="password"
         placeholder="API key"
         className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono focus:outline-none focus:border-primary"
       />
-      <input
-        {...secretFieldProps}
+      <SecretInput
         value={apiSecret}
         onChange={(e) => setApiSecret(e.target.value)}
-        type="password"
         placeholder="API secret"
         className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm font-mono focus:outline-none focus:border-primary"
       />
 
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       <button

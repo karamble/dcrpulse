@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { Loader2 } from 'lucide-react';
+import { CardHeader } from './common/CardHeader';
 
 interface SyncProgressBarProps {
   progress: number;
@@ -19,24 +20,20 @@ export const SyncProgressBar = ({
 }: SyncProgressBarProps) => {
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-            <Loader2 className="h-6 w-6 text-primary animate-spin" />
+      <CardHeader
+        icon={Loader2}
+        spin
+        title="Wallet Syncing in Progress"
+        subtitle={message}
+        actions={
+          <div className="px-6 py-3 rounded-xl bg-warning/10 border-2 border-warning/20">
+            <span className="text-warning font-bold text-lg tracking-wide">
+              Syncing
+            </span>
           </div>
-          <div>
-            <h3 className="text-lg font-semibold">Wallet Syncing in Progress</h3>
-            <p className="text-sm text-muted-foreground">
-              {message}
-            </p>
-          </div>
-        </div>
-        <div className="px-6 py-3 rounded-xl bg-warning/10 border-2 border-warning/20">
-          <span className="text-warning font-bold text-lg tracking-wide">
-            Syncing
-          </span>
-        </div>
-      </div>
+        }
+        className="mb-4"
+      />
       
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">

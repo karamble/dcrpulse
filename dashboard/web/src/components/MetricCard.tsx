@@ -4,6 +4,7 @@
 
 import { LucideIcon } from 'lucide-react';
 import { ReactNode } from 'react';
+import { IconTile } from './common/IconTile';
 
 interface MetricCardProps {
   title: string;
@@ -38,9 +39,7 @@ export const MetricCard = ({ title, value, subtitle, icon: Icon, trend, usdValue
             </div>
           )}
         </div>
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 transition duration-300">
-          <Icon className="h-5 w-5 text-primary" />
-        </div>
+        <IconTile icon={Icon} />
       </div>
     </div>
   );

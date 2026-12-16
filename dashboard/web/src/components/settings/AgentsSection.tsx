@@ -41,6 +41,8 @@ import { PeerSpendNotice } from './PeerSpendNotice';
 import { ConfigSection, domainLabel } from './ConfigSection';
 import { McpHelpModal } from './McpHelpModal';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
+import { useClipboard } from '../../hooks/useClipboard';
+import { Alert } from '../common/Alert';
 
 const fmtDate = (iso: string) => {
   const t = Date.parse(iso);
@@ -65,7 +67,7 @@ export const AgentsSection = () => {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [created, setCreated] = useState<{ id: string; name: string; token: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [confirmFreeze, setConfirmFreeze] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -159,7 +161,6 @@ export const AgentsSection = () => {
     try {
       const res = await createMCPToken(name);
       setCreated(res);
-      setCopied(false);
       setNewName('');
       await refresh();
     } catch {
@@ -239,37 +240,26 @@ export const AgentsSection = () => {
   };
 
   const copyToken = () => {
-    if (!created || !navigator.clipboard) return;
-    navigator.clipboard.writeText(created.token).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
+    if (created) void copy(created.token);
   };
 
   // Agent settings mint tokens and widen agent authority, so the backend
   // refuses to serve them while no app password protects the dashboard.
   if (needsAppPassword) {
     return (
-      <div className="p-4 rounded-lg bg-warning/10 border border-warning/40 flex items-start gap-3">
-        <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
-        <div className="text-sm">
-          <span className="font-medium block text-warning">Set a dashboard app password first</span>
-          <span className="text-muted-foreground">
-            Agent settings mint tokens and widen what an agent may spend, so they need a
-            logged-in session. Set an app password under Settings &gt; Security, then come back.
-          </span>
-          <Link
-            to="/wallet/settings/security"
-            className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
-          >
-            <KeyRound className="h-4 w-4" />
-            Set app password
-          </Link>
-        </div>
-      </div>
+      <Alert tone="warning" size="lg" title="Set a dashboard app password first">
+        <p>
+          Agent settings mint tokens and widen what an agent may spend, so they need a
+          logged-in session. Set an app password under Settings &gt; Security, then come back.
+        </p>
+        <Link
+          to="/wallet/settings/security"
+          className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
+        >
+          <KeyRound className="h-4 w-4" />
+          Set app password
+        </Link>
+      </Alert>
     );
   }
 
@@ -504,39 +494,37 @@ export const AgentsSection = () => {
         </div>
 
         {created && (
-          <div className="p-4 rounded-lg bg-warning/10 border border-warning/40 space-y-2">
-            <div className="flex items-center gap-2 text-sm font-medium text-warning">
-              <AlertTriangle className="h-4 w-4" />
-              Copy this token now. It is shown only once and cannot be recovered.
+          <Alert tone="warning" size="lg" title="Copy this token now. It is shown only once and cannot be recovered.">
+            <div className="mt-2 space-y-2">
+              <div className="text-xs text-muted-foreground">
+                Token for <span className="font-medium text-foreground">{created.name}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  readOnly
+                  value={created.token}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 px-3 py-2 rounded-lg bg-background border border-border/50 font-mono text-xs break-all"
+                />
+                <button
+                  type="button"
+                  onClick={copyToken}
+                  title="Copy"
+                  className="shrink-0 inline-flex items-center justify-center rounded-lg bg-muted/20 p-2 text-muted-foreground hover:bg-muted/30"
+                >
+                  {isCopied() ? (
+                    <Check className="h-4 w-4 text-success" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Set it as the <span className="font-mono">Authorization: Bearer</span> header on the
+                agent's MCP connection.
+              </div>
             </div>
-            <div className="text-xs text-muted-foreground">
-              Token for <span className="font-medium text-foreground">{created.name}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                readOnly
-                value={created.token}
-                onFocus={(e) => e.currentTarget.select()}
-                className="flex-1 px-3 py-2 rounded-lg bg-background border border-border/50 font-mono text-xs break-all"
-              />
-              <button
-                type="button"
-                onClick={copyToken}
-                title="Copy"
-                className="shrink-0 inline-flex items-center justify-center rounded-lg bg-muted/20 p-2 text-muted-foreground hover:bg-muted/30"
-              >
-                {copied ? (
-                  <Check className="h-4 w-4 text-success" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-            <div className="text-xs text-muted-foreground">
-              Set it as the <span className="font-mono">Authorization: Bearer</span> header on the
-              agent's MCP connection.
-            </div>
-          </div>
+          </Alert>
         )}
       </div>
 

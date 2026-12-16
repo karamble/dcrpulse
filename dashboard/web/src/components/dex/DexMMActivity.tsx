@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowDownUp, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, ArrowDownUp, TrendingDown, TrendingUp } from 'lucide-react';
 import type { DexMarket, MMBotStatus, MMOrderReport } from '../../services/dcrdexApi';
 import { fmtAmt, fmtUsd } from './dexFormat';
 import { botProblemMessages, cexProblemMessages, placedCount } from './dexMMProblems';
@@ -13,6 +13,7 @@ import { draftFromConfig } from './dexMMConfig';
 import { DexMMInventoryDialog } from './DexMMInventoryDialog';
 import { useMMRefresh } from './DexLiveProvider';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
+import { Alert } from '../common/Alert';
 
 // AssetInfo resolves an asset id to a display ticker and its atoms-per-unit
 // conversion factor.
@@ -224,14 +225,13 @@ export const DexMMActivity = ({
       )}
 
       {problemMsgs.length > 0 && (
-        <div className="space-y-1 rounded-lg bg-warning/10 border border-warning/30 p-2">
-          {problemMsgs.map((m, i) => (
-            <div key={i} className="flex items-start gap-1.5 text-[11px] text-warning">
-              <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
-              <span className="break-words">{m}</span>
-            </div>
-          ))}
-        </div>
+        <Alert tone="warning" size="sm">
+          <div className="space-y-1">
+            {problemMsgs.map((m, i) => (
+              <div key={i} className="break-words">{m}</div>
+            ))}
+          </div>
+        </Alert>
       )}
 
       {adjusting && (

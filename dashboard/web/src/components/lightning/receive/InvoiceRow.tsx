@@ -1,10 +1,9 @@
 import { ArrowDownLeft, CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import type { LightningInvoice, LightningInvoiceStatus } from '../../../services/lightningApi';
 import { StatusPill, StatusTone } from '../StatusPill';
 import { formatAtomsDcr } from '../../../utils/amounts';
-
-const truncHash = (s: string) => (s.length <= 18 ? s : `${s.slice(0, 10)}…${s.slice(-6)}`);
 
 const fmtDate = (sec: number) => {
   if (!sec) return '-';
@@ -48,7 +47,7 @@ export const InvoiceRow = ({ invoice, onClick }: Props) => {
             {invoice.valueAtoms > 0 ? `Requested ${formatAtomsDcr(invoice.valueAtoms)}` : 'Open amount'}
           </div>
           <div className="text-xs text-muted-foreground font-mono truncate">
-            {truncHash(invoice.rHashHex)}
+            {shorten(invoice.rHashHex, 10, 6)}
           </div>
         </div>
       </div>

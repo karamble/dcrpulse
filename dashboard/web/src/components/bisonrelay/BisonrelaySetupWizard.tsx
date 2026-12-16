@@ -30,6 +30,8 @@ import {
 } from '../../services/lightningApi';
 import { BisonrelayDisclaimer } from './BisonrelayDisclaimer';
 import { apiError } from '../../utils/apiError';
+import { useClipboard } from '../../hooks/useClipboard';
+import { Alert } from '../common/Alert';
 
 const DISCLAIMER_ACCEPTED_KEY = 'dcrpulse.br.disclaimer-accepted';
 
@@ -184,20 +186,16 @@ export const BisonrelaySetupWizard = ({ onReady }: Props) => {
         </div>
 
         {statusErr && !restoreStaged && (
-          <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-            <div className="text-xs text-foreground/80">
-              <p className="font-semibold text-warning">brclientd is not reachable yet</p>
-              <p className="mt-1">
-                It may be starting up after a stack restart, or the container
-                is not running. The wizard keeps polling and will update as
-                soon as it is back.
-              </p>
-              <pre className="mt-2 text-[10px] opacity-75 whitespace-pre-wrap break-words">
-                {statusErr}
-              </pre>
-            </div>
-          </div>
+          <Alert tone="warning" icon={AlertCircle} title="brclientd is not reachable yet">
+            <p className="mt-1">
+              It may be starting up after a stack restart, or the container
+              is not running. The wizard keeps polling and will update as
+              soon as it is back.
+            </p>
+            <pre className="mt-2 text-[10px] opacity-75 whitespace-pre-wrap break-words">
+              {statusErr}
+            </pre>
+          </Alert>
         )}
 
         <ol className="space-y-3">
@@ -344,16 +342,8 @@ const InfoTooltip = ({ text }: { text: string }) => (
 );
 
 const ChannelGateActions = ({ peer }: { peer: string }) => {
-  const [copied, setCopied] = useState(false);
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(peer);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
+  const { copy, isCopied } = useClipboard();
+  const onCopy = () => void copy(peer);
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
@@ -371,7 +361,7 @@ const ChannelGateActions = ({ peer }: { peer: string }) => {
           <Copy className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
-      {copied && <p className="text-xs text-success">Copied!</p>}
+      {isCopied() && <p className="text-xs text-success">Copied!</p>}
       <Link
         to={`/wallet/lightning/channels?peer=${encodeURIComponent(peer)}`}
         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"

@@ -1,10 +1,9 @@
 import { ChevronRight } from 'lucide-react';
 import { LightningChannel } from '../../../services/lightningApi';
 import { formatAtoms } from '../../../utils/amounts';
+import { shorten } from '../../../utils/text';
 
 const fmtDcr = (atoms?: number) => formatAtoms(atoms || 0);
-const truncate = (s: string, n = 10) =>
-  s.length > 2 * n + 3 ? `${s.slice(0, n)}…${s.slice(-n)}` : s;
 
 const statusBadge = (
   status: LightningChannel['status'],
@@ -58,9 +57,9 @@ export const ChannelRow = ({ channel, onSelect }: Props) => {
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex-1 min-w-0">
           <div className="text-sm font-semibold">
-            {channel.remoteAlias || truncate(channel.remotePubkey)}
+            {channel.remoteAlias || shorten(channel.remotePubkey, 10)}
           </div>
-          <div className="text-xs text-muted-foreground font-mono">{truncate(channel.channelPoint)}</div>
+          <div className="text-xs text-muted-foreground font-mono">{shorten(channel.channelPoint, 10)}</div>
         </div>
         {statusBadge(channel.status, channel.active, channel.currentConfs, channel.requiredConfs)}
         <ChevronRight className="h-4 w-4 text-muted-foreground" />

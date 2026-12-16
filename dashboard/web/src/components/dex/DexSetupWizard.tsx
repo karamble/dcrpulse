@@ -3,10 +3,12 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, KeyRound, ShieldCheck } from 'lucide-react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import { initDex, unlockDex } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 interface DexSetupWizardProps {
   mode: 'needs-init' | 'needs-unlock';
@@ -43,6 +45,8 @@ export const DexSetupWizard = ({ mode, onReady }: DexSetupWizardProps) => {
       onReady();
     } catch (e2: any) {
       setErr(apiError(e2, 'Request failed'));
+      setPass('');
+      setConfirm('');
       setBusy(false);
     }
   };
@@ -72,10 +76,8 @@ export const DexSetupWizard = ({ mode, onReady }: DexSetupWizardProps) => {
             <label className="block text-xs text-muted-foreground mb-1" htmlFor="dex-pass">
               App password
             </label>
-            <input
-              {...secretFieldProps}
+            <SecretInput
               id="dex-pass"
-              type="password"
               autoFocus
               value={pass}
               onChange={(e) => setPass(e.target.value)}
@@ -88,10 +90,8 @@ export const DexSetupWizard = ({ mode, onReady }: DexSetupWizardProps) => {
               <label className="block text-xs text-muted-foreground mb-1" htmlFor="dex-confirm">
                 Confirm password
               </label>
-              <input
-                {...secretFieldProps}
+              <SecretInput
                 id="dex-confirm"
-                type="password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary"
@@ -127,10 +127,7 @@ export const DexSetupWizard = ({ mode, onReady }: DexSetupWizardProps) => {
           )}
 
           {err && (
-            <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
+            <Alert tone="error" className="break-words">{err}</Alert>
           )}
 
           <button

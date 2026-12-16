@@ -37,6 +37,8 @@ import { formatAtoms, parseDcrAmount, validateDcrAmount } from '../../utils/amou
 import { apiError } from '../../utils/apiError';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
+import { Alert } from '../common/Alert';
+import { CardHeader } from '../common/CardHeader';
 
 // Above 1 DCR a fee is almost certainly a mistake; we soft-warn (non-blocking).
 const HIGH_FEE_ATOMS = 100_000_000;
@@ -148,17 +150,13 @@ const ExportUnsignedPanel = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-          <Download className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold">1. Export an unsigned transaction</h2>
-          <p className="text-sm text-muted-foreground">
-            Build a transaction here, then move the downloaded file to your hardware wallet to sign it.
-          </p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Download}
+        variant="section"
+        title="1. Export an unsigned transaction"
+        subtitle="Build a transaction here, then move the downloaded file to your hardware wallet to sign it."
+        className="mb-4"
+      />
 
       {accountsError ? (
         <div className="flex items-center gap-2 text-destructive text-sm">
@@ -458,17 +456,13 @@ const ImportSignedPanel = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-          <UploadCloud className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold">2. Import a signed transaction and broadcast</h2>
-          <p className="text-sm text-muted-foreground">
-            Load the signed file from your hardware wallet, verify the details, then broadcast.
-          </p>
-        </div>
-      </div>
+      <CardHeader
+        icon={UploadCloud}
+        variant="section"
+        title="2. Import a signed transaction and broadcast"
+        subtitle="Load the signed file from your hardware wallet, verify the details, then broadcast."
+        className="mb-4"
+      />
 
       <input ref={inputRef} type="file" onChange={onPick} className="hidden" />
 
@@ -599,10 +593,9 @@ const ImportSignedPanel = () => {
           </div>
 
           {highFee && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm text-warning">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.</span>
-            </div>
+            <Alert tone="warning" icon={AlertCircle}>
+              This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.
+            </Alert>
           )}
           {!preview.feeKnown && (
             <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/20 border border-border/50 text-sm text-muted-foreground">
@@ -666,18 +659,18 @@ const DeviceBalancePanel = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-4">
-        <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-          <QrCode className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold">3. Update the device balance display</h2>
-          <p className="text-sm text-muted-foreground">
+      <CardHeader
+        icon={QrCode}
+        variant="section"
+        title="3. Update the device balance display"
+        subtitle={
+          <>
             Send your account balances and the exchange rate to the device. Informational only -
             signing and verification never rely on these figures.
-          </p>
-        </div>
-      </div>
+          </>
+        }
+        className="mb-4"
+      />
 
       {loading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm">

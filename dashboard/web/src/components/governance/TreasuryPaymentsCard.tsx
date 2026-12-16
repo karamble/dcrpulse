@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useState, useEffect } from 'react';
-import { toYMD } from '../../utils/date';
+import { timeAgo } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { 
   CheckCircle2,
   Coins,
@@ -22,6 +23,8 @@ import {
 import { downloadBlob } from '../../utils/files';
 import { toDcr } from '../../utils/amounts';
 import { BigAmount } from '../common/BigAmount';
+import { useAlert, useConfirm } from '../common/DialogProvider';
+import { IconTile } from '../common/IconTile';
 
 interface TreasuryPaymentsCardProps {
   // Bumped when a scan or snapshot sync writes new TSpends to localStorage.
@@ -29,6 +32,8 @@ interface TreasuryPaymentsCardProps {
 }
 
 export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardProps) => {
+  const confirmAction = useConfirm();
+  const showAlert = useAlert();
   const [localStats, setLocalStats] = useState(() => getTreasuryStats());
   const [storedTSpends, setStoredTSpends] = useState<TSpendRecord[]>(() => getAllTSpends());
   const [importText, setImportText] = useState('');
@@ -52,67 +57,40 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
 
   const handleImport = () => {
     if (!importText.trim()) {
-      alert('Please paste JSON data to import');
+      void showAlert({ title: 'Nothing to import', body: 'Paste JSON data to import.' });
       return;
     }
 
     const result = importTreasuryData(importText);
     if (result.success) {
-      alert('Treasury data imported');
+      void showAlert({ title: 'Import complete', body: 'Treasury data imported.' });
       setImportText('');
       setShowImport(false);
       setLocalStats(getTreasuryStats());
       setStoredTSpends(getAllTSpends());
     } else {
-      alert(`Import failed: ${result.error}`);
+      void showAlert({ title: 'Import failed', body: `Import failed: ${result.error}` });
     }
   };
 
-  const handleClearDatabase = () => {
-    if (!confirm('Are you sure you want to clear all stored treasury data?\n\nThis deletes the locally stored treasury records; the shipped snapshot reloads with the page. This action cannot be undone.')) {
-      return;
-    }
+  const handleClearDatabase = async () => {
+    const ok = await confirmAction({
+      title: 'Clear treasury data?',
+      body: 'This deletes the locally stored treasury records; the shipped snapshot reloads with the page. This action cannot be undone.',
+      confirmLabel: 'Clear',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     try {
       clearTreasuryData();
       setLocalStats(getTreasuryStats());
       setStoredTSpends(getAllTSpends());
-      alert('Treasury database cleared successfully');
+      void showAlert({ title: 'Treasury data cleared', body: 'Treasury database cleared successfully.' });
     } catch (error) {
       console.error('Failed to clear treasury data:', error);
-      alert('Failed to clear treasury database');
+      void showAlert({ title: 'Clear failed', body: 'Failed to clear treasury database.' });
     }
-  };
-
-  const formatHash = (hash: string) => {
-    return `${hash.slice(0, 8)}...${hash.slice(-8)}`;
-  };
-
-  const formatAddress = (address: string) => {
-    return `${address.slice(0, 8)}...${address.slice(-6)}`;
-  };
-
-  const formatTime = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-
-    // Less than a day
-    if (diff < 86400000) {
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      if (hours > 0) return `${hours}h ago`;
-      const minutes = Math.floor(diff / (1000 * 60));
-      return `${minutes}m ago`;
-    }
-
-    // Less than a week
-    if (diff < 604800000) {
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      return `${days}d ago`;
-    }
-
-    // Show date
-    return toYMD(date);
   };
 
   return (
@@ -130,9 +108,7 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
             {localStats.count} payments, fees included • Last sync: Block {localStats.lastSyncHeight.toLocaleString()}
           </p>
         </div>
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Coins className="h-5 w-5 text-primary" />
-        </div>
+        <IconTile icon={Coins} />
       </div>
 
       {/* Action Buttons */}
@@ -209,15 +185,15 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
                     className="p-3 rounded-lg bg-muted/5 border border-border/30 hover:bg-muted/10 transition-colors"
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <code className="text-sm font-mono">{formatHash(tspend.txHash)}</code>
+                      <code className="text-sm font-mono">{shorten(tspend.txHash)}</code>
                       <span className="text-sm font-semibold text-success">
                         <BigAmount amount={toDcr(tspend.amountAtoms)} extraClassName="text-xs opacity-70" />
                         {' DCR'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
-                      <span>To: {formatAddress(tspend.payee)}</span>
-                      <span>Block {tspend.blockHeight.toLocaleString()} • {formatTime(tspend.timestamp)}</span>
+                      <span>To: {shorten(tspend.payee, 8, 6)}</span>
+                      <span>Block {tspend.blockHeight.toLocaleString()} • {timeAgo(tspend.timestamp)}</span>
                     </div>
                   </div>
                 ))}

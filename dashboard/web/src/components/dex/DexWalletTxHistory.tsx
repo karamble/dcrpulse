@@ -11,6 +11,7 @@ import { dexCoinExplorer } from './dexExplorers';
 import { fmtAmt } from './dexFormat';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
+import { Spinner } from '../common/Spinner';
 
 // Transaction type labels (decred.org/dcrdex/client/asset TransactionType).
 const TX_TYPES: Record<number, string> = {
@@ -113,7 +114,7 @@ export const DexWalletTxHistory = ({ wallet }: { wallet: DexWalletState }) => {
   if (loading && txs.length === 0) {
     return (
       <div className="py-8 flex justify-center">
-        <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+        <Spinner className="h-6 w-6" />
       </div>
     );
   }

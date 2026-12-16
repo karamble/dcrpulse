@@ -10,7 +10,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
 import { ContactList, filterContacts, useContacts, useUidSelection } from '../ContactList';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 // GCInviteModal lets an admin invite contacts to an existing GC. Members
 // already in the group + already-pending invites are filtered out. BR's
@@ -58,6 +58,7 @@ export const GCInviteModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[85vh]"

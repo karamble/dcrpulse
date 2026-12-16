@@ -30,6 +30,7 @@ import { useWalletReady } from '../../hooks/useWalletReady';
 import { VoteResultsBar } from './VoteResultsBar';
 import { VoteCheckCard } from './VoteCheckCard';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const POLITEIA_BASE = 'https://proposals.decred.org/record';
 
@@ -315,10 +316,7 @@ export const ProposalDetailPage = () => {
 
   if (error) {
     return (
-      <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-        <AlertCircle className="h-4 w-4" />
-        {error}
-      </div>
+      <Alert tone="error" size="lg">{error}</Alert>
     );
   }
 

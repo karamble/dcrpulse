@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import {
   DEX_ACTION_REDEEM_REJECTED,
   DexAction,
@@ -13,6 +13,7 @@ import {
 } from '../../services/dcrdexApi';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 // DexActionsBanner shows the decisions bisonw is waiting on. The daemon raises
 // these as notifications at a severity it never stores, so the list is the
@@ -64,49 +65,43 @@ export const DexActionsBanner = () => {
       {rejected.map((a) => {
         const p = a.payload as DexRejectedRedemption;
         return (
-          <div
-            key={a.uniqueID}
-            className="px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-foreground"
-          >
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-warning" />
-              <div className="min-w-0 flex-1 space-y-2">
-                <p>
-                  A redemption was rejected by the network and its fees are already spent. Trying
-                  again will probably cost more fees and may be rejected again. Leaving it alone
-                  parks the trade until DCRDEX restarts and asks once more.
-                </p>
-                <p className="font-mono text-[10px] text-muted-foreground break-all">{p.coinFmt}</p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy === a.uniqueID}
-                    onClick={() => answer(a, p, true)}
-                    className="px-3 py-1 rounded-md bg-gradient-primary text-white text-xs font-semibold transition disabled:opacity-50 inline-flex items-center gap-1.5"
-                  >
-                    {busy === a.uniqueID && <Loader2 className="h-3 w-3 animate-spin" />}
-                    Try again
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === a.uniqueID}
-                    onClick={() => answer(a, p, false)}
-                    className="px-3 py-1 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                  >
-                    Leave it
-                  </button>
-                  <a
-                    href="https://docs.decred.org/getting-started/joining-matrix-channels/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[11px] text-primary underline ml-auto"
-                  >
-                    Find technical support
-                  </a>
-                </div>
+          <Alert key={a.uniqueID} tone="warning" size="sm">
+            <div className="space-y-2">
+              <p>
+                A redemption was rejected by the network and its fees are already spent. Trying
+                again will probably cost more fees and may be rejected again. Leaving it alone
+                parks the trade until DCRDEX restarts and asks once more.
+              </p>
+              <p className="font-mono text-[10px] text-muted-foreground break-all">{p.coinFmt}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy === a.uniqueID}
+                  onClick={() => answer(a, p, true)}
+                  className="px-3 py-1 rounded-md bg-gradient-primary text-white text-xs font-semibold transition disabled:opacity-50 inline-flex items-center gap-1.5"
+                >
+                  {busy === a.uniqueID && <Loader2 className="h-3 w-3 animate-spin" />}
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === a.uniqueID}
+                  onClick={() => answer(a, p, false)}
+                  className="px-3 py-1 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  Leave it
+                </button>
+                <a
+                  href="https://docs.decred.org/getting-started/joining-matrix-channels/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] text-primary underline ml-auto"
+                >
+                  Find technical support
+                </a>
               </div>
             </div>
-          </div>
+          </Alert>
         );
       })}
       {err && <p className="text-[11px] text-destructive px-1">{err}</p>}

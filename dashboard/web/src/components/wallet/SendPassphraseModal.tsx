@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { AlertCircle, Lock, X } from 'lucide-react';
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
 import { signPublishTransaction } from '../../services/api';
 import { formatAtoms } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { PassphraseModal } from './PassphraseModal';
 
 interface SendPassphraseModalProps {
   isOpen: boolean;
@@ -17,7 +19,8 @@ interface SendPassphraseModalProps {
   onWatchOnly: (message: string) => void;
 }
 
-
+// SendPassphraseModal confirms a built send: the summary above the wallet
+// passphrase, then sign and publish.
 export const SendPassphraseModal = ({
   isOpen,
   sourceAccount,
@@ -29,124 +32,48 @@ export const SendPassphraseModal = ({
   onSuccess,
   onWatchOnly,
 }: SendPassphraseModalProps) => {
-  const [passphrase, setPassphrase] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
-
-  const handleClose = () => {
-    if (submitting) return;
-    setPassphrase('');
-    setError(null);
-    onClose();
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!passphrase || submitting) return;
-    setSubmitting(true);
-    setError(null);
+  const submit = async (passphrase: string) => {
     try {
       const resp = await signPublishTransaction(sourceAccount, unsignedTxHex, passphrase);
-      setPassphrase('');
       onSuccess(resp.txHash);
     } catch (err: any) {
-      const status = err?.response?.status;
       const msg = apiError(err, 'Failed to send');
-      if (status === 400 && /watch-?only/i.test(msg)) {
-        setPassphrase('');
+      // A watch-only wallet cannot sign; the caller offers offline signing.
+      if (err?.response?.status === 400 && /watch-?only/i.test(msg)) {
         onWatchOnly(msg);
         return;
       }
-      setError(msg);
-    } finally {
-      setSubmitting(false);
+      throw new Error(msg);
     }
   };
 
-  const totalAtoms = amountAtoms + feeAtoms;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-md mx-4 rounded-xl bg-card border border-border/50 shadow-xl">
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            <Lock className="h-5 w-5 text-primary" />
-            Confirm Send
-          </h3>
-          <button
-            onClick={handleClose}
-            disabled={submitting}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
+    <PassphraseModal
+      isOpen={isOpen}
+      title="Confirm Send"
+      submitLabel="Confirm & Send"
+      busyLabel="Sending..."
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <div className="space-y-2 p-4 rounded-lg bg-background border border-border">
+        <div className="flex justify-between text-sm">
+          <span className="text-muted-foreground">To</span>
+          <span className="font-mono text-xs break-all text-right ml-3">{recipient}</span>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="space-y-2 p-4 rounded-lg bg-background border border-border">
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">To</span>
-              <span className="font-mono text-xs break-all text-right ml-3">{recipient}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Amount</span>
-              <span className="font-semibold">{formatAtoms(amountAtoms)} DCR</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Network fee</span>
-              <span>{formatAtoms(feeAtoms)} DCR</span>
-            </div>
-            <div className="flex justify-between text-sm pt-2 border-t border-border/50">
-              <span className="text-muted-foreground">Total</span>
-              <span className="font-semibold">{formatAtoms(totalAtoms)} DCR</span>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm text-muted-foreground mb-1" htmlFor="send-passphrase">
-              Wallet passphrase
-            </label>
-            <input
-              {...secretFieldProps}
-              id="send-passphrase"
-              type="password"
-              autoFocus
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-              disabled={submitting}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!passphrase || submitting}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? 'Sending...' : 'Confirm & Send'}
-            </button>
-          </div>
-        </form>
+        <div className="flex justify-between text-sm">
+          <span className="text-muted-foreground">Amount</span>
+          <span className="font-semibold">{formatAtoms(amountAtoms)} DCR</span>
+        </div>
+        <div className="flex justify-between text-sm">
+          <span className="text-muted-foreground">Network fee</span>
+          <span>{formatAtoms(feeAtoms)} DCR</span>
+        </div>
+        <div className="flex justify-between text-sm pt-2 border-t border-border/50">
+          <span className="text-muted-foreground">Total</span>
+          <span className="font-semibold">{formatAtoms(amountAtoms + feeAtoms)} DCR</span>
+        </div>
       </div>
-    </div>
+    </PassphraseModal>
   );
 };

@@ -79,7 +79,7 @@ it('signs the build for the latest amount and shows that amount', async () => {
 
   fireEvent.click(sendButton());
   expect(screen.queryByText('5.00000000 DCR')).not.toBeNull();
-  fireEvent.change(document.getElementById('send-passphrase') as HTMLInputElement, { target: { value: 'pw' } });
+  fireEvent.change(screen.getByLabelText('Wallet passphrase'), { target: { value: 'pw' } });
   fireEvent.click(screen.getByRole('button', { name: /Confirm & Send/ }));
   await waitFor(() => expect(sign).toHaveBeenCalled());
   expect(sign.mock.calls[0][1]).toBe('HEX_500000000');

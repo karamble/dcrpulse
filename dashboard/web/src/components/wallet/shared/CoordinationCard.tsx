@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, Loader2, QrCode } from 'lucide-react';
-import { CopyButton } from '../../explorer/CopyButton';
+import { CopyButton } from '../../common/CopyButton';
 import { useBisonrelayLive } from '../../bisonrelay/BisonrelayLiveProvider';
 import {
   MsigImportResult,

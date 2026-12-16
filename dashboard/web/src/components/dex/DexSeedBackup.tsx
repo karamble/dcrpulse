@@ -3,10 +3,13 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, CheckCircle, Copy } from 'lucide-react';
+import { CheckCircle } from 'lucide-react';
+import { CopyButton } from '../common/CopyButton';
 import { exportDexSeed, markDexSeedBackedUp } from '../../services/dcrdexApi';
 import { apiError } from '../../utils/apiError';
 import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 // DexSeedBackup is the guided app-seed backup flow: reveal the 15-word seed
 // (re-entering the app password), have the user confirm they have written it
@@ -16,7 +19,6 @@ import { secretFieldProps } from '../../utils/secretField';
 export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void; onDone?: () => void }) => {
   const [appPass, setAppPass] = useState('');
   const [seed, setSeed] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // Verification step: the user re-types a few random words (seed hidden) to
@@ -53,19 +55,9 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
       setAppPass('');
     } catch (e: any) {
       setErr(apiError(e, 'Failed to export seed'));
+      setAppPass('');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copySeed = async () => {
-    if (!seed) return;
-    try {
-      await navigator.clipboard.writeText(seed);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
     }
   };
 
@@ -128,10 +120,8 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
 
   return (
     <div className="space-y-3">
-      <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
-        <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-        <div className="space-y-1.5">
-          <p className="font-semibold">Back up your recovery seed now</p>
+      <Alert tone="warning" title="Back up your recovery seed now">
+        <div className="mt-1.5 space-y-1.5">
           <p>
             These 15 words are the <span className="font-semibold">only</span> way to recover your
             DCRDEX account, your fidelity-bond reclaim keys, and every native coin wallet you create
@@ -143,26 +133,21 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
             not these 15 words. Keep both seeds safe.
           </p>
         </div>
-      </div>
+      </Alert>
 
       {!seed ? (
         <>
           <p className="text-xs text-muted-foreground">
             Re-enter your DCRDEX app password to reveal the recovery seed.
           </p>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={appPass}
             onChange={(e) => setAppPass(e.target.value)}
             placeholder="App password"
             className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"
           />
           {err && (
-            <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
+            <Alert tone="error" size="sm" className="break-words">{err}</Alert>
           )}
           <button
             type="button"
@@ -179,14 +164,13 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
             <code className="text-xs font-mono break-all flex-1 p-2 rounded bg-background border border-border">
               {seed}
             </code>
-            <button
-              type="button"
-              onClick={copySeed}
-              title="Copy"
+            <CopyButton
+              text={seed}
+              label="Copy"
+              iconOnly
               className="p-1.5 rounded-md hover:bg-background/60 shrink-0"
-            >
-              {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-            </button>
+              iconClassName="h-4 w-4"
+            />
           </div>
           <button
             type="button"
@@ -223,10 +207,7 @@ export const DexSeedBackup = ({ onRecorded, onDone }: { onRecorded?: () => void;
             ))}
           </div>
           {err && (
-            <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{err}</span>
-            </div>
+            <Alert tone="error" size="sm" className="break-words">{err}</Alert>
           )}
           <div className="flex gap-2">
             <button

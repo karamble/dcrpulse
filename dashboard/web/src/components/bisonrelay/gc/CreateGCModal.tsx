@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { AlertCircle, Loader2, Users, X } from 'lucide-react';
 import { BisonrelayGC, createBisonrelayGC } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 // CreateGCModal creates a new GC with the caller as owner. The GC name is
 // immutable per BR (the local alias can be changed via /alias later), so
@@ -39,6 +39,7 @@ export const CreateGCModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col"

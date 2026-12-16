@@ -19,6 +19,7 @@ import { VSPSelect } from './VSPSelect';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { formatDcr } from '../../utils/amounts';
+import { Alert } from '../common/Alert';
 
 interface PurchaseTicketFormProps {
   // Ticket price / pool snapshot, polled by PurchaseTab so the parent and the
@@ -247,14 +248,11 @@ export const PurchaseTicketForm = ({ staking }: PurchaseTicketFormProps) => {
 
       {privacyOn ? (
         <div className="space-y-2">
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-primary/10 border border-primary/30 text-sm">
-            <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-            <span>
-              Purchasing <span className="font-semibold">mixed (private)</span> tickets from your
-              mixed account
-              {selectedAccount ? ` (${selectedAccount.spendableBalance.toFixed(2)} DCR available)` : ''}.
-            </span>
-          </div>
+          <Alert tone="info" icon={ShieldCheck}>
+            Purchasing <span className="font-semibold">mixed (private)</span> tickets from your
+            mixed account
+            {selectedAccount ? ` (${selectedAccount.spendableBalance.toFixed(2)} DCR available)` : ''}.
+          </Alert>
           {privacy?.mixerRunning && (
             <p className="text-xs text-muted-foreground">
               The mixer will pause briefly during the purchase and restart afterwards.

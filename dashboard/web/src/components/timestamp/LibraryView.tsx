@@ -3,12 +3,14 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Download, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { listTimestamps, refreshTimestamps, exportUrl, type TimestampRecord } from '../../services/timestampApi';
 import { StatusBadge } from './StatusBadge';
-import { fromUnix, shortHash } from './util';
+import { fromUnix } from './util';
+import { shorten } from '../../utils/text';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 interface Props {
   onOpen: (digest: string) => void;
@@ -103,10 +105,7 @@ export const LibraryView = ({ onOpen, reloadKey }: Props) => {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {loading ? (
@@ -139,7 +138,7 @@ export const LibraryView = ({ onOpen, reloadKey }: Props) => {
                   >
                     <td className="py-2.5 px-3">
                       <div className="font-medium truncate max-w-[16rem]">{r.title || r.filename}</div>
-                      <div className="text-xs text-muted-foreground font-mono">{shortHash(r.digest)}</div>
+                      <div className="text-xs text-muted-foreground font-mono">{shorten(r.digest, 10, 6)}</div>
                     </td>
                     <td className="py-2.5 px-3">
                       <StatusBadge status={r.status} />

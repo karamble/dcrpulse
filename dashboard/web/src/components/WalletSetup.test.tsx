@@ -53,3 +53,25 @@ describe('wallet create failure', () => {
     expect(out).not.toContain(PRIV_PASS);
   });
 });
+
+describe('watch-only create failure', () => {
+  it('keeps the optional public passphrase so a retry cannot drop it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const PUB_PASS = 'pubpassmarker42';
+    vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
+    vi.mocked(createNamedWallet).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 500'), { response: { data: { message: 'bad xpub' } } }),
+    );
+
+    render(<WalletSetup />);
+    fireEvent.click(await screen.findByRole('button', { name: /Watch-only wallet/ }));
+    fireEvent.change(screen.getByPlaceholderText('dpub...'), { target: { value: 'dpub' + 'x'.repeat(100) } });
+    fireEvent.change(screen.getByPlaceholderText('Enter public passphrase (optional)'), { target: { value: PUB_PASS } });
+    fireEvent.change(screen.getByPlaceholderText('Confirm public passphrase'), { target: { value: PUB_PASS } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Watch-only Wallet' }));
+
+    expect(await screen.findByText('bad xpub')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Enter public passphrase (optional)') as HTMLInputElement).value).toBe(PUB_PASS);
+    expect((screen.getByPlaceholderText('Confirm public passphrase') as HTMLInputElement).value).toBe(PUB_PASS);
+  });
+});

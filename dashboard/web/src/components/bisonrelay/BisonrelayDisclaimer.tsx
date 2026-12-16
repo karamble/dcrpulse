@@ -2,7 +2,8 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { AlertTriangle, MessageSquare } from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
+import { Alert } from '../common/Alert';
 
 interface Props {
   onAcknowledge: () => void;
@@ -20,12 +21,8 @@ export const BisonrelayDisclaimer = ({ onAcknowledge }: Props) => {
         built on Decred. Setting it up here will run the BR client headlessly
         inside dcrpulse and bridge it to your existing dcrlnd for payments.
       </p>
-      <div className="rounded-lg bg-warning/10 border border-warning/30 p-4 space-y-2">
-        <div className="flex items-center gap-2 text-warning font-semibold text-sm">
-          <AlertTriangle className="h-4 w-4" />
-          <span>Before you continue</span>
-        </div>
-        <ul className="list-disc list-inside space-y-1 text-xs text-foreground/80">
+      <Alert tone="warning" size="lg" title="Before you continue">
+        <ul className="mt-2 list-disc list-inside space-y-1 text-xs">
           <li>Bison Relay is pre-1.0 and unaudited. Treat it as experimental.</li>
           <li>
             dcrpulse holds your BR identity key on disk in the brclientd data
@@ -40,7 +37,7 @@ export const BisonrelayDisclaimer = ({ onAcknowledge }: Props) => {
             recommended hub if one does not already exist.
           </li>
         </ul>
-      </div>
+      </Alert>
       <div className="flex justify-end">
         <button
           onClick={onAcknowledge}

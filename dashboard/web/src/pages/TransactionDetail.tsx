@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowRightLeft, ChevronLeft, FileJson, CheckCircle, Landmark } from 'lucide-react';
 import { getTransaction, TransactionDetail as TransactionDetailType } from '../services/explorerApi';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
+import { Spinner } from '../components/common/Spinner';
 import { TxTypeIcon, txTypeMeta } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
 import { InputOutputList } from '../components/explorer/InputOutputList';
@@ -51,7 +52,7 @@ export const TransactionDetail = () => {
   if (loading) {
     return (
       <div className="text-center py-20">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <Spinner className="inline-block h-12 w-12" />
         <p className="mt-4 text-muted-foreground">Loading transaction...</p>
       </div>
     );

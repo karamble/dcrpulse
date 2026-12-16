@@ -3,12 +3,14 @@
 // license that can be found in the LICENSE file.
 
 import { useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { createDexAssetWallet, type DexAsset, type DexWalletDefinition } from '../../services/dcrdexApi';
 import { CoinIcon } from './CoinIcon';
 import { DexWalletConfigForm } from './DexWalletConfigForm';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
+import { TabBar } from '../common/TabBar';
 
 interface Creatable {
   id: number;
@@ -72,6 +74,7 @@ export const DexAddWallet = ({ catalog, existingIDs, onCreated, onCancel }: Prop
       onCreated();
     } catch (e: any) {
       setErr(apiError(e, 'Wallet creation failed'));
+      setWalletPass('');
       setBusy(false);
     }
   };
@@ -134,25 +137,15 @@ export const DexAddWallet = ({ catalog, existingIDs, onCreated, onCancel }: Prop
       </div>
 
       {sel.defs.length > 1 && (
-        <nav className="flex gap-2 border-b border-border">
-          {sel.defs.map((d, i) => (
-            <button
-              key={d.type}
-              type="button"
-              onClick={() => {
-                setTypeIdx(i);
-                setConfig({});
-              }}
-              className={`px-3 py-1.5 -mb-px border-b-2 text-sm transition-colors ${
-                i === typeIdx
-                  ? 'border-primary text-primary font-semibold'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {d.tab}
-            </button>
-          ))}
-        </nav>
+        <TabBar
+          tabs={sel.defs.map((d, i) => ({ key: String(i), label: d.tab }))}
+          active={String(typeIdx)}
+          onSelect={(k) => {
+            setTypeIdx(Number(k));
+            setConfig({});
+          }}
+          size="inline"
+        />
       )}
 
       <p className="text-sm text-muted-foreground">{def.description}</p>
@@ -175,9 +168,7 @@ export const DexAddWallet = ({ catalog, existingIDs, onCreated, onCancel }: Prop
       ) : (
         <div>
           <label className="block text-xs text-muted-foreground mb-1">Wallet password</label>
-          <input
-            {...secretFieldProps}
-            type="password"
+          <SecretInput
             value={walletPass}
             onChange={(e) => setWalletPass(e.target.value)}
             className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"
@@ -187,10 +178,7 @@ export const DexAddWallet = ({ catalog, existingIDs, onCreated, onCancel }: Prop
       )}
 
       {err && (
-        <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
 
       <button

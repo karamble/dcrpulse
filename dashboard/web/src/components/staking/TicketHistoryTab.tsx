@@ -4,12 +4,15 @@
 
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowDownUp, ExternalLink, Filter, History, Search } from 'lucide-react';
+import { ArrowDownUp, ExternalLink, Filter, History, Search } from 'lucide-react';
 import { TicketRecord, TicketLifecycleStatus, listTickets } from '../../services/api';
 import { ticketStatusBadgeClass } from '../../services/ticketService';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { formatDcr } from '../../utils/amounts';
+import { timeAgo } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const ALL_STATES: TicketLifecycleStatus[] = [
   'UNMINED',
@@ -20,16 +23,6 @@ const ALL_STATES: TicketLifecycleStatus[] = [
   'EXPIRED',
   'REVOKED',
 ];
-
-const truncateHash = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}…${h.slice(-8)}` : h);
-const formatAge = (unixSec: number) => {
-  if (!unixSec) return '-';
-  const seconds = Math.floor(Date.now() / 1000 - unixSec);
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
-};
 
 const statusBadge = (status: TicketLifecycleStatus) => (
   <span className={`px-2 py-0.5 rounded text-xs font-medium ${ticketStatusBadgeClass(status)}`}>
@@ -61,10 +54,10 @@ const renderActivity = (t: TicketRecord) => {
             to={`/explorer/tx/${t.spenderHash}`}
             className="text-primary hover:underline inline-flex items-center gap-1 font-mono"
           >
-            {truncateHash(t.spenderHash)}
+            {shorten(t.spenderHash)}
             <ExternalLink className="h-3 w-3" />
           </Link>
-          {t.spenderTime > 0 && <span className="text-muted-foreground">· {formatAge(t.spenderTime)}</span>}
+          {t.spenderTime > 0 && <span className="text-muted-foreground">· {timeAgo(t.spenderTime * 1000, { maxDays: Infinity })}</span>}
         </span>
       ) : (
         <span className="text-muted-foreground">-</span>
@@ -176,10 +169,7 @@ export const TicketHistoryTab = () => {
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {!loading && filtered.length === 0 && !error && (
@@ -210,7 +200,7 @@ export const TicketHistoryTab = () => {
                       to={`/explorer/tx/${t.hash}`}
                       className="text-primary hover:underline inline-flex items-center gap-1"
                     >
-                      {truncateHash(t.hash)}
+                      {shorten(t.hash)}
                       <ExternalLink className="h-3 w-3" />
                     </Link>
                   </td>
@@ -228,7 +218,7 @@ export const TicketHistoryTab = () => {
                   <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">
                     {t.blockHeight > 0 ? (
                       <>
-                        {t.blockHeight.toLocaleString()} · {formatAge(t.blockTime)}
+                        {t.blockHeight.toLocaleString()} · {timeAgo(t.blockTime * 1000, { maxDays: Infinity })}
                       </>
                     ) : (
                       'unmined'

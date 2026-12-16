@@ -37,10 +37,11 @@ import {
   unblockInBisonrelayGC,
   upgradeBisonrelayGCVersion,
 } from '../../../services/bisonrelayApi';
-import { ConfirmActionModal } from '../BisonrelayUserSubNav';
+import { ConfirmDialog } from '../../common/ConfirmDialog';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../bisonrelayNick';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
+import { Alert } from '../../common/Alert';
 
 // GroupSubNav is the per-group sliding sidebar (mirror of
 // BisonrelayUserSubNav for contacts). Admin-only actions are gated on
@@ -154,10 +155,7 @@ export const GroupSubNav = ({
         </header>
 
         {err && (
-          <div className="m-3 p-2 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-1.5">
-            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            <span className="break-words">{err}</span>
-          </div>
+          <Alert tone="error" size="sm" className="m-3 break-words">{err}</Alert>
         )}
 
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-3">
@@ -327,11 +325,11 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'part' && (
-        <ConfirmModal
+        <ConfirmDialog
           title="Leave group?"
           body="You will no longer receive messages from this group. The other members are notified."
           confirmLabel="Leave"
-          tone="rose"
+          tone="danger"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await partBisonrelayGC(detail.id);
@@ -354,7 +352,7 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'clear-history' && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Clear chat history for ${detail.alias || detail.name}?`}
           body={`Permanently deletes your local scrollback and any inline media for this group. This CANNOT be undone. You stay a member and can keep chatting - only your local copy is removed; the other members keep theirs.`}
           confirmLabel="Delete history"
@@ -368,11 +366,10 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'upgrade' && (
-        <ConfirmModal
+        <ConfirmDialog
           title="Upgrade to v1?"
           body="v1 allows extra admins (in addition to the owner) and lets you transfer ownership. This is a one-way upgrade and all members must support v1."
           confirmLabel="Upgrade"
-          tone="primary"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await upgradeBisonrelayGCVersion(detail.id, 1);
@@ -395,11 +392,11 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'block' && (
-        <ConfirmModal
+        <ConfirmDialog
           title={`Block ${modal.nick} locally?`}
           body="Their messages stop appearing in your view. Other members still see them; this is a client-side filter only."
           confirmLabel="Block"
-          tone="rose"
+          tone="danger"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await blockInBisonrelayGC(detail.id, modal.uid);
@@ -408,11 +405,10 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'unblock' && (
-        <ConfirmModal
+        <ConfirmDialog
           title={`Unblock ${modal.nick}?`}
           body="Their messages will appear again in your view."
           confirmLabel="Unblock"
-          tone="primary"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await unblockInBisonrelayGC(detail.id, modal.uid);
@@ -421,11 +417,10 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'promote' && (
-        <ConfirmModal
+        <ConfirmDialog
           title={`Promote ${modal.nick} to admin?`}
           body="They will be able to invite, kick, and modify the group."
           confirmLabel="Promote"
-          tone="primary"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             const next = [...(detail.extra_admins ?? []), modal.uid];
@@ -435,11 +430,10 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'demote' && (
-        <ConfirmModal
+        <ConfirmDialog
           title={`Demote ${modal.nick}?`}
           body="They become a regular member and lose admin privileges."
           confirmLabel="Demote"
-          tone="primary"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             const next = (detail.extra_admins ?? []).filter((u) => u !== modal.uid);
@@ -449,11 +443,11 @@ export const GroupSubNav = ({
         />
       )}
       {modal?.kind === 'transfer-owner' && (
-        <ConfirmModal
+        <ConfirmDialog
           title={`Transfer ownership to ${modal.nick}?`}
           body="You become a regular member (still an admin). The new owner can dissolve the group. Cannot be undone without their cooperation."
           confirmLabel="Transfer"
-          tone="rose"
+          tone="danger"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await modifyBisonrelayGCOwner(detail.id, modal.uid);
@@ -533,6 +527,7 @@ const PromptModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl"
@@ -585,78 +580,3 @@ const PromptModal = ({
   );
 };
 
-// ConfirmModal: yes / no with a tone class on the confirm button.
-const ConfirmModal = ({
-  title,
-  body,
-  confirmLabel,
-  tone = 'primary',
-  onClose,
-  onConfirm,
-}: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  tone?: 'primary' | 'rose';
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-}) => {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const submit = async () => {
-    if (busy) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await onConfirm();
-      onClose();
-    } catch (e: any) {
-      setErr(apiError(e, 'Action failed'));
-      setBusy(false);
-    }
-  };
-
-  const toneClass =
-    tone === 'rose'
-      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-      : 'bg-gradient-primary text-white';
-
-  return (
-    <Modal
-      onClose={onClose}
-      busy={busy}
-      className="w-full max-w-sm rounded-xl bg-card border border-border/50 shadow-2xl"
-    >
-      <div className="p-5 pb-3 space-y-3">
-        <h3 className="text-base font-semibold">{title}</h3>
-        <p className="text-xs text-muted-foreground">{body}</p>
-        {err && (
-          <div className="flex items-start gap-2 text-xs text-destructive">
-            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            <span className="break-words">{err}</span>
-          </div>
-        )}
-      </div>
-      <div className="border-t border-border/40 p-3 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={busy}
-          className="px-3 py-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted/30 disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={submit}
-          disabled={busy}
-          className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 ${toneClass}`}
-        >
-          {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-          {confirmLabel}
-        </button>
-      </div>
-    </Modal>
-  );
-};

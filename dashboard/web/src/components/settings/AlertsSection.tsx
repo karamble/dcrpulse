@@ -7,6 +7,7 @@ import { Bell } from 'lucide-react';
 import { getAlertsSettings, saveAlertsSettings } from '../../services/api';
 import { refreshAlertsSummary } from '../../hooks/useAlerts';
 import { Toggle } from './Toggle';
+import { CardHeader } from '../common/CardHeader';
 
 const CATEGORIES: { key: string; label: string; description: string }[] = [
   { key: 'node', label: 'Node', description: 'dcrd unreachable, zero peers, stalled chain sync' },
@@ -56,18 +57,16 @@ export const AlertsSection = () => {
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
-      <div className="flex items-center gap-3">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Bell className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Alerts</h3>
-          <p className="text-sm text-muted-foreground">
+      <CardHeader
+        icon={Bell}
+        title="Alerts"
+        subtitle={
+          <>
             Disabled categories stop producing alerts entirely; active conditions in a category
             resolve when it is turned off.
-          </p>
-        </div>
-      </div>
+          </>
+        }
+      />
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="space-y-3">
         {CATEGORIES.map((c) => (

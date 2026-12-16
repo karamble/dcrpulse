@@ -2,8 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useWalletReady } from '../hooks/useWalletReady';
+import { TabBar } from '../components/common/TabBar';
 
 const tabs = [
   { path: 'purchase', label: 'Purchase' },
@@ -26,24 +27,11 @@ export const StakingPage = () => {
   return (
     <div className="space-y-6">
 
-      <nav className="flex gap-2 border-b border-border overflow-x-auto overflow-y-hidden -mx-3 px-3 sm:mx-0 sm:px-0">
-        {visibleTabs.map((tab) => {
-          const isActive = active === tab.path;
-          return (
-            <Link
-              key={tab.path}
-              to={tab.path}
-              className={`px-4 py-2 border-b-2 whitespace-nowrap shrink-0 transition-colors ${
-                isActive
-                  ? 'border-primary text-primary font-semibold'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <TabBar
+        tabs={visibleTabs.map((tab) => ({ key: tab.path, label: tab.label, to: tab.path }))}
+        active={active}
+        bleed
+      />
 
       <Outlet />
     </div>

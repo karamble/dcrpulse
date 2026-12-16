@@ -3,7 +3,6 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useRef, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
 import {
   AccountInfo,
   MixRound,
@@ -30,6 +29,7 @@ import { deriveMixerState } from '../components/privacy/mixerState';
 import { useWalletReady } from '../hooks/useWalletReady';
 import { WalletSyncGate } from '../components/common/WalletSyncGate';
 import { WatchOnlyGate } from '../components/common/WatchOnlyGate';
+import { Alert } from '../components/common/Alert';
 
 // The backend refreshes the mixpool every 15 s and keeps rounds in memory.
 const POOL_POLL_MS = 10000;
@@ -114,10 +114,7 @@ export const PrivacyPage = () => {
   return (
     <div className="space-y-5">
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {loading ? (
@@ -142,10 +139,7 @@ export const PrivacyPage = () => {
           {!running && autobuyerRunning && <AutobuyerConflict onStopped={load} />}
 
           {status.lastError && !running && (
-            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
-              <span>Last error: {status.lastError}</span>
-            </div>
+            <Alert tone="error">Last error: {status.lastError}</Alert>
           )}
 
           <MixerBalanceCards

@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -55,10 +55,10 @@ import {
   formatDCR,
   isMeaningfulDate,
   ratchetHealth,
-  relativeTime,
 } from './BisonrelayStats';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const healthMeta: Record<RatchetHealth, { label: string; cls: string }> = {
   green: { label: 'Active', cls: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10' },
@@ -69,7 +69,7 @@ const healthMeta: Record<RatchetHealth, { label: string; cls: string }> = {
 
 const pillCls = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] uppercase tracking-wide';
 
-const guardedTime = (iso?: string): string => (isMeaningfulDate(iso) ? relativeTime(iso) : '-');
+const guardedTime = (iso?: string): string => (isMeaningfulDate(iso) ? timeAgo(iso ?? '', { maxDays: Infinity }) : '-');
 
 // UserProfileView is the per-contact profile page (#feed/user/<uid>): the
 // aggregate of everything the daemon knows about one peer - identity, payment
@@ -97,7 +97,7 @@ export const UserProfileView = ({
   const [showTip, setShowTip] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [showContent, setShowContent] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [subBusy, setSubBusy] = useState(false);
   const { addListener } = useBisonrelayLive();
 
@@ -182,16 +182,6 @@ export const UserProfileView = ({
     }
   };
 
-  const copyUid = async () => {
-    try {
-      await navigator.clipboard.writeText(uid);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard needs a secure context; silently skip */
-    }
-  };
-
   const kxSince = statsContact?.first_created || contact?.first_created;
   const lastKx = statsContact?.last_completed_kx || contact?.last_completed_kx;
 
@@ -260,11 +250,11 @@ export const UserProfileView = ({
               </div>
               <button
                 type="button"
-                onClick={copyUid}
+                onClick={() => void copy(uid)}
                 title="Copy identity"
                 className="inline-flex items-center gap-1.5 max-w-full rounded px-2 py-1.5 bg-muted/20 hover:bg-muted/30 text-[10px] font-mono text-muted-foreground transition-colors"
               >
-                {copied ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
+                {isCopied() ? <Check className="h-3 w-3 shrink-0" /> : <Copy className="h-3 w-3 shrink-0" />}
                 <span className="min-w-0 break-all text-left">{uid}</span>
               </button>
               {(isMeaningfulDate(kxSince) || isMeaningfulDate(lastKx)) && (
@@ -276,7 +266,7 @@ export const UserProfileView = ({
                     isMeaningfulDate(statsContact.ratchet.last_dec_time) && (
                       <>
                         <span className="mx-1.5 opacity-50">·</span>
-                        Last activity {relativeTime(statsContact.ratchet.last_dec_time)}
+                        Last activity {timeAgo(statsContact.ratchet.last_dec_time, { maxDays: Infinity })}
                       </>
                     )}
                 </div>
@@ -359,7 +349,7 @@ export const UserProfileView = ({
           <HeroCard
             icon={Clock}
             label="Contact age"
-            value={isMeaningfulDate(kxSince) ? relativeTime(kxSince) : '-'}
+            value={isMeaningfulDate(kxSince) ? timeAgo(kxSince ?? '', { maxDays: Infinity }) : '-'}
             hint={`${statsContact?.ratchet?.nb_saved_keys ?? 0} saved keys`}
           />
         </div>

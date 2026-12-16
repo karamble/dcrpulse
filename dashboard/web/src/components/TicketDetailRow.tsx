@@ -11,6 +11,7 @@ import {
   ticketStatusBadgeClass,
 } from '../services/ticketService';
 import { MaturityBar } from './MaturityBar';
+import { shorten } from '../utils/text';
 
 interface TicketDetailRowProps {
   ticket: TicketRecord;
@@ -21,9 +22,6 @@ interface TicketDetailRowProps {
 export const TicketDetailRow = ({ ticket, voteMaturity }: TicketDetailRowProps) => {
   const label = ticketRecordStatusLabel(ticket.status, voteMaturity);
   const badgeClass = ticketStatusBadgeClass(ticket.status);
-
-  const truncateHash = (hash: string) =>
-    hash.length > 16 ? `${hash.substring(0, 8)}...${hash.substring(hash.length - 8)}` : hash;
 
   // A voted ticket whose returned funds are still maturing.
   const voteMaturing =
@@ -69,7 +67,7 @@ export const TicketDetailRow = ({ ticket, voteMaturity }: TicketDetailRowProps) 
             <span className={`px-2 py-0.5 rounded text-xs font-medium ${badgeClass}`}>{label}</span>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <code className="font-mono text-xs">{truncateHash(ticket.hash)}</code>
+            <code className="font-mono text-xs">{shorten(ticket.hash)}</code>
             {ticket.blockHeight > 0 && (
               <>
                 <span>•</span>

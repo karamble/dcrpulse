@@ -10,6 +10,9 @@ import { getRecentBlocksPaginated, BlockSummary } from '../services/explorerApi'
 import { useNavigate } from 'react-router-dom';
 import { startVisiblePoll } from '../hooks/useVisiblePoll';
 import { timeAgo } from '../utils/date';
+import { formatBytes } from '../utils/bytes';
+import { shorten } from '../utils/text';
+import { Spinner } from '../components/common/Spinner';
 
 export const ExplorerLanding = () => {
   const [recentBlocks, setRecentBlocks] = useState<BlockSummary[]>([]);
@@ -52,16 +55,6 @@ export const ExplorerLanding = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const formatHash = (hash: string) => {
-    return `${hash.substring(0, 8)}...${hash.substring(hash.length - 8)}`;
-  };
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
-
   return (
     <div className="space-y-8">
         {/* Search Bar */}
@@ -97,7 +90,7 @@ export const ExplorerLanding = () => {
 
           {loading ? (
             <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              <Spinner className="inline-block h-8 w-8" />
               <p className="mt-4 text-muted-foreground">Loading blocks...</p>
             </div>
           ) : (
@@ -123,7 +116,7 @@ export const ExplorerLanding = () => {
                         {block.height.toLocaleString()}
                       </td>
                       <td className="py-3 px-4 font-mono text-sm">
-                        {formatHash(block.hash)}
+                        {shorten(block.hash)}
                       </td>
                       <td className="py-3 px-4 text-sm text-muted-foreground">
                         {timeAgo(block.timestamp)}
@@ -135,7 +128,7 @@ export const ExplorerLanding = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right text-sm text-muted-foreground">
-                        {formatSize(block.size)}
+                        {formatBytes(block.size)}
                       </td>
                     </tr>
                   ))}

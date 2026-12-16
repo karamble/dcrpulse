@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, FlaskConical, Hourglass, ShieldAlert } from 'lucide-react';
+import { FlaskConical, Hourglass, ShieldAlert } from 'lucide-react';
 import { getDexConfig, getDexMyOrders, orderHasActiveMatches, type DexAccountStatus, type DexConfig, type DexMarket, type DexOrder } from '../../services/dcrdexApi';
 import { useDexFeed, statsFromCandles, spotToStats, type MarketStats, type MarketSpot } from './useDexFeed';
 import { useDexConn, useDexRefreshOnNotes, useDexSpots, useMMBotRun, useSeedDexSpots } from './DexLiveProvider';
@@ -21,6 +21,8 @@ import { useDexCancel } from './DexCancelOrder';
 import { useDexAccount } from './useDexAccount';
 import { mockMarkets, mockBook, mockStats, mockCandles, mockOrders } from './dexMockData';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const HOST = 'dex.decred.org:7232';
 const EMPTY_BOOK = { buys: [], sells: [], recentMatches: [] };
@@ -265,16 +267,13 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
     if (loadErr) {
       return (
         <div className="px-4">
-          <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{loadErr}</span>
-          </div>
+          <Alert tone="error" size="lg" className="break-words">{loadErr}</Alert>
         </div>
       );
     }
     return (
       <div className="min-h-[40vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
@@ -282,10 +281,9 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
   return (
     <div className="px-3 lg:px-4 space-y-3">
       {preview && (
-        <div className="flex items-center gap-2 p-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning">
-          <FlaskConical className="h-3.5 w-3.5 shrink-0" />
-          Preview mode — sample data, not connected to a DEX server. Orders are disabled.
-        </div>
+        <Alert tone="warning" size="sm" icon={FlaskConical}>
+          Preview mode - sample data, not connected to a DEX server. Orders are disabled.
+        </Alert>
       )}
 
       <DexStatsBar market={sel} stats={statsFor(sel)} connected={connected} preview={preview} />

@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Copy, Info, ShieldCheck } from 'lucide-react';
+import { Info, ShieldCheck } from 'lucide-react';
+import { CopyButton } from '../common/CopyButton';
 import {
   createDexAssetWallet,
   discoverDexAccount,
@@ -26,7 +27,10 @@ import { useDexConn, useDexRefreshOnNotes } from './DexLiveProvider';
 import { useDexBondPost } from './useDexBondPost';
 import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
+import { Spinner } from '../common/Spinner';
+import { TabBar } from '../common/TabBar';
 
 interface DexRegisterProps {
   host: string;
@@ -46,7 +50,6 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   const [feeBuffer, setFeeBuffer] = useState(0);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [tiers, setTiers] = useState(1);
-  const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const bondPost = useDexBondPost(host);
@@ -181,17 +184,14 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
     return (
       <div className="flex flex-col items-center gap-3 p-6">
         <DexServerBanner host={host} />
-        <div className="w-full max-w-2xl p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">Could not reach {host}: {loadErr}</span>
-        </div>
+        <Alert tone="error" size="lg" className="w-full max-w-2xl break-words">Could not reach {host}: {loadErr}</Alert>
       </div>
     );
   }
   if (discovering) {
     return (
       <div className="flex flex-col items-center justify-center py-16 gap-3 text-sm text-muted-foreground">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
         Checking for an existing registration on {host}...
         <DexServerBanner host={host} />
         {conn && conn.status !== 1 && (
@@ -205,7 +205,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   if (!cfg || assetID == null) {
     return (
       <div className="flex justify-center py-16">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
@@ -220,17 +220,6 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
   const connected = conn ? conn.status === 1 : cfg.connectionStatus === 1;
   const funded = !!wallet && wallet.synced && wallet.available >= target;
   const wdef = walletDefs[wtypeIdx];
-
-  const copyAddr = async () => {
-    if (!wallet?.address) return;
-    try {
-      await navigator.clipboard.writeText(wallet.address);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
 
   const selectAsset = (id: number) => {
     if (id === assetID) return;
@@ -255,6 +244,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
       await refreshWallets();
     } catch (e: any) {
       setErr(apiError(e, 'Wallet creation failed'));
+      setWpass('');
     } finally {
       setBusy(false);
     }
@@ -378,25 +368,15 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
               ) : (
                 <>
                   {walletDefs.length > 1 && (
-                    <nav className="flex gap-2 border-b border-border">
-                      {walletDefs.map((d, i) => (
-                        <button
-                          key={d.type}
-                          type="button"
-                          onClick={() => {
-                            setWtypeIdx(i);
-                            setWconfig({});
-                          }}
-                          className={`px-3 py-1.5 -mb-px border-b-2 text-sm transition-colors ${
-                            i === wtypeIdx
-                              ? 'border-primary text-primary font-semibold'
-                              : 'border-transparent text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {d.tab}
-                        </button>
-                      ))}
-                    </nav>
+                    <TabBar
+                      tabs={walletDefs.map((d, i) => ({ key: String(i), label: d.tab }))}
+                      active={String(wtypeIdx)}
+                      onSelect={(k) => {
+                        setWtypeIdx(Number(k));
+                        setWconfig({});
+                      }}
+                      size="inline"
+                    />
                   )}
                   {wdef && <p className="text-xs text-muted-foreground">{wdef.description}</p>}
                   {wdef && (
@@ -405,9 +385,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
                   {wdef && !wdef.seeded && (
                     <div>
                       <label className="block text-xs text-muted-foreground mb-1">Wallet password</label>
-                      <input
-                        {...secretFieldProps}
-                        type="password"
+                      <SecretInput
                         value={wpass}
                         onChange={(e) => setWpass(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"
@@ -440,14 +418,13 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">Deposit address</span>
                   <div className="flex items-center gap-2">
                     <code className="text-xs font-mono break-all flex-1 text-foreground">{wallet.address}</code>
-                    <button
-                      type="button"
-                      onClick={copyAddr}
-                      title="Copy address"
+                    <CopyButton
+                      text={wallet.address}
+                      label="Copy address"
+                      iconOnly
                       className="p-1.5 rounded-md hover:bg-background/60 transition-colors shrink-0"
-                    >
-                      {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-                    </button>
+                      iconClassName="h-4 w-4"
+                    />
                   </div>
                 </div>
               )}
@@ -463,10 +440,7 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
         </div>
 
         {(err || bondPost.error) && (
-          <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{err || bondPost.error}</span>
-          </div>
+          <Alert tone="error" className="break-words">{err || bondPost.error}</Alert>
         )}
 
         {/* Step 2: post the bond (once a wallet exists) */}
@@ -511,20 +485,17 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm text-warning flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>
-                Posting a bond spends real {sym} from your dex wallet on mainnet. The bond is what lets you
-                trade without an account fee: it deters spam and fake orders by holding you accountable for the
-                trades you start. Your funds are time-locked for {cfg.bondExpiryDays} days and are refundable
-                after they expire. If you back out of a trade during settlement, you are penalised: your
-                effective trading tier drops and you may have to post additional bond to restore it.
-              </span>
-            </div>
+            <Alert tone="warning">
+              Posting a bond spends real {sym} from your dex wallet on mainnet. The bond is what lets you
+              trade without an account fee: it deters spam and fake orders by holding you accountable for the
+              trades you start. Your funds are time-locked for {cfg.bondExpiryDays} days and are refundable
+              after they expire. If you back out of a trade during settlement, you are penalised: your
+              effective trading tier drops and you may have to post additional bond to restore it.
+            </Alert>
 
             {bondPost.phase === 'submitting' || bondPost.phase === 'broadcast' ? (
               <div className="flex items-center justify-center gap-3 rounded-lg bg-muted/10 border border-border/50 px-4 py-3 text-sm text-muted-foreground">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary" />
+                <Spinner className="h-4 w-4" />
                 {bondPost.phase === 'submitting'
                   ? <>Submitting bond to {host}. Waiting for it to broadcast...</>
                   : <>Bond broadcast. Waiting for {host} to register the account...</>}

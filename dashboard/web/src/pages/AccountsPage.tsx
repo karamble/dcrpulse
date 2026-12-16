@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, AlertCircle } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { AccountInfo, getAccounts } from '../services/api';
 import { AccountRow, isImportedAccount } from '../components/accounts/AccountRow';
 import { CreateAccountModal } from '../components/accounts/CreateAccountModal';
 import { RenameAccountModal } from '../components/accounts/RenameAccountModal';
 import { useWalletReady } from '../hooks/useWalletReady';
+import { Alert } from '../components/common/Alert';
 
 export const AccountsPage = () => {
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
@@ -59,10 +60,7 @@ export const AccountsPage = () => {
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       )}
 
       {loading ? (

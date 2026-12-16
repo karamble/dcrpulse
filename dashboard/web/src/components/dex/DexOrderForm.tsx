@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   getDexWallets,
   placeDexOrder,
@@ -19,6 +19,7 @@ import {
 import { fmtAmt, fmtPrice } from './dexFormat';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 // RateEncodingFactor mirrors bisonw's OrderUtil.RateEncodingFactor: the DEX
 // message rate is the conventional price scaled by 1e8 and adjusted by the
@@ -521,10 +522,7 @@ export const DexOrderForm = ({ host, market, preview = false, pick, bestBid, bes
         )}
 
         {err && (
-          <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{err}</span>
-          </div>
+          <Alert tone="error" size="sm" className="break-words">{err}</Alert>
         )}
 
         {insufficient && <p className="text-[11px] text-destructive">Not enough funds available</p>}
@@ -544,20 +542,17 @@ export const DexOrderForm = ({ host, market, preview = false, pick, bestBid, bes
             </button>
           ) : (
             <>
-              <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  {isMarketBuy ? (
-                    <>Market buy {fmtCell(receiveVal, receiveKnown, receiveEst, receiveSym)} for {fmtAmt(spendFloat, 8)} {quoteSym}.</>
-                  ) : (
-                    <>
-                      {isLimit ? 'Limit' : 'Market'} {sell ? 'sell' : 'buy'} {lots} lot{lots === 1 ? '' : 's'} ({fmtAmt(qtyEffective, 8)} {baseSym})
-                      {isLimit ? ` @ ${fmtPrice(rateEffective, market.quote)} ${quoteSym}` : ''}, receive {fmtCell(receiveVal, receiveKnown, receiveEst, receiveSym)}.
-                    </>
-                  )}{' '}
-                  Spends real funds.
-                </span>
-              </div>
+              <Alert tone="warning" size="sm">
+                {isMarketBuy ? (
+                  <>Market buy {fmtCell(receiveVal, receiveKnown, receiveEst, receiveSym)} for {fmtAmt(spendFloat, 8)} {quoteSym}.</>
+                ) : (
+                  <>
+                    {isLimit ? 'Limit' : 'Market'} {sell ? 'sell' : 'buy'} {lots} lot{lots === 1 ? '' : 's'} ({fmtAmt(qtyEffective, 8)} {baseSym})
+                    {isLimit ? ` @ ${fmtPrice(rateEffective, market.quote)} ${quoteSym}` : ''}, receive {fmtCell(receiveVal, receiveKnown, receiveEst, receiveSym)}.
+                  </>
+                )}{' '}
+                Spends real funds.
+              </Alert>
               {est && (
                 <div className="px-2.5 text-[11px] text-muted-foreground space-y-0.5">
                   <div className="flex justify-between">

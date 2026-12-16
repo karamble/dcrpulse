@@ -7,6 +7,7 @@ import { Landmark } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { BalanceSample } from '../../services/treasuryApi';
 import { getBisonrelayRates } from '../../services/bisonrelayApi';
+import { IconTile } from '../common/IconTile';
 
 const usdCompact = (v: number) =>
   new Intl.NumberFormat('en-US', {
@@ -71,9 +72,7 @@ export const TreasuryValueCard = ({ balance, series }: TreasuryValueCardProps) =
               : 'USD rate unavailable'}
           </p>
         </div>
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 shrink-0">
-          <Landmark className="h-5 w-5 text-primary" />
-        </div>
+        <IconTile icon={Landmark} />
       </div>
 
       {spark.length > 1 && (

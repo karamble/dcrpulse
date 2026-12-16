@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertCircle,
   ArrowDownToLine,
   ArrowUpToLine,
   ChevronDown,
@@ -29,12 +28,11 @@ import { OnionIcon } from './OnionIcon';
 import { ScoreMeter } from './ScoreMeter';
 import { StatusPill } from './StatusPill';
 import { formatAtoms } from '../../utils/amounts';
+import { shorten } from '../../utils/text';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const MAX_TOP_NODES = 50;
-
-const truncate = (s: string, n = 10) =>
-  s.length > 2 * n + 3 ? `${s.slice(0, n)}...${s.slice(-n)}` : s;
 
 interface StatCardProps {
   icon: React.ReactNode;
@@ -135,10 +133,7 @@ export const NetworkStats = () => {
 
   if (error && !panel) {
     return (
-      <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-        <AlertCircle className="h-4 w-4" />
-        {error}
-      </div>
+      <Alert tone="error" size="lg">{error}</Alert>
     );
   }
 
@@ -250,7 +245,7 @@ export const NetworkStats = () => {
                       {agg && (
                         <div
                           className="mt-1 max-w-[160px]"
-                          title={`Your channel — Local ${formatAtoms(agg.local)} DCR / Remote ${formatAtoms(agg.remote)} DCR`}
+                          title={`Your channel: Local ${formatAtoms(agg.local)} DCR / Remote ${formatAtoms(agg.remote)} DCR`}
                         >
                           <div className="h-1 rounded-full bg-muted/30 overflow-hidden">
                             <div
@@ -269,7 +264,7 @@ export const NetworkStats = () => {
                       )}
                     </td>
                     <td className="px-2 py-2 font-mono text-xs text-muted-foreground hidden sm:table-cell">
-                      {truncate(n.pubkey, 8)}
+                      {shorten(n.pubkey)}
                     </td>
                     {scores !== null && (
                       <td className="px-2 py-2 hidden md:table-cell">
@@ -278,7 +273,7 @@ export const NetworkStats = () => {
                         ) : scores[n.pubkey] !== undefined ? (
                           <ScoreMeter score={scores[n.pubkey]} heuristic={heuristic} />
                         ) : (
-                          <span className="text-muted-foreground">–</span>
+                          <span className="text-muted-foreground">-</span>
                         )}
                       </td>
                     )}

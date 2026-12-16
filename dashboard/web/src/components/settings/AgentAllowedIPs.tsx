@@ -8,6 +8,7 @@ import { setMCPAgentAllowedIPs } from '../../services/api';
 import { ConfigSection } from './ConfigSection';
 import { toYMDTime } from '../../utils/date';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 interface Props {
   agentId: string;
@@ -67,28 +68,28 @@ export const AgentAllowedIPs = ({ agentId, allowedIps, lastDenied, onChanged }: 
       description="Where this agent may connect from. One entry per line: a single IP or a CIDR range (e.g. 192.168.1.7 or 10.0.0.0/8, IPv4 or IPv6). Empty means any address. Behind Docker or a reverse proxy the dashboard sees the bridge or proxy address, not the agent's own - check the address shown next to Connected while the agent is online, and allow that."
     >
       {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/40 p-2 text-xs text-destructive">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> {error}
-        </div>
+        <Alert tone="error" size="sm" icon={AlertTriangle}>{error}</Alert>
       )}
 
       {lastDenied && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-warning/10 border border-warning/40 p-2 text-xs text-warning">
-          <span className="min-w-0">
-            <AlertTriangle className="h-3.5 w-3.5 inline mr-1.5 align-text-bottom" />
-            An agent using this token was denied from{' '}
-            <span className="font-mono">{lastDenied.ip}</span> at{' '}
-            {toYMDTime(new Date(lastDenied.at))}.
-          </span>
-          <button
-            type="button"
-            onClick={allowDenied}
-            disabled={busy}
-            className="shrink-0 rounded-lg bg-warning/20 px-3 py-1.5 font-medium text-warning hover:bg-warning/30 disabled:opacity-50"
-          >
-            Allow this IP
-          </button>
-        </div>
+        <Alert
+          tone="warning"
+          size="sm"
+          action={
+            <button
+              type="button"
+              onClick={allowDenied}
+              disabled={busy}
+              className="shrink-0 rounded-lg bg-warning/20 px-3 py-1.5 font-medium text-warning hover:bg-warning/30 disabled:opacity-50"
+            >
+              Allow this IP
+            </button>
+          }
+        >
+          An agent using this token was denied from{' '}
+          <span className="font-mono">{lastDenied.ip}</span> at{' '}
+          {toYMDTime(new Date(lastDenied.at))}.
+        </Alert>
       )}
 
       {!editing ? (

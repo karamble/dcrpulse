@@ -4,6 +4,7 @@
 
 import { Wallet, TrendingUp, Clock, AlertCircle, Lock } from 'lucide-react';
 import { BigAmount } from './common/BigAmount';
+import { CardHeader } from './common/CardHeader';
 
 interface AccountInfoProps {
   accountName: string;
@@ -46,15 +47,12 @@ export const AccountInfo = ({
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-          <Wallet className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Account Balance</h3>
-          <p className="text-sm text-muted-foreground">{accountName}</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Wallet}
+        title="Account Balance"
+        subtitle={accountName}
+        className="mb-6"
+      />
 
       {/* Total Balance - Use cumulativeTotal if available */}
       <div className="mb-6 p-4 rounded-lg bg-primary/5 border border-primary/10">

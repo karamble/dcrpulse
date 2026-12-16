@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { ComponentType, useCallback, useEffect, useRef, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import {
   Activity,
@@ -56,11 +56,12 @@ import {
   getBisonrelayStatsPosts,
 } from '../../services/bisonrelayApi';
 import { avatarDataUrl } from './bisonrelayAvatar';
-import { ConfirmActionModal } from './BisonrelayUserSubNav';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { formatBytes } from '../../utils/bytes';
 import { BrSidebar } from './BrSidebar';
 import { apiError } from '../../utils/apiError';
 import { displayStatsNick } from './bisonrelayNick';
+import { Alert } from '../common/Alert';
 
 type Section = 'overview' | 'payments' | 'network' | 'contacts' | 'content';
 
@@ -89,7 +90,7 @@ export const formatDCR = (matoms: number, digits = 4): string => {
 };
 
 const formatNs = (ns: number): string => {
-  if (!ns) return '–';
+  if (!ns) return '-';
   if (ns < 1e3) return `${ns}ns`;
   if (ns < 1e6) return `${(ns / 1e3).toFixed(1)}µs`;
   if (ns < 1e9) return `${(ns / 1e6).toFixed(1)}ms`;
@@ -103,18 +104,6 @@ const formatDuration = (sec: number): string => {
   const days = Math.floor(sec / 86400);
   const hours = Math.floor((sec % 86400) / 3600);
   return `${days}d ${hours}h`;
-};
-
-export const relativeTime = (iso?: string): string => {
-  if (!iso) return '–';
-  const t = Date.parse(iso);
-  if (!t || Number.isNaN(t) || t < 0) return '–';
-  const now = Date.now();
-  const delta = Math.max(0, Math.floor((now - t) / 1000));
-  if (delta < 60) return 'just now';
-  if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
-  if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
-  return `${Math.floor(delta / 86400)}d ago`;
 };
 
 // Treat dates within a day of the epoch as zero. BR serialises uninitialized
@@ -319,10 +308,7 @@ const Loading = ({ what }: { what: string }) => (
 );
 
 const ErrorBanner = ({ msg }: { msg: string }) => (
-  <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-    <span className="break-words">{msg}</span>
-  </div>
+  <Alert tone="error" className="break-words">{msg}</Alert>
 );
 
 export const HeroCard = ({
@@ -492,7 +478,7 @@ const OverviewView = () => {
         <HeroCard
           icon={Wifi}
           label="Uptime"
-          value={uptime > 0 ? formatDuration(uptime) : '–'}
+          value={uptime > 0 ? formatDuration(uptime) : '-'}
           hint={
             data.rmq_p50_ns > 0
               ? `p50 RTT ${formatNs(data.rmq_p50_ns)}`
@@ -546,7 +532,7 @@ const OverviewView = () => {
                 LN node
               </div>
               <div className="font-mono break-all text-[11px] text-foreground/90">
-                {data.server_node || '–'}
+                {data.server_node || '-'}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
@@ -564,8 +550,8 @@ const OverviewView = () => {
                 </div>
                 <div className="font-mono text-foreground/90">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
-                    ? relativeTime(data.connected_at)
-                    : '–'}
+                    ? timeAgo(data.connected_at, { maxDays: Infinity })
+                    : '-'}
                 </div>
               </div>
             </div>
@@ -767,7 +753,7 @@ const PaymentsView = () => {
       )}
 
       {clearUid && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={`Reset payment stats for ${
             data.users.find((u) => u.uid === clearUid)?.nick || clearUid.slice(0, 12)
           }?`}
@@ -791,7 +777,7 @@ export const PaymentBreakdownDetail = ({
   breakdowns: BisonrelayPayStatsBreakdown[];
 }) => {
   // Split into "sent" (positive cost we paid out) and "received" (negative
-  // values in BR's convention) — but BR's PayStatsSummary uses positive
+  // values in BR's convention) - but BR's PayStatsSummary uses positive
   // totals for both, with the prefix being the payment-event class. We
   // surface them as a single ranked list keyed by abs(total) since the
   // prefix string already tells the user the direction.
@@ -851,7 +837,7 @@ const NetworkView = () => {
                 LN node pubkey
               </div>
               <div className="font-mono text-[11px] text-foreground/90 break-all">
-                {data.server_node || '–'}
+                {data.server_node || '-'}
               </div>
             </div>
             {data.recommended_peer && (
@@ -879,8 +865,8 @@ const NetworkView = () => {
                 </div>
                 <div className="text-sm font-mono">
                   {data.connected_at && isMeaningfulDate(data.connected_at)
-                    ? relativeTime(data.connected_at)
-                    : '–'}
+                    ? timeAgo(data.connected_at, { maxDays: Infinity })
+                    : '-'}
                 </div>
               </div>
             </div>
@@ -1047,7 +1033,7 @@ const BlockedContactsCard = () => {
                     {b.uid.slice(0, 16)}...
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-0.5">
-                    Blocked {relativeTime(b.blockedAt)}
+                    Blocked {timeAgo(b.blockedAt, { maxDays: Infinity })}
                   </div>
                 </div>
                 <button
@@ -1064,7 +1050,7 @@ const BlockedContactsCard = () => {
       )}
 
       {confirmUid && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title="Unblock contact"
           body={`Unblock ${confirmUid.slice(0, 16)}...? This briefly reconnects Bison Relay so the change takes effect. It only clears your block list - the other person must also unblock you, and a new invite + key exchange is required to reconnect.`}
           confirmLabel="Unblock"
@@ -1164,15 +1150,15 @@ const ContactsView = () => {
                       {displayStatsNick(c)}
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
-                      KX since {relativeTime(c.first_created)}
+                      KX since {timeAgo(c.first_created, { maxDays: Infinity })}
                     </div>
                   </div>
                   <span className="text-[10px] text-muted-foreground font-mono tabular-nums text-right whitespace-nowrap">
                     {c.ratchet && isMeaningfulDate(c.ratchet.last_enc_time) && (
-                      <span className="block">sent {relativeTime(c.ratchet.last_enc_time)}</span>
+                      <span className="block">sent {timeAgo(c.ratchet.last_enc_time ?? '', { maxDays: Infinity })}</span>
                     )}
                     {c.ratchet && isMeaningfulDate(c.ratchet.last_dec_time) && (
-                      <span className="block">heard {relativeTime(c.ratchet.last_dec_time)}</span>
+                      <span className="block">heard {timeAgo(c.ratchet.last_dec_time ?? '', { maxDays: Infinity })}</span>
                     )}
                     {(c.ratchet?.nb_saved_keys ?? 0) > 0 && (
                       <span className="block text-amber-400">
@@ -1203,7 +1189,7 @@ const ContactsView = () => {
 
       {openContact && (
         <SectionCard
-          title={`Ratchet details — ${displayStatsNick(openContact)}`}
+          title={`Ratchet details: ${displayStatsNick(openContact)}`}
           icon={Hash}
           action={
             <button
@@ -1228,32 +1214,32 @@ const RatchetDetail = ({ contact }: { contact: BisonrelayStatsContact }) => {
     <div className="grid grid-cols-2 gap-3 text-xs">
       <Detail label="Identity" mono>{contact.uid}</Detail>
       <Detail label="Ignored">{contact.ignored ? 'Yes' : 'No'}</Detail>
-      <Detail label="KX since">{relativeTime(contact.first_created)}</Detail>
+      <Detail label="KX since">{timeAgo(contact.first_created, { maxDays: Infinity })}</Detail>
       <Detail label="Last completed KX">
         {isMeaningfulDate(contact.last_completed_kx)
-          ? relativeTime(contact.last_completed_kx)
-          : '–'}
+          ? timeAgo(contact.last_completed_kx, { maxDays: Infinity })
+          : '-'}
       </Detail>
       <Detail label="Last handshake attempt">
         {isMeaningfulDate(contact.last_handshake_attempt)
-          ? relativeTime(contact.last_handshake_attempt!)
-          : '–'}
+          ? timeAgo(contact.last_handshake_attempt!, { maxDays: Infinity })
+          : '-'}
       </Detail>
-      <Detail label="Saved keys">{r ? `${r.nb_saved_keys}` : '–'}</Detail>
-      <Detail label="Will ratchet">{r ? (r.will_ratchet ? 'Yes' : 'No') : '–'}</Detail>
+      <Detail label="Saved keys">{r ? `${r.nb_saved_keys}` : '-'}</Detail>
+      <Detail label="Will ratchet">{r ? (r.will_ratchet ? 'Yes' : 'No') : '-'}</Detail>
       <Detail label="Last encrypted">
         {r?.last_enc_time && isMeaningfulDate(r.last_enc_time)
-          ? relativeTime(r.last_enc_time)
-          : '–'}
+          ? timeAgo(r.last_enc_time, { maxDays: Infinity })
+          : '-'}
       </Detail>
       <Detail label="Last decrypted">
         {r?.last_dec_time && isMeaningfulDate(r.last_dec_time)
-          ? relativeTime(r.last_dec_time)
-          : '–'}
+          ? timeAgo(r.last_dec_time, { maxDays: Infinity })
+          : '-'}
       </Detail>
-      <Detail label="Send RV" mono>{r?.send_rv_plain || '–'}</Detail>
-      <Detail label="Recv RV" mono>{r?.recv_rv_plain || '–'}</Detail>
-      <Detail label="Drain RV" mono>{r?.drain_rv_plain || '–'}</Detail>
+      <Detail label="Send RV" mono>{r?.send_rv_plain || '-'}</Detail>
+      <Detail label="Recv RV" mono>{r?.recv_rv_plain || '-'}</Detail>
+      <Detail label="Drain RV" mono>{r?.drain_rv_plain || '-'}</Detail>
     </div>
   );
 };
@@ -1363,11 +1349,11 @@ const ContentView = () => {
                       {p.title || '(untitled post)'}
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
-                      Published {relativeTime(p.date)}
+                      Published {timeAgo(p.date, { maxDays: Infinity })}
                       {p.last_status_ts && isMeaningfulDate(p.last_status_ts) && (
                         <>
                           <span className="mx-1.5 opacity-50">·</span>
-                          Last activity {relativeTime(p.last_status_ts)}
+                          Last activity {timeAgo(p.last_status_ts, { maxDays: Infinity })}
                         </>
                       )}
                     </div>

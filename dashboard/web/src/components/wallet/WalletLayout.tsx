@@ -4,6 +4,7 @@ import { LayoutDashboard, ArrowLeftRight, Settings, Users, UsersRound, ShieldChe
 import { listWallets } from '../../services/api';
 import { WalletSetup } from '../WalletSetup';
 import { WalletSelection } from '../../pages/WalletSelection';
+import { Spinner } from '../common/Spinner';
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-3 px-3 py-2 rounded-lg transition-colors shrink-0 whitespace-nowrap ${
@@ -46,7 +47,7 @@ export const WalletLayout = () => {
   if (gate === 'loading') {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" />
+        <Spinner className="inline-block h-12 w-12" />
       </div>
     );
   }

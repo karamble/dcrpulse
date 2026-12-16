@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { TxInput, TxOutput } from '../../services/explorerApi';
-import { CopyButton } from './CopyButton';
+import { CopyButton } from '../common/CopyButton';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 

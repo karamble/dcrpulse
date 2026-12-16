@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import type { DexConfigOption } from '../../services/dcrdexApi';
+import { SecretInput } from '../common/SecretInput';
 
 interface Props {
   opts: DexConfigOption[];
@@ -38,20 +39,20 @@ export const DexWalletConfigForm = ({ opts, values, onChange }: Props) => {
             </label>
           );
         }
-        const type = o.noEcho ? 'password' : o.isDate ? 'date' : 'text';
+        const field = {
+          value: val,
+          placeholder: o.default,
+          onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(o.key, e.target.value),
+          className:
+            'w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary',
+        };
         return (
           <div key={o.key}>
             <label className="block text-xs text-muted-foreground mb-1">
               {o.displayName}
               {o.required && <span className="text-destructive"> *</span>}
             </label>
-            <input
-              type={type}
-              value={val}
-              placeholder={o.default}
-              onChange={(e) => onChange(o.key, e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"
-            />
+            {o.noEcho ? <SecretInput {...field} /> : <input type={o.isDate ? 'date' : 'text'} {...field} />}
             {o.description && <p className="text-[11px] text-muted-foreground mt-1">{o.description}</p>}
           </div>
         );

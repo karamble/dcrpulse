@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Wallet, X } from 'lucide-react';
+import { Wallet, X } from 'lucide-react';
 import {
   getDexWallets,
   getMMAvailableBalances,
@@ -18,6 +18,8 @@ import { CoinIcon } from './CoinIcon';
 import { fmtAmt } from './dexFormat';
 import { toAtoms } from './dexMMConfig';
 import { suggestedAllocation, autoRebalanceSettings } from './dexMMAlloc';
+import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 // DexMMFundingDialog collects the allocation for starting a bot. Per v1.0.6,
 // allocation is supplied at start time (mm.StartConfig), not stored in the bot
@@ -194,56 +196,51 @@ export const DexMMFundingDialog = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl border border-border bg-card p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold flex items-center gap-2">
-            <Wallet className="h-4 w-4 text-primary" />
-            Fund {market.base}/{market.quote} bot
-          </h3>
-          <button type="button" onClick={onCancel} className="p-1 rounded hover:bg-muted/20 text-muted-foreground">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          {suggested
-            ? 'Suggested amounts cover the bot’s orders, reserves and fees. Adjust if needed. Starting trades real funds.'
-            : 'Set how much to reserve for this bot. Starting places orders and trades real funds.'}
-        </p>
-
-        <div className="space-y-3">
-          <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">DEX allocation</div>
-          <div className="grid grid-cols-2 gap-3">{dexIDs.map((id) => field('dex', id))}</div>
-          {needsCex && cexIDs.length > 0 && (
-            <>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">CEX allocation</div>
-              <div className="grid grid-cols-2 gap-3">{cexIDs.map((id) => field('cex', id))}</div>
-            </>
-          )}
-        </div>
-
-        {(err || error) && (
-          <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{err ?? error}</span>
-          </div>
-        )}
-
-        <div className="flex gap-2 justify-end">
-          <button type="button" onClick={onCancel} className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={confirm}
-            className="px-4 py-2 rounded-lg bg-success/90 text-white text-sm font-medium hover:bg-success disabled:opacity-50"
-          >
-            {busy ? 'Starting...' : 'Start bot'}
-          </button>
-        </div>
+    <Modal onClose={onCancel} className="w-full max-w-md rounded-xl border border-border bg-card p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold flex items-center gap-2">
+          <Wallet className="h-4 w-4 text-primary" />
+          Fund {market.base}/{market.quote} bot
+        </h3>
+        <button type="button" onClick={onCancel} className="p-1 rounded hover:bg-muted/20 text-muted-foreground">
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      <p className="text-xs text-muted-foreground">
+        {suggested
+          ? 'Suggested amounts cover the bot’s orders, reserves and fees. Adjust if needed. Starting trades real funds.'
+          : 'Set how much to reserve for this bot. Starting places orders and trades real funds.'}
+      </p>
+
+      <div className="space-y-3">
+        <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">DEX allocation</div>
+        <div className="grid grid-cols-2 gap-3">{dexIDs.map((id) => field('dex', id))}</div>
+        {needsCex && cexIDs.length > 0 && (
+          <>
+            <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">CEX allocation</div>
+            <div className="grid grid-cols-2 gap-3">{cexIDs.map((id) => field('cex', id))}</div>
+          </>
+        )}
+      </div>
+
+      {(err || error) && (
+        <Alert tone="error" size="sm" className="break-words">{err ?? error}</Alert>
+      )}
+
+      <div className="flex gap-2 justify-end">
+        <button type="button" onClick={onCancel} className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10">
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={confirm}
+          className="px-4 py-2 rounded-lg bg-success/90 text-white text-sm font-medium hover:bg-success disabled:opacity-50"
+        >
+          {busy ? 'Starting...' : 'Start bot'}
+        </button>
+      </div>
+    </Modal>
   );
 };

@@ -7,7 +7,8 @@ import { AlertCircle, CheckCircle2, KeyRound, Loader2, X } from 'lucide-react';
 import { apiError } from '../../utils/apiError';
 import { getDexStatus } from '../../services/dcrdexApi';
 import { getLightningStatus, unlockLightning } from '../../services/lightningApi';
-import { secretFieldProps } from '../../utils/secretField';
+import { Modal } from '../common/Modal';
+import { SecretInput } from '../common/SecretInput';
 
 interface ChangePassphraseModalProps {
   isOpen: boolean;
@@ -134,6 +135,10 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
     } catch (err: any) {
       const msg = apiError(err, 'Failed to change passphrase');
       setError(msg);
+      setOldPass('');
+      setNewPass('');
+      setConfirm('');
+      setDexAppPass('');
     } finally {
       setSubmitting(false);
     }
@@ -149,222 +154,215 @@ export const ChangePassphraseModal = ({ isOpen, onSubmit, onClose }: ChangePassp
       setLnPhase('unlocked');
     } catch (err: any) {
       setLnError(apiError(err, 'Unlock failed'));
+      setLnManualPass('');
     } finally {
       setLnBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-md mx-4 rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-primary" />
-            Change Private Passphrase
-          </h3>
-          <button
-            onClick={handleClose}
-            disabled={submitting}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+    <Modal
+      onClose={handleClose}
+      busy={submitting || lnBusy}
+      className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
+    >
+      <div className="flex items-center justify-between p-6 border-b border-border/50">
+        <h3 className="text-lg font-semibold flex items-center gap-2">
+          <KeyRound className="h-5 w-5 text-primary" />
+          Change Private Passphrase
+        </h3>
+        <button
+          onClick={handleClose}
+          disabled={submitting}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {step === 'ln' && (
-          <div className="p-6 space-y-4">
-            <p className="text-sm text-success flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>Private passphrase changed.</span>
-            </p>
-
-            {lnPhase === 'waiting' && (
-              <div className="flex items-start gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
-                <span>
-                  Restarting the Lightning node to re-key its macaroons, then unlocking it with the
-                  new passphrase…
-                </span>
-              </div>
-            )}
-
-            {lnPhase === 'unlocked' && (
-              <>
-                <p className="text-sm text-success flex items-start gap-2">
-                  <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span>Lightning unlocked with the new passphrase.</span>
-                </p>
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm"
-                  >
-                    Done
-                  </button>
-                </div>
-              </>
-            )}
-
-            {lnPhase === 'manual' && (
-              <form onSubmit={handleManualUnlock} className="space-y-4">
-                <div>
-                  <label className="block text-sm text-muted-foreground mb-1">
-                    Wallet passphrase
-                  </label>
-                  <input
-                    {...secretFieldProps}
-                    type="password"
-                    minLength={8}
-                    autoFocus
-                    value={lnManualPass}
-                    onChange={(e) => setLnManualPass(e.target.value)}
-                    disabled={lnBusy}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Automatic unlock failed; enter the new passphrase to unlock the Lightning node.
-                  </p>
-                </div>
-                {lnError && (
-                  <div className="flex items-start gap-2 text-sm text-destructive">
-                    <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                    <span>{lnError}</span>
-                  </div>
-                )}
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={lnBusy}
-                    className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
-                  >
-                    Close — unlock later
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={lnManualPass.length < 8 || lnBusy}
-                    className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {lnBusy ? 'Unlocking…' : 'Unlock'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {lnPhase === 'timeout' && (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  The Lightning node is still restarting. It can be unlocked later from the
-                  Lightning page with the new passphrase.
-                </p>
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm"
-                  >
-                    Close
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {step === 'form' && (
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Rotate the wallet's private (signing) passphrase. The new passphrase will be required
-            for all future ticket purchases, transaction signing, and unlock operations.
+      {step === 'ln' && (
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-success flex items-start gap-2">
+            <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>Private passphrase changed.</span>
           </p>
 
-          <div>
-            <label className="block text-sm text-muted-foreground mb-1">Current passphrase</label>
-            <input
-              {...secretFieldProps}
-              type="password"
-              value={oldPass}
-              onChange={(e) => setOldPass(e.target.value)}
-              disabled={submitting}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
-          </div>
+          {lnPhase === 'waiting' && (
+            <div className="flex items-start gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
+              <span>
+                Restarting the Lightning node to re-key its macaroons, then unlocking it with the
+                new passphrase…
+              </span>
+            </div>
+          )}
 
-          <div>
-            <label className="block text-sm text-muted-foreground mb-1">New passphrase</label>
-            <input
-              {...secretFieldProps}
-              type="password"
-              minLength={8}
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              disabled={submitting}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
-            {tooShort && <p className="text-xs text-destructive mt-1">Must be at least 8 characters.</p>}
-          </div>
-
-          <div>
-            <label className="block text-sm text-muted-foreground mb-1">Confirm new passphrase</label>
-            <input
-              {...secretFieldProps}
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              disabled={submitting}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
-            {mismatch && <p className="text-xs text-destructive mt-1">New passphrases do not match.</p>}
-          </div>
-
-          {dexLocked && (
-            <div>
-              <label className="block text-sm text-muted-foreground mb-1">DCRDEX app password</label>
-              <input
-                {...secretFieldProps}
-                type="password"
-                value={dexAppPass}
-                onChange={(e) => setDexAppPass(e.target.value)}
-                disabled={submitting}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-              />
-              <p className="text-xs text-muted-foreground mt-1">
-                DCRDEX is locked and also stores the wallet passphrase. Enter the app password
-                chosen at DCRDEX setup (not the wallet passphrase) to propagate the change to
-                DCRDEX; it stays locked afterwards.
+          {lnPhase === 'unlocked' && (
+            <>
+              <p className="text-sm text-success flex items-start gap-2">
+                <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>Lightning unlocked with the new passphrase.</span>
               </p>
-            </div>
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm"
+                >
+                  Done
+                </button>
+              </div>
+            </>
           )}
 
-          {error && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
+          {lnPhase === 'manual' && (
+            <form onSubmit={handleManualUnlock} className="space-y-4">
+              <div>
+                <label className="block text-sm text-muted-foreground mb-1">
+                  Wallet passphrase
+                </label>
+                <SecretInput
+                  minLength={8}
+                  autoFocus
+                  value={lnManualPass}
+                  onChange={(e) => setLnManualPass(e.target.value)}
+                  disabled={lnBusy}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Automatic unlock failed; enter the new passphrase to unlock the Lightning node.
+                </p>
+              </div>
+              {lnError && (
+                <div className="flex items-start gap-2 text-sm text-destructive">
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <span>{lnError}</span>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={lnBusy}
+                  className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
+                >
+                  Close and unlock later
+                </button>
+                <button
+                  type="submit"
+                  disabled={lnManualPass.length < 8 || lnBusy}
+                  className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {lnBusy ? 'Unlocking…' : 'Unlock'}
+                </button>
+              </div>
+            </form>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={handleClose}
+          {lnPhase === 'timeout' && (
+            <>
+              <p className="text-sm text-muted-foreground">
+                The Lightning node is still restarting. It can be unlocked later from the
+                Lightning page with the new passphrase.
+              </p>
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm"
+                >
+                  Close
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {step === 'form' && (
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Rotate the wallet's private (signing) passphrase. The new passphrase will be required
+          for all future ticket purchases, transaction signing, and unlock operations.
+        </p>
+
+        <div>
+          <label className="block text-sm text-muted-foreground mb-1">Current passphrase</label>
+          <SecretInput
+            value={oldPass}
+            onChange={(e) => setOldPass(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm text-muted-foreground mb-1">New passphrase</label>
+          <SecretInput
+            minLength={8}
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+          />
+          {tooShort && <p className="text-xs text-destructive mt-1">Must be at least 8 characters.</p>}
+        </div>
+
+        <div>
+          <label className="block text-sm text-muted-foreground mb-1">Confirm new passphrase</label>
+          <SecretInput
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+          />
+          {mismatch && <p className="text-xs text-destructive mt-1">New passphrases do not match.</p>}
+        </div>
+
+        {dexLocked && (
+          <div>
+            <label className="block text-sm text-muted-foreground mb-1">DCRDEX app password</label>
+            <SecretInput
+              value={dexAppPass}
+              onChange={(e) => setDexAppPass(e.target.value)}
               disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? 'Changing…' : 'Change passphrase'}
-            </button>
+              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              DCRDEX is locked and also stores the wallet passphrase. Enter the app password
+              chosen at DCRDEX setup (not the wallet passphrase) to propagate the change to
+              DCRDEX; it stays locked afterwards.
+            </p>
           </div>
-        </form>
         )}
-      </div>
-    </div>
+
+        {error && (
+          <div className="flex items-start gap-2 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={submitting}
+            className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? 'Changing…' : 'Change passphrase'}
+          </button>
+        </div>
+      </form>
+      )}
+    </Modal>
   );
 };

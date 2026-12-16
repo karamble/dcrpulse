@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 import {
   Agenda,
   AgendaVotes,
@@ -15,6 +15,7 @@ import {
 import { PassphraseModal } from '../wallet/PassphraseModal';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 const statusColor = (status: string) => {
   switch (status) {
@@ -323,10 +324,7 @@ export const ConsensusTab = () => {
 
   if (error) {
     return (
-      <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-        <AlertCircle className="h-4 w-4" />
-        {error}
-      </div>
+      <Alert tone="error" size="lg">{error}</Alert>
     );
   }
 

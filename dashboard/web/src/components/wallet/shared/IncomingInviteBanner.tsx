@@ -13,6 +13,7 @@ import {
   getMsigPending,
 } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
+import { IconTile } from '../../common/IconTile';
 
 // IncomingInviteBanner surfaces shared-wallet invitations waiting for an
 // answer, plus rosters that need a wallet switch to finish importing.
@@ -94,9 +95,7 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
           className="p-4 rounded-xl bg-gradient-card border border-primary/30"
         >
           <div className="flex items-start gap-3 flex-wrap">
-            <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-              <UserPlus className="h-4 w-4 text-primary" />
-            </div>
+            <IconTile icon={UserPlus} size="sm" />
             <div className="flex-1 min-w-0">
               {item.kind === 'invite' ? (
                 <>

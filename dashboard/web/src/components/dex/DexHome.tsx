@@ -7,6 +7,7 @@ import { getDexExchanges, type DexExchange } from '../../services/dcrdexApi';
 import { DexLiveProvider } from './DexLiveProvider';
 import { DexRegister } from './DexRegister';
 import { DexShell, type DexTab } from './DexShell';
+import { Spinner } from '../common/Spinner';
 
 // The canonical mainnet DEX server.
 const MAINNET_DEX = 'dex.decred.org:7232';
@@ -42,7 +43,7 @@ export const DexHome = ({ onLock }: DexHomeProps) => {
     <DexLiveProvider>
       {exchanges === null ? (
         <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+          <Spinner className="h-8 w-8" />
         </div>
       ) : registered || forcedTab ? (
         <DexShell initialTab={forcedTab ?? 'trade'} onLocked={onLock} />

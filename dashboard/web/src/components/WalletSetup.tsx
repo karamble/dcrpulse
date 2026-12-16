@@ -9,7 +9,11 @@ import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { SeedEntry } from './wallet/SeedEntry';
 import { apiError } from '../utils/apiError';
-import { secretFieldProps } from '../utils/secretField';
+import { useClipboard } from '../hooks/useClipboard';
+import { Alert } from './common/Alert';
+import { SecretInput } from './common/SecretInput';
+import { Spinner } from './common/Spinner';
+import { CardHeader } from './common/CardHeader';
 
 interface WalletSetupProps {
   // onComplete replaces the default redirect to /wallet (used when embedded in
@@ -64,7 +68,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   const [seedBackupConfirmed, setSeedBackupConfirmed] = useState(false);
   const [confirmWords, setConfirmWords] = useState<Record<number, string>>({});
   const [randomWordIndices, setRandomWordIndices] = useState<number[]>([]);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [showPublicPass, setShowPublicPass] = useState(false);
   const [showPrivatePass, setShowPrivatePass] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,18 +152,9 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     }
   };
 
-  const copySeedToClipboard = async () => {
-    // Only flag success if the write actually happened: over a non-secure
-    // context navigator.clipboard is undefined, and claiming the seed was
-    // copied when it was not is the worst place to be wrong.
-    try {
-      await navigator.clipboard.writeText(seedMnemonic);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy the seed:', err);
-    }
-  };
+  // useClipboard flags success only once the write happened, so a seed is never
+  // shown as copied over a non-secure context where the clipboard is missing.
+  const copySeedToClipboard = () => void copy(seedMnemonic);
 
   const getPassphraseStrength = (pass: string): { strength: string; color: string; width: string } => {
     if (pass.length === 0) return { strength: '', color: 'bg-muted', width: 'w-0' };
@@ -206,9 +201,26 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     return true;
   };
 
+  const clearPassphrases = () => {
+    setPublicPassphrase('');
+    setPrivatePassphrase('');
+    setConfirmPublicPass('');
+    setConfirmPrivatePass('');
+  };
+
   const handleCreateWallet = async () => {
     const isWatchOnly = mode === 'watchonly';
     const failureStep: WizardStep = isWatchOnly ? 'watchonly' : mode === 'restore' ? 'passphrases' : 'confirm';
+    // A failure clears the private passphrase, which a retry must enter again.
+    // The optional public one stays, so a retry cannot silently drop it, and
+    // create mode retries from the seed check, which re-sends both.
+    const failed = () => {
+      if (failureStep !== 'confirm') {
+        setPrivatePassphrase('');
+        setConfirmPrivatePass('');
+      }
+      setStep(failureStep);
+    };
     try {
       setError(null);
 
@@ -230,10 +242,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         setStep('success');
         setSeedMnemonic('');
         setSeedHex('');
-        setPublicPassphrase('');
-        setPrivatePassphrase('');
-        setConfirmPublicPass('');
-        setConfirmPrivatePass('');
+        clearPassphrases();
         setConfirmWords({});
         // Any further accounts selected from the device file import now,
         // spaced for the importxpub rate limit (one call per 30s); each
@@ -267,11 +276,11 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         }, 2000);
       } else {
         setError(response.message || 'Failed to create wallet');
-        setStep(failureStep);
+        failed();
       }
     } catch (err: any) {
       setError(apiError(err, 'Failed to create wallet. Please try again.'));
-      setStep(failureStep);
+      failed();
     }
   };
 
@@ -309,7 +318,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   if (!walletsLoaded) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" />
+        <Spinner className="inline-block h-12 w-12" />
       </div>
     );
   }
@@ -433,19 +442,13 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 Enter the seed phrase from your existing Decred wallet. The dashboard will rescan the blockchain to rebuild your address history.
               </p>
 
-              <div className="bg-warning/10 border border-warning/20 rounded-lg p-4 text-left space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-                  <div className="space-y-2 text-sm">
-                    <p className="font-semibold text-warning">What to expect</p>
-                    <ul className="space-y-1 text-muted-foreground">
-                      <li>• Decred seeds are 33 words. Or paste the raw hex (32 bytes) if you have that instead.</li>
-                      <li>• After restore, dcrwallet rescans the chain from genesis - this can take a while.</li>
-                      <li>• Keep the dashboard running during the rescan.</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
+              <Alert tone="warning" size="lg" icon={AlertCircle} title="What to expect" className="text-left">
+                <ul className="mt-2 space-y-1">
+                  <li>• Decred seeds are 33 words. Or paste the raw hex (32 bytes) if you have that instead.</li>
+                  <li>• After restore, dcrwallet rescans the chain from genesis - this can take a while.</li>
+                  <li>• Keep the dashboard running during the rescan.</li>
+                </ul>
+              </Alert>
 
               <div className="flex gap-4">
                 <button
@@ -473,15 +476,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Restore Seed Entry Step */}
           {step === 'restore-seed' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Key className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Enter your seed</h2>
-                  <p className="text-sm text-muted-foreground">Words or hex - paste supported.</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Key}
+                variant="section"
+                title="Enter your seed"
+                subtitle="Words or hex - paste supported."
+              />
 
               <SeedEntry
                 onValidSeedHex={(hex) => {
@@ -530,20 +530,14 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 Let's create your Decred wallet. You'll receive a 33-word seed phrase that can recover your wallet.
               </p>
 
-              <div className="bg-warning/10 border border-warning/20 rounded-lg p-4 text-left space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-                  <div className="space-y-2 text-sm">
-                    <p className="font-semibold text-warning">Important Security Information</p>
-                    <ul className="space-y-1 text-muted-foreground">
-                      <li>• Your seed phrase is the ONLY way to recover your wallet</li>
-                      <li>• Write it down on paper and store it securely offline</li>
-                      <li>• Never share your seed phrase with anyone</li>
-                      <li>• You'll need to confirm your backup before proceeding</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
+              <Alert tone="warning" size="lg" icon={AlertCircle} title="Important Security Information" className="text-left">
+                <ul className="mt-2 space-y-1">
+                  <li>• Your seed phrase is the ONLY way to recover your wallet</li>
+                  <li>• Write it down on paper and store it securely offline</li>
+                  <li>• Never share your seed phrase with anyone</li>
+                  <li>• You'll need to confirm your backup before proceeding</li>
+                </ul>
+              </Alert>
 
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
                 <button
@@ -568,15 +562,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Generate Seed Step */}
           {step === 'generate' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Key className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Your Seed Phrase</h2>
-                  <p className="text-sm text-muted-foreground">33-word recovery phrase</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Key}
+                variant="section"
+                title="Your Seed Phrase"
+                subtitle="33-word recovery phrase"
+              />
 
               <div className="bg-muted/20 border border-border rounded-lg p-6">
                 <div className="grid grid-cols-3 gap-3">
@@ -593,7 +584,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 onClick={copySeedToClipboard}
                 className="w-full flex items-center justify-center gap-2 py-2 px-4 border border-border rounded-lg hover:bg-background/50 transition-colors"
               >
-                {copied ? (
+                {isCopied() ? (
                   <>
                     <Check className="h-4 w-4 text-green-500" />
                     <span>Copied!</span>
@@ -646,15 +637,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Set Passphrases Step */}
           {step === 'passphrases' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Lock className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Set Passphrases</h2>
-                  <p className="text-sm text-muted-foreground">Encrypt your wallet with strong passphrases</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Lock}
+                variant="section"
+                title="Set Passphrases"
+                subtitle="Encrypt your wallet with strong passphrases"
+              />
 
               <div className="bg-muted/20 border border-border/30 rounded-lg p-4 mb-4">
                 <div className="flex items-start gap-2">
@@ -677,9 +665,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   <label className="text-sm font-medium">Public Passphrase <span className="text-muted-foreground">(Optional)</span></label>
                   <p className="text-xs text-muted-foreground">Encrypts wallet database for viewing. Leave empty for no encryption.</p>
                   <div className="relative">
-                    <input
-                      {...secretFieldProps}
-                      type={showPublicPass ? 'text' : 'password'}
+                    <SecretInput
+                      revealed={showPublicPass}
                       value={publicPassphrase}
                       onChange={(e) => setPublicPassphrase(e.target.value)}
                       className="w-full px-4 py-2 pr-10 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -705,9 +692,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                       <AlertCircle className="h-3 w-3" /> Must be at least 8 characters.
                     </p>
                   )}
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     minLength={8}
                     value={confirmPublicPass}
                     onChange={(e) => setConfirmPublicPass(e.target.value)}
@@ -733,9 +719,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   <label className="text-sm font-medium">Private Passphrase <span className="text-red-500">*</span></label>
                   <p className="text-xs text-muted-foreground">Required: Encrypts private keys for sending/signing transactions. Minimum 8 characters.</p>
                   <div className="relative">
-                    <input
-                      {...secretFieldProps}
-                      type={showPrivatePass ? 'text' : 'password'}
+                    <SecretInput
+                      revealed={showPrivatePass}
                       minLength={8}
                       value={privatePassphrase}
                       onChange={(e) => setPrivatePassphrase(e.target.value)}
@@ -762,9 +747,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                       <AlertCircle className="h-3 w-3" /> Must be at least 8 characters.
                     </p>
                   )}
-                  <input
-                    {...secretFieldProps}
-                    type={showPrivatePass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPrivatePass}
                     minLength={8}
                     value={confirmPrivatePass}
                     onChange={(e) => setConfirmPrivatePass(e.target.value)}
@@ -817,15 +801,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Confirm Seed Step */}
           {step === 'confirm' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <CheckCircle className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Confirm Your Seed</h2>
-                  <p className="text-sm text-muted-foreground">Enter the following words from your seed phrase</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={CheckCircle}
+                variant="section"
+                title="Confirm Your Seed"
+                subtitle="Enter the following words from your seed phrase"
+              />
 
               <div className="space-y-4">
                 {randomWordIndices.map((idx) => (
@@ -873,15 +854,12 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {/* Watch-only Step */}
           {step === 'watchonly' && (
             <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-                  <Eye className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-bold">Watch-only Wallet</h2>
-                  <p className="text-sm text-muted-foreground">Monitor an extended public key without spending keys</p>
-                </div>
-              </div>
+              <CardHeader
+                icon={Eye}
+                variant="section"
+                title="Watch-only Wallet"
+                subtitle="Monitor an extended public key without spending keys"
+              />
 
               <div className="bg-muted/20 border border-border/30 rounded-lg p-4">
                 <div className="flex items-start gap-2">
@@ -958,9 +936,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 <label className="text-sm font-medium">Public Passphrase <span className="text-muted-foreground">(Optional)</span></label>
                 <p className="text-xs text-muted-foreground">Encrypts the wallet database for viewing. Leave empty for no encryption.</p>
                 <div className="relative">
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     value={publicPassphrase}
                     onChange={(e) => setPublicPassphrase(e.target.value)}
                     className="w-full px-4 py-2 pr-10 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -979,9 +956,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   </p>
                 )}
                 {publicPassphrase && (
-                  <input
-                    {...secretFieldProps}
-                    type={showPublicPass ? 'text' : 'password'}
+                  <SecretInput
+                    revealed={showPublicPass}
                     value={confirmPublicPass}
                     onChange={(e) => setConfirmPublicPass(e.target.value)}
                     className={`w-full px-4 py-2 bg-background border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary ${
@@ -1021,7 +997,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
           {step === 'creating' && (
             <div className="text-center space-y-6">
               <div className="flex justify-center">
-                <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-primary"></div>
+                <Spinner className="h-16 w-16" />
               </div>
               <h2 className="text-2xl font-bold">Creating Your Wallet...</h2>
               <p className="text-muted-foreground">Please wait while we securely create your wallet</p>

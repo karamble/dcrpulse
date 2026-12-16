@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, Bot, History, KeyRound, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react';
+import { Bot, History, KeyRound, Pencil, Play, Plus, ScrollText, Square, Trash2 } from 'lucide-react';
 import {
   dexAssetForId,
   getDexAssetCatalog,
@@ -30,6 +30,9 @@ import { DexMMFundingDialog } from './DexMMFundingDialog';
 import { DexMMCexConfigForm } from './DexMMCexConfigForm';
 import { botTypeLabel, botTypeOf, cexMarketFor, needsCex } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
+import { useConfirm } from '../common/DialogProvider';
+import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const HOST = 'dex.decred.org:7232';
 
@@ -42,6 +45,7 @@ type View = 'list' | 'new' | 'edit' | 'cex' | 'archives';
 // CEX state are read from the shared, live market-making status; bot start is a
 // fund-spending action gated behind an explicit confirmation.
 export const DexMMPanel = () => {
+  const confirmAction = useConfirm();
   const status = useMMStatus();
   const refresh = useMMRefresh();
   const [markets, setMarkets] = useState<DexMarket[]>([]);
@@ -143,7 +147,7 @@ export const DexMMPanel = () => {
   if (!marketsLoaded || !status) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
@@ -179,10 +183,7 @@ export const DexMMPanel = () => {
   return (
     <div className="px-3 lg:px-4 space-y-4">
       {err && (
-        <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
       )}
 
       <section className="rounded-xl border border-border/60 bg-card p-4">
@@ -351,10 +352,15 @@ export const DexMMPanel = () => {
                           type="button"
                           title="Delete"
                           disabled={busy}
-                          onClick={() =>
-                            window.confirm('Delete this bot config?') &&
-                            act(k, () => removeMMBotConfig(b.config.host, b.config.baseID, b.config.quoteID))
-                          }
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Delete bot config?',
+                              body: 'Delete this bot config?',
+                              confirmLabel: 'Delete',
+                              tone: 'danger',
+                            });
+                            if (ok) act(k, () => removeMMBotConfig(b.config.host, b.config.baseID, b.config.quoteID));
+                          }}
                           className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="h-4 w-4" />

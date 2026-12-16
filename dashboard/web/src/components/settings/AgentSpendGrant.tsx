@@ -24,7 +24,8 @@ import {
 import { ConfigSection, domainLabels, domainLabel } from './ConfigSection';
 import { isReservedAccount } from '../accounts/AccountRow';
 import { apiError } from '../../utils/apiError';
-import { secretFieldProps } from '../../utils/secretField';
+import { Alert } from '../common/Alert';
+import { SecretInput } from '../common/SecretInput';
 
 interface Props {
   agentId: string;
@@ -152,6 +153,7 @@ export const AgentSpendGrant = ({ agentId, grant, accounts, scopes, onChanged }:
       onChanged();
     } catch (e) {
       setError(apiError(e, 'Failed to grant spend access. Check the passphrase and try again.'));
+      setPassphrase('');
     } finally {
       setBusy(false);
     }
@@ -240,9 +242,7 @@ export const AgentSpendGrant = ({ agentId, grant, accounts, scopes, onChanged }:
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/40 p-2 text-xs text-destructive">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> {error}
-        </div>
+        <Alert tone="error" size="sm" icon={AlertTriangle}>{error}</Alert>
       )}
 
       {!editing && !grant && (
@@ -464,9 +464,7 @@ export const AgentSpendGrant = ({ agentId, grant, accounts, scopes, onChanged }:
             <div className="grid grid-cols-2 gap-3 animate-fade-in">
               <label className="text-xs text-muted-foreground">
                 Wallet passphrase
-                <input
-                  {...secretFieldProps}
-                  type="password"
+                <SecretInput
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
                   className="mt-1 w-full px-2 py-1.5 rounded-lg bg-background border border-border/50 text-sm text-foreground"

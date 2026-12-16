@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { getDexWallets, getDexAssetCatalog, getDexRates, type DexAsset, type DexRates, type DexWalletState } from '../../services/dcrdexApi';
 import { fmtAmt, fmtUsd, usdRateFor } from './dexFormat';
 import { CoinIcon } from './CoinIcon';
@@ -12,6 +12,8 @@ import { DexAddWallet } from './DexAddWallet';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const statusDot = (w: DexWalletState) => {
   if (w.disabled || !w.running) return 'bg-muted-foreground/40';
@@ -49,17 +51,14 @@ export const DexWalletsPanel = () => {
   if (err) {
     return (
       <div className="px-3 lg:px-4">
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="lg" className="break-words">{err}</Alert>
       </div>
     );
   }
   if (wallets === null) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }

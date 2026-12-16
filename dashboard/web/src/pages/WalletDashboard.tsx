@@ -20,9 +20,12 @@ import { useWalletReady } from '../hooks/useWalletReady';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import { shallowEqual } from '../utils/shallowEqual';
 import { apiError } from '../utils/apiError';
-import { secretFieldProps } from '../utils/secretField';
+import { useConfirm } from '../components/common/DialogProvider';
+import { Spinner } from '../components/common/Spinner';
+import { PassphraseModal } from '../components/wallet/PassphraseModal';
 
 export const WalletDashboard = () => {
+  const confirmAction = useConfirm();
   const [walletExists, setWalletExists] = useState<boolean | null>(null);
   const [data, setData] = useState<WalletDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,9 +35,6 @@ export const WalletDashboard = () => {
   const [showSyncProgress, setShowSyncProgress] = useState(false);
   const [isPreparingRescan, setIsPreparingRescan] = useState(false); // Immediate loading state
   const [showPassphraseModal, setShowPassphraseModal] = useState(false);
-  const [publicPassphrase, setPublicPassphrase] = useState('');
-  const [passphraseError, setPassphraseError] = useState<string | null>(null);
-  const [isOpeningWallet, setIsOpeningWallet] = useState(false);
   const [mixerRunning, setMixerRunning] = useState(false);
   const [autobuyerRunning, setAutobuyerRunning] = useState(false);
   const [voteTrickleRunning, setVoteTrickleRunning] = useState(false);
@@ -93,22 +93,15 @@ export const WalletDashboard = () => {
     }
   };
 
-  const handleOpenWallet = async () => {
-    setIsOpeningWallet(true);
-    setPassphraseError(null);
-    
+  const handleOpenWallet = async (publicPassphrase: string) => {
     try {
       await openWallet({ publicPassphrase });
-      setShowPassphraseModal(false);
-      setPublicPassphrase('');
-      
-      // Reload the page to initialize everything with opened wallet
-      window.location.reload();
     } catch (err: any) {
-      setPassphraseError(apiError(err, 'Failed to open wallet'));
-    } finally {
-      setIsOpeningWallet(false);
+      throw new Error(apiError(err, 'Failed to open wallet'));
     }
+    setShowPassphraseModal(false);
+    // Reload the page to initialize everything with opened wallet
+    window.location.reload();
   };
 
   // Initial load - check if wallet exists first
@@ -223,9 +216,12 @@ export const WalletDashboard = () => {
   const handleRescan = async () => {
     if (showSyncProgress || isPreparingRescan) return; // Already rescanning
     
-    if (!confirm('This will rescan the entire blockchain from block 0. This may take 30+ minutes. Continue?')) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: 'Rescan the blockchain?',
+      body: 'This will rescan the entire blockchain from block 0. This may take 30+ minutes.',
+      confirmLabel: 'Rescan',
+    });
+    if (!ok) return;
 
     try {
       // Show immediate loading state
@@ -251,7 +247,7 @@ export const WalletDashboard = () => {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center space-y-4">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"></div>
+          <Spinner className="inline-block h-12 w-12" />
           <p className="text-muted-foreground">Checking wallet status...</p>
         </div>
       </div>
@@ -293,7 +289,7 @@ export const WalletDashboard = () => {
       {/* Preparing State - immediate feedback when rescan/import is clicked */}
       {isPreparingRescan && (
         <div className="p-8 rounded-lg bg-card border border-border text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent mb-4"></div>
+          <Spinner className="inline-block h-12 w-12 mb-4" />
           <h3 className="text-lg font-semibold mb-2">Preparing Rescan...</h3>
           <p className="text-muted-foreground">
             Discovering addresses and preparing blockchain scan. This may take a few moments.
@@ -321,7 +317,7 @@ export const WalletDashboard = () => {
       {/* Loading State - hide during rescan/preparing */}
       {loading && !data && !showSyncProgress && !isPreparingRescan && (
         <div className="text-center py-12">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"></div>
+          <Spinner className="inline-block h-12 w-12" />
           <p className="mt-4 text-muted-foreground">Loading wallet data...</p>
         </div>
       )}
@@ -433,60 +429,16 @@ export const WalletDashboard = () => {
       />
 
       {/* Public Passphrase Modal */}
-      {showPassphraseModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-card rounded-lg shadow-xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-2xl font-bold">Wallet Passphrase Required</h2>
-            <p className="text-sm text-muted-foreground">
-              Your wallet is protected with a public passphrase. Please enter it to open the wallet.
-            </p>
-            
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Public Passphrase</label>
-              <input
-                {...secretFieldProps}
-                type="password"
-                value={publicPassphrase}
-                onChange={(e) => {
-                  setPublicPassphrase(e.target.value);
-                  if (passphraseError) setPassphraseError(null);
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && !isOpeningWallet && handleOpenWallet()}
-                className="w-full px-4 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder="Enter your public passphrase"
-                autoFocus
-              />
-            </div>
-
-            {passphraseError && (
-              <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                <p className="text-sm text-red-500">{passphraseError}</p>
-              </div>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setShowPassphraseModal(false);
-                  setPublicPassphrase('');
-                  setPassphraseError(null);
-                }}
-                disabled={isOpeningWallet}
-                className="flex-1 py-2 border border-border rounded-lg hover:bg-background/50 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleOpenWallet}
-                disabled={isOpeningWallet || !publicPassphrase}
-                className="flex-1 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
-              >
-                {isOpeningWallet ? 'Opening...' : 'Open Wallet'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <PassphraseModal
+        isOpen={showPassphraseModal}
+        title="Wallet Passphrase Required"
+        description="Your wallet is protected with a public passphrase. Please enter it to open the wallet."
+        label="Public Passphrase"
+        submitLabel="Open Wallet"
+        busyLabel="Opening..."
+        onSubmit={handleOpenWallet}
+        onClose={() => setShowPassphraseModal(false)}
+      />
     </div>
   );
 };

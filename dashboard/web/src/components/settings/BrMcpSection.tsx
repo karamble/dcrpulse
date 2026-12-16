@@ -19,6 +19,9 @@ import { McpHelpModal } from './McpHelpModal';
 import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
+import { useConfirm } from '../common/DialogProvider';
+import { useClipboard } from '../../hooks/useClipboard';
+import { Alert } from '../common/Alert';
 
 const UID_RE = /^[0-9a-f]{64}$/i;
 
@@ -36,6 +39,7 @@ const fmtDcr = (v: number) =>
 // the listener, the payment mode (approval vs auto-pay), the caps, and the
 // callable-bot allowlist, and resolves payments parked for approval.
 export const BrMcpSection = () => {
+  const confirmAction = useConfirm();
   const [settings, setSettings] = useState<BrMcpSettings | null>(null);
   // The plaintext-token warning, shown on every off-to-on switch.
   const [confirmOn, setConfirmOn] = useState(false);
@@ -51,7 +55,7 @@ export const BrMcpSection = () => {
   // Result of the last save, shown under the button. The section has several
   // fields and a Save that is easy to forget, so a click needs an answer.
   const [saveResult, setSaveResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, isCopied } = useClipboard();
   const [showHelp, setShowHelp] = useState(false);
   const [needsAppPassword, setNeedsAppPassword] = useState(false);
   // The bearer token is returned by the recycle that mints it and never again,
@@ -127,51 +131,40 @@ export const BrMcpSection = () => {
   };
 
   const copyToken = () => {
-    if (!mintedToken || !navigator.clipboard) return;
-    navigator.clipboard.writeText(mintedToken).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
+    if (mintedToken) void copy(mintedToken);
   };
 
   // Recycle the bearer token: brclientd mints a fresh one and live-restarts the
   // listener. Any agent still using the old token is cut off, so confirm first.
   // This is also the only way to see a token again, since it is never read back.
-  const recycleToken = () => {
+  const recycleToken = async () => {
     if (!draft) return;
-    if (
-      !window.confirm(
-        'Generate a new bearer token? Any agent using the current token will stop working until you give it the new one. This is the only time the new token is shown.',
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: 'Generate a new token?',
+      body: 'Any agent using the current token will stop working until you give it the new one. This is the only time the new token is shown.',
+      confirmLabel: 'Generate',
+      tone: 'danger',
+    });
+    if (!ok) return;
     apply({ ...draft, recycleToken: true });
   };
 
   if (needsAppPassword) {
     return (
-      <div className="p-4 rounded-lg bg-warning/10 border border-warning/40 flex items-start gap-3">
-        <AlertTriangle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
-        <div className="text-sm">
-          <span className="font-medium block text-warning">Set a dashboard app password first</span>
-          <span className="text-muted-foreground">
-            The bridge holds a bearer token, sets the caps that bound what it pays, and approves
-            payments, so it needs a logged-in session. Set an app password under Settings &gt;
-            Security, then come back.
-          </span>
-          <Link
-            to="/wallet/settings/security"
-            className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
-          >
-            <KeyRound className="h-4 w-4" />
-            Set app password
-          </Link>
-        </div>
-      </div>
+      <Alert tone="warning" size="lg" title="Set a dashboard app password first">
+        <p>
+          The bridge holds a bearer token, sets the caps that bound what it pays, and approves
+          payments, so it needs a logged-in session. Set an app password under Settings &gt;
+          Security, then come back.
+        </p>
+        <Link
+          to="/wallet/settings/security"
+          className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
+        >
+          <KeyRound className="h-4 w-4" />
+          Set app password
+        </Link>
+      </Alert>
     );
   }
 
@@ -288,7 +281,7 @@ export const BrMcpSection = () => {
               className="p-1 rounded text-muted-foreground hover:text-foreground"
               aria-label="Copy token"
             >
-              {copied ? (
+              {isCopied() ? (
                 <Check className="h-3.5 w-3.5 text-success" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
@@ -423,22 +416,24 @@ export const BrMcpSection = () => {
           the agent's own.
         </span>
         {settings.lastDenied && (
-          <div className="flex items-center justify-between gap-3 p-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning">
-            <span className="min-w-0">
-              <AlertTriangle className="h-3.5 w-3.5 inline mr-1.5 align-text-bottom" />
-              An agent using this token was denied from{' '}
-              <code className="font-mono">{settings.lastDenied.ip}</code> at{' '}
-              {new Date(settings.lastDenied.at).toLocaleString()}.
-            </span>
-            <button
-              type="button"
-              onClick={allowDenied}
-              disabled={busy}
-              className="shrink-0 px-2.5 py-1 rounded-md bg-warning/20 text-warning text-[11px] font-semibold hover:bg-warning/30 disabled:opacity-50"
-            >
-              Allow this IP
-            </button>
-          </div>
+          <Alert
+            tone="warning"
+            size="sm"
+            action={
+              <button
+                type="button"
+                onClick={allowDenied}
+                disabled={busy}
+                className="shrink-0 px-2.5 py-1 rounded-md bg-warning/20 text-warning text-[11px] font-semibold hover:bg-warning/30 disabled:opacity-50"
+              >
+                Allow this IP
+              </button>
+            }
+          >
+            An agent using this token was denied from{' '}
+            <code className="font-mono">{settings.lastDenied.ip}</code> at{' '}
+            {new Date(settings.lastDenied.at).toLocaleString()}.
+          </Alert>
         )}
         <div className="flex gap-2">
           <input

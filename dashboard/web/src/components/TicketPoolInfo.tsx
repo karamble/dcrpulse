@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { TrendingUp, Target, Activity } from 'lucide-react';
+import { CardHeader } from './common/CardHeader';
 
 interface TicketPoolInfoProps {
   poolSize: number;
@@ -23,15 +24,12 @@ export const TicketPoolInfo = ({
 }: TicketPoolInfoProps) => {
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Target className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Ticket Pool & Difficulty</h3>
-          <p className="text-sm text-muted-foreground">Network staking statistics</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Target}
+        title="Ticket Pool & Difficulty"
+        subtitle="Network staking statistics"
+        className="mb-6"
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Pool Size */}

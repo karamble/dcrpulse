@@ -16,6 +16,8 @@ import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { convQty, convRate, fmtAmt, fmtPrice, fmtUsd } from './dexFormat';
 import { dexCoinExplorer } from './dexExplorers';
 import { apiError } from '../../utils/apiError';
+import { shorten } from '../../utils/text';
+import { Modal } from '../common/Modal';
 
 type AssetInfo = (assetID: number) => { symbol: string; convFactor: number };
 
@@ -39,8 +41,6 @@ const txAssetID = (txType: number | undefined, sell: boolean, baseID: number, qu
       return null;
   }
 };
-
-const shortId = (id: string) => (id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id);
 
 // Event kinds the run-log feed can be filtered by. A bot event is exactly one of
 // a DEX order, a CEX order, a deposit, or a withdrawal; order events split by side.
@@ -89,7 +89,7 @@ const TxLink = ({ assetID, id }: { assetID: number | null; id: string }) => {
   if (assetID === DCR_ASSET_ID) {
     return (
       <Link to={`/explorer/tx/${id.split(':')[0]}`} title={id} className={cls}>
-        {shortId(id)}
+        {shorten(id, 8, 6)}
       </Link>
     );
   }
@@ -97,13 +97,13 @@ const TxLink = ({ assetID, id }: { assetID: number | null; id: string }) => {
   if (!url) {
     return (
       <span className="font-mono break-all text-muted-foreground" title={id}>
-        {shortId(id)}
+        {shorten(id, 8, 6)}
       </span>
     );
   }
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title={id} className={cls}>
-      {shortId(id)}
+      {shorten(id, 8, 6)}
     </a>
   );
 };
@@ -315,111 +315,110 @@ export const DexMMRunLogs = ({
   const profitRatio = overview?.profitLoss?.profitRatio ?? 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-xl border border-border/60 bg-card shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-          <h3 className="font-semibold flex items-center gap-2">
-            <ScrollText className="h-4 w-4 text-primary" />
-            Run logs
-            {market && (
-              <span className="text-muted-foreground font-normal">
-                {market.base}/{market.quote}
-              </span>
-            )}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg hover:bg-muted/20 text-muted-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="px-4 py-3 border-b border-border/50 space-y-2">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Profit / loss</span>
-              <span className={`text-xs font-mono tabular-nums ${profit >= 0 ? 'text-success' : 'text-destructive'}`}>
-                {fmtUsd(profit)} <span className="text-muted-foreground">{(profitRatio * 100).toFixed(2)}%</span>
-              </span>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Duration</span>
-              <span className="text-xs font-mono tabular-nums">
-                {startTime ? fmtDuration(startTime, overview?.endTime || (running ? Date.now() / 1000 : sorted[0]?.timestamp || Date.now() / 1000)) : '-'}
-              </span>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Status</span>
-              <span className={`text-xs ${running ? 'text-success' : 'text-muted-foreground'}`}>{running ? 'Running' : 'Stopped'}</span>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {EVENT_KINDS.map(({ k, label }) => {
-              const n = counts[k] || 0;
-              const on = active.has(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  disabled={n === 0 && !on}
-                  onClick={() => toggleKind(k)}
-                  className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors disabled:opacity-40 disabled:hover:bg-transparent ${
-                    on ? 'bg-primary/15 border-primary/40 text-primary' : 'border-border/60 text-muted-foreground hover:bg-muted/10'
-                  }`}
-                >
-                  {label}
-                  {n > 0 && <span className="ml-1 opacity-70">{n}</span>}
-                </button>
-              );
-            })}
-            {active.size > 0 && (
-              <button type="button" onClick={() => setActive(new Set())} className="px-2 py-0.5 rounded-full text-[10px] text-muted-foreground hover:text-foreground">
-                Clear
-              </button>
-            )}
-          </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
-            <input type="checkbox" checked={hideUnfilled} onChange={(e) => setHideUnfilled(e.target.checked)} className="accent-primary" />
-            Hide unfilled (canceled) orders
-            {hideUnfilled && hiddenUnfilled > 0 && <span className="text-muted-foreground/50">{hiddenUnfilled} hidden</span>}
-          </label>
-        </div>
-
-        <div className="overflow-y-auto px-4 grow">
-          {err && <div className="py-3 text-xs text-destructive">{err}</div>}
-          {sorted.length === 0 && !loading && !err && (
-            <div className="py-8 text-center text-xs text-muted-foreground">No events yet.</div>
+    <Modal
+      onClose={onClose}
+      closeOnBackdrop
+      className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-xl border border-border/60 bg-card shadow-xl"
+    >
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
+        <h3 className="font-semibold flex items-center gap-2">
+          <ScrollText className="h-4 w-4 text-primary" />
+          Run logs
+          {market && (
+            <span className="text-muted-foreground font-normal">
+              {market.base}/{market.quote}
+            </span>
           )}
-          {sorted.length > 0 && visible.length === 0 && (
-            <div className="py-8 text-center text-xs text-muted-foreground">No events match the filter.</div>
-          )}
-          {visible.map((ev) => (
-            <LogRow key={ev.id} ev={ev} market={market} assetOf={assetOf} />
-          ))}
-          {loading && (
-            <div className="flex items-center justify-center py-4 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-            </div>
-          )}
-          {!done && sorted.length > 0 && oldestId !== undefined && (
-            <div className="py-3 text-center">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => load(oldestId)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted/10 disabled:opacity-50"
-              >
-                Load older
-              </button>
-            </div>
-          )}
-        </div>
+        </h3>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1 rounded-lg hover:bg-muted/20 text-muted-foreground"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      <div className="px-4 py-3 border-b border-border/50 space-y-2">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Profit / loss</span>
+            <span className={`text-xs font-mono tabular-nums ${profit >= 0 ? 'text-success' : 'text-destructive'}`}>
+              {fmtUsd(profit)} <span className="text-muted-foreground">{(profitRatio * 100).toFixed(2)}%</span>
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Duration</span>
+            <span className="text-xs font-mono tabular-nums">
+              {startTime ? fmtDuration(startTime, overview?.endTime || (running ? Date.now() / 1000 : sorted[0]?.timestamp || Date.now() / 1000)) : '-'}
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Status</span>
+            <span className={`text-xs ${running ? 'text-success' : 'text-muted-foreground'}`}>{running ? 'Running' : 'Stopped'}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {EVENT_KINDS.map(({ k, label }) => {
+            const n = counts[k] || 0;
+            const on = active.has(k);
+            return (
+              <button
+                key={k}
+                type="button"
+                disabled={n === 0 && !on}
+                onClick={() => toggleKind(k)}
+                className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors disabled:opacity-40 disabled:hover:bg-transparent ${
+                  on ? 'bg-primary/15 border-primary/40 text-primary' : 'border-border/60 text-muted-foreground hover:bg-muted/10'
+                }`}
+              >
+                {label}
+                {n > 0 && <span className="ml-1 opacity-70">{n}</span>}
+              </button>
+            );
+          })}
+          {active.size > 0 && (
+            <button type="button" onClick={() => setActive(new Set())} className="px-2 py-0.5 rounded-full text-[10px] text-muted-foreground hover:text-foreground">
+              Clear
+            </button>
+          )}
+        </div>
+        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+          <input type="checkbox" checked={hideUnfilled} onChange={(e) => setHideUnfilled(e.target.checked)} className="accent-primary" />
+          Hide unfilled (canceled) orders
+          {hideUnfilled && hiddenUnfilled > 0 && <span className="text-muted-foreground/50">{hiddenUnfilled} hidden</span>}
+        </label>
+      </div>
+
+      <div className="overflow-y-auto px-4 grow">
+        {err && <div className="py-3 text-xs text-destructive">{err}</div>}
+        {sorted.length === 0 && !loading && !err && (
+          <div className="py-8 text-center text-xs text-muted-foreground">No events yet.</div>
+        )}
+        {sorted.length > 0 && visible.length === 0 && (
+          <div className="py-8 text-center text-xs text-muted-foreground">No events match the filter.</div>
+        )}
+        {visible.map((ev) => (
+          <LogRow key={ev.id} ev={ev} market={market} assetOf={assetOf} />
+        ))}
+        {loading && (
+          <div className="flex items-center justify-center py-4 text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+          </div>
+        )}
+        {!done && sorted.length > 0 && oldestId !== undefined && (
+          <div className="py-3 text-center">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => load(oldestId)}
+              className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted/10 disabled:opacity-50"
+            >
+              Load older
+            </button>
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 };

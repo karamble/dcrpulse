@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useState } from 'react';
-import { AlertCircle, Bot, CandlestickChart, ListOrdered, Lock, Settings, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bot, CandlestickChart, ListOrdered, Lock, Settings, ShieldCheck, Wallet, X } from 'lucide-react';
 import { lockDex } from '../../services/dcrdexApi';
 import { DexMarketView } from './DexMarketView';
 import { DexWalletsPanel } from './DexWalletsPanel';
@@ -15,6 +15,8 @@ import { DexNotifications } from './DexNotifications';
 import { DexServerBanner } from './DexServerBanner';
 import { DexActionsBanner } from './DexActionsBanner';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
+import { TabBar } from '../common/TabBar';
 
 // The canonical mainnet DEX server.
 const HOST = 'dex.decred.org:7232';
@@ -58,64 +60,57 @@ export const DexShell = ({ initialTab = 'trade', onLocked }: { initialTab?: DexT
     <div className="space-y-3">
       <DexServerBanner host={HOST} />
       <DexActionsBanner />
-      <nav className="flex items-center gap-2 border-b border-border px-4">
-        <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden">
-          {tabs.map(({ id, label, Icon, accessKey }) => {
-            const isActive = tab === id;
-            return (
+      <TabBar
+        tabs={tabs.map(({ id, label, Icon, accessKey }) => ({
+          key: id,
+          label,
+          icon: Icon,
+          accessKey,
+          title: `${label} (access key ${accessKey})`,
+        }))}
+        active={tab}
+        onSelect={setTab}
+        size="section"
+        className="px-4"
+        trailing={
+          <>
+            <DexNotifications />
+            {onLocked && (
               <button
-                key={id}
                 type="button"
-                accessKey={accessKey}
-                title={`${label} (access key ${accessKey})`}
-                onClick={() => setTab(id)}
-                className={`flex items-center gap-1.5 px-4 py-2 border-b-2 whitespace-nowrap shrink-0 text-sm transition-colors ${
-                  isActive
-                    ? 'border-primary text-primary font-semibold'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
+                onClick={attemptLock}
+                disabled={locking}
+                title="Lock"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-sm text-muted-foreground rounded-lg hover:text-foreground hover:bg-background/50 transition-colors disabled:opacity-50"
               >
-                <Icon className="h-4 w-4" />
-                {label}
+                <Lock className="h-4 w-4" />
+                {locking ? 'Locking…' : 'Lock'}
               </button>
-            );
-          })}
-        </div>
-        <div className="ml-auto flex items-center gap-1 shrink-0">
-          <DexNotifications />
-          {onLocked && (
-            <button
-              type="button"
-              onClick={attemptLock}
-              disabled={locking}
-              title="Lock"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-sm text-muted-foreground rounded-lg hover:text-foreground hover:bg-background/50 transition-colors disabled:opacity-50"
-            >
-              <Lock className="h-4 w-4" />
-              {locking ? 'Locking…' : 'Lock'}
-            </button>
-          )}
-        </div>
-      </nav>
+            )}
+          </>
+        }
+      />
 
       {lockErr && (
-        <div className="mx-4 p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="break-words">{lockErr}</div>
-            <div className="mt-0.5 text-xs text-destructive/80">
-              To lock, stop all market-maker bots, cancel all standing orders, and let matched trades finish settling, then lock again.
-            </div>
+        <Alert
+          tone="error"
+          className="mx-4"
+          action={
+            <button
+              type="button"
+              onClick={() => setLockErr(null)}
+              aria-label="Dismiss"
+              className="p-0.5 rounded hover:bg-destructive/10 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          }
+        >
+          <div className="break-words">{lockErr}</div>
+          <div className="mt-0.5 text-xs text-destructive/80">
+            To lock, stop all market-maker bots, cancel all standing orders, and let matched trades finish settling, then lock again.
           </div>
-          <button
-            type="button"
-            onClick={() => setLockErr(null)}
-            aria-label="Dismiss"
-            className="p-0.5 rounded hover:bg-destructive/10 shrink-0"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        </Alert>
       )}
 
       {tab === 'trade' && <DexMarketView />}

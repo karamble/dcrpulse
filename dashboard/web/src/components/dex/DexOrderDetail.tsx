@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toYMDTime } from '../../utils/date';
+import { shorten } from '../../utils/text';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Rocket, X } from 'lucide-react';
 import {
@@ -91,8 +92,6 @@ const refundCountdown = (stampMs: number, maker: boolean): string => {
   return `Refund available after ${toYMDTime(new Date(after))}`;
 };
 
-const truncCoin = (c: string) => (c.length > 22 ? `${c.slice(0, 12)}…${c.slice(-8)}` : c);
-
 const DCR_ASSET_ID = 42;
 
 // CoinID renders a coin id as a link to its block explorer. Decred coins go to
@@ -103,13 +102,13 @@ const DCR_ASSET_ID = 42;
 const CoinID = ({ assetID, id }: { assetID: number; id: string }) => {
   const cls = 'font-mono text-[11px] break-all text-primary hover:underline';
   if (assetID === DCR_ASSET_ID) {
-    return <Link to={`/explorer/tx/${id.split(':')[0]}`} title={id} className={cls}>{truncCoin(id)}</Link>;
+    return <Link to={`/explorer/tx/${id.split(':')[0]}`} title={id} className={cls}>{shorten(id, 12, 8)}</Link>;
   }
   const url = dexCoinExplorer(assetID, id);
-  if (!url) return <span className="font-mono text-[11px] break-all" title={id}>{truncCoin(id)}</span>;
+  if (!url) return <span className="font-mono text-[11px] break-all" title={id}>{shorten(id, 12, 8)}</span>;
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title={id} className={cls}>
-      {truncCoin(id)}
+      {shorten(id, 12, 8)}
     </a>
   );
 };

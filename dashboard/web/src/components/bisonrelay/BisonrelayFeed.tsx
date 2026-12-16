@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toYMDTime } from '../../utils/date';
+import { timeAgo, toYMDTime } from '../../utils/date';
 import { parseEmbeds, toEmbedSegment } from './embedParser';
 import { EmbedRenderer, ImageViewerOpenFn } from './embedRender';
 import { linkifyChatText } from './chatLinkify';
@@ -29,7 +29,7 @@ import { BR_PROSE_CLASSES } from './bisonrelayProse';
 import { useBrNotifPrefs } from './brNotifPrefs';
 import { AuthorAvatar } from './AuthorAvatar';
 import { QuoteEmbedCard } from './QuoteEmbedCard';
-import { FeedCard, FeedCardSkeleton, relativeTime } from './FeedCard';
+import { FeedCard, FeedCardSkeleton } from './FeedCard';
 import {
   BisonrelayEditor,
   EditorEmbedMap,
@@ -74,6 +74,8 @@ import { identityToHex } from '../../utils/identity';
 import { apiError } from '../../utils/apiError';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
+import { Alert } from '../common/Alert';
+import { IconTile } from '../common/IconTile';
 
 type Section = 'list' | 'yours' | 'subs' | 'new' | 'detail' | 'user';
 
@@ -391,10 +393,7 @@ const PostsListView = ({
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {filtered === null && !err ? (
         <>
@@ -435,9 +434,7 @@ const PostsListView = ({
 
 const EmptyState = ({ title, hint }: { title: string; hint: string }) => (
   <div className="p-6 rounded-xl bg-gradient-card border border-border/50 flex items-start gap-3">
-    <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-      <Rss className="h-5 w-5 text-primary" />
-    </div>
+    <IconTile icon={Rss} size="sm" />
     <div className="space-y-1">
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="text-xs text-muted-foreground">{hint}</p>
@@ -545,10 +542,7 @@ const SubscriptionsView = () => {
       </div>
 
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {list === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1321,7 +1315,7 @@ const PostComments = ({
           const updated = [...prev];
           updated[idx] = {
             ...updated[idx],
-            comment: `${text}  —  Failed: ${msg}`,
+            comment: `${text} - Failed: ${msg}`,
             pending: false,
             commentKey: undefined,
           };
@@ -1698,7 +1692,7 @@ const CommentNode = ({
                   : undefined
               }
             >
-              {comment.timestamp ? relativeTime(comment.timestamp) : ''}
+              {comment.timestamp ? timeAgo(comment.timestamp * 1000, { maxDays: Infinity, empty: '' }) : ''}
             </span>
             {/* Right-pinned actions stay put when the row is tight on mobile. */}
             <div className="ml-auto flex items-center gap-1.5 shrink-0">

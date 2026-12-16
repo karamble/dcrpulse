@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Box, ChevronLeft, ChevronRight, ArrowRightLeft, FileJson } from 'lucide-react';
 import { getBlockByHash, getBlockByHeight, BlockDetail as BlockDetailType } from '../services/explorerApi';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
+import { Spinner } from '../components/common/Spinner';
 import { TxGroupSections, groupTxsByType } from '../components/explorer/txType';
 import { TimeAgo } from '../components/explorer/TimeAgo';
+import { formatBytes } from '../utils/bytes';
 
 export const BlockDetail = () => {
   const { heightOrHash } = useParams<{ heightOrHash: string }>();
@@ -45,16 +47,10 @@ export const BlockDetail = () => {
     };
   }, [heightOrHash]);
 
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
-
   if (loading) {
     return (
       <div className="text-center py-20">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        <Spinner className="inline-block h-12 w-12" />
         <p className="mt-4 text-muted-foreground">Loading block...</p>
       </div>
     );
@@ -196,7 +192,7 @@ export const BlockDetail = () => {
               {/* Size */}
               <div className="p-4 rounded-lg bg-background/50">
                 <p className="text-sm text-muted-foreground mb-2">Size</p>
-                <p className="text-lg font-semibold">{formatSize(block.size)}</p>
+                <p className="text-lg font-semibold">{formatBytes(block.size)}</p>
               </div>
 
               {/* Transactions */}

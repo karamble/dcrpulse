@@ -52,6 +52,7 @@ import {
 } from '../../services/bisonrelayApi';
 import { useBisonrelayLive } from './BisonrelayLiveProvider';
 import { GroupManagementModal } from './BisonrelayContactGroupModals';
+import { Modal } from '../common/Modal';
 import { useBrNotifPrefs } from './brNotifPrefs';
 import {
   DownloadSegment,
@@ -92,6 +93,7 @@ import { IncomingGCInvitesBanner } from './gc/IncomingGCInvitesBanner';
 import { contactByUid, displayNick } from './bisonrelayNick';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
+import { useClipboard } from '../../hooks/useClipboard';
 
 const MAX_INLINE_BYTES = 800 * 1024;
 const MAX_TRANSFER_BYTES = 1024 * 1024 * 1024;
@@ -424,7 +426,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   // tipKey so the eventual tip-sent / tip-failed live event can swap its
   // text + drop the spinner in place. If the brclientd call itself fails
   // (e.g. unknown user, transport error), we update the placeholder
-  // ourselves with the error message — the BR notification path wouldn't
+  // ourselves with the error message - the BR notification path wouldn't
   // fire in that case.
   // handleSubscribePosts inserts an optimistic spinner placeholder into the
   // open thread and kicks off the BR subscribe/unsubscribe request in the
@@ -513,7 +515,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   }, []);
 
   // Lookup map for "do we already have the suggested user in our address
-  // book?" — drives the SuggestedKXCard's idle/already-kxed state. Also
+  // book?" - drives the SuggestedKXCard's idle/already-kxed state. Also
   // surfaces the contact's displayed nick (alias if any).
   const knownContactsByUid = useMemo(() => {
     const m = new Map<string, BisonrelayContact>();
@@ -689,7 +691,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
       if (evt.type === 'tip-sent' || evt.type === 'tip-failed') {
         // Sender-side terminal events. If we have a pending placeholder
         // (from handleTip) for the open thread, replace its text in place
-        // and drop the spinner — otherwise append fresh (e.g. tip was
+        // and drop the spinner - otherwise append fresh (e.g. tip was
         // initiated elsewhere).
         const payload = (evt.payload ?? {}) as Record<string, string>;
         const recipient = payload.recipient;
@@ -2498,7 +2500,7 @@ const SuggestedKXCard = ({
 
   // Once the suggested user shows up in our contacts (either we just
   // completed the KX they suggested, or we already knew them via another
-  // path), there is nothing to accept anymore — render a resolved state.
+  // path), there is nothing to accept anymore - render a resolved state.
   // Prefer the live contact's display nick over the embedded one.
   const knownNick = known ? known.nick_alias || known.id?.nick || '' : '';
   const displayName = knownNick || targetNick || targetUid.slice(0, 12);
@@ -2669,7 +2671,7 @@ export const JoinDecredPulseModal = ({
   };
 
   return (
-    <Modal title="Join Decred chat networks" onClose={onClose}>
+    <TitledModal title="Join Decred chat networks" onClose={onClose}>
       {phase === 'intro' && (
         <>
           <p className="text-sm font-medium">Go public and meet the Decred community.</p>
@@ -2758,7 +2760,7 @@ export const JoinDecredPulseModal = ({
           <span>{err}</span>
         </div>
       )}
-    </Modal>
+    </TitledModal>
   );
 };
 
@@ -2766,8 +2768,7 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
   const [invite, setInvite] = useState<{ invite_bytes: string; invite_key: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [copiedKey, setCopiedKey] = useState(false);
-  const [copiedBlob, setCopiedBlob] = useState(false);
+  const { copy, isCopied } = useClipboard();
 
   useEffect(() => {
     let cancelled = false;
@@ -2786,22 +2787,12 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
     };
   }, []);
 
-  const copy = async (text: string, setter: (v: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setter(true);
-      setTimeout(() => setter(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  };
-
   const saveInvite = () => {
     if (invite) downloadBlob(b64ToBytes(invite.invite_bytes), 'invite.bin');
   };
 
   return (
-    <Modal title="Out-of-band invite" onClose={onClose}>
+    <TitledModal title="Out-of-band invite" onClose={onClose}>
       <p className="text-sm text-muted-foreground">
         Share one of the forms below with the peer you want to chat with,
         through any out-of-band channel (signal, email, paste). They use
@@ -2824,14 +2815,14 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
             <div className="rounded-md bg-background border border-border p-2 flex items-start gap-2">
               <code className="font-mono text-xs break-all flex-1">{invite.invite_key}</code>
               <button
-                onClick={() => copy(invite.invite_key, setCopiedKey)}
+                onClick={() => copy(invite.invite_key, 'key')}
                 className="p-1 rounded hover:bg-muted/30 text-muted-foreground"
                 title="Copy"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
             </div>
-            {copiedKey && <p className="text-[10px] text-success">Copied</p>}
+            {isCopied('key') && <p className="text-[10px] text-success">Copied</p>}
           </div>
           <div className="space-y-1">
             <p className="text-xs font-semibold text-muted-foreground">Binary blob (advanced)</p>
@@ -2843,16 +2834,16 @@ const InviteCreateModal = ({ onClose }: { onClose: () => void }) => {
                 Download invite.bin
               </button>
               <button
-                onClick={() => copy(invite.invite_bytes, setCopiedBlob)}
+                onClick={() => copy(invite.invite_bytes, 'blob')}
                 className="px-3 py-1.5 rounded-md bg-muted/20 text-foreground text-xs font-semibold inline-flex items-center gap-1.5"
               >
-                <Copy className="h-3.5 w-3.5" /> {copiedBlob ? 'Copied' : 'Copy base64'}
+                <Copy className="h-3.5 w-3.5" /> {isCopied('blob') ? 'Copied' : 'Copy base64'}
               </button>
             </div>
           </div>
         </>
       ) : null}
-    </Modal>
+    </TitledModal>
   );
 };
 
@@ -2893,7 +2884,7 @@ const InviteAcceptModal = ({
   };
 
   return (
-    <Modal title="Import invite" onClose={onClose}>
+    <TitledModal title="Import invite" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-sm text-muted-foreground">
           Paste a short key (starts with <code className="font-mono">brpik1</code>),
@@ -2934,11 +2925,12 @@ const InviteAcceptModal = ({
           </button>
         </div>
       </form>
-    </Modal>
+    </TitledModal>
   );
 };
 
-const Modal = ({
+// TitledModal is the invite dialogs' shell: a title bar with a close button.
+const TitledModal = ({
   title,
   children,
   onClose,
@@ -2947,20 +2939,19 @@ const Modal = ({
   children: React.ReactNode;
   onClose: () => void;
 }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-    <div className="w-full max-w-xl mx-4 rounded-xl bg-card border border-border/50 shadow-xl">
-      <div className="flex items-center justify-between p-4 border-b border-border/50">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <button
-          onClick={onClose}
-          className="p-1 rounded hover:bg-muted/30 transition-colors text-muted-foreground"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="p-4 space-y-3">{children}</div>
+  <Modal onClose={onClose} className="w-full max-w-xl rounded-xl bg-card border border-border/50 shadow-xl">
+    <div className="flex items-center justify-between p-4 border-b border-border/50">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <button
+        onClick={onClose}
+        className="p-1 rounded hover:bg-muted/30 transition-colors text-muted-foreground"
+        aria-label="Close"
+      >
+        <X className="h-4 w-4" />
+      </button>
     </div>
-  </div>
+    <div className="p-4 space-y-3">{children}</div>
+  </Modal>
 );
 
 // brIdentityToHex normalizes a BR identity to 64-char hex. /br/identity returns

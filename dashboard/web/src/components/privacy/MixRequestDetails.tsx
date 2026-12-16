@@ -5,7 +5,8 @@
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { MixpoolRequest } from '../../services/api';
-import { fmtDcr, fmtDcrTrim, shortHash } from './format';
+import { fmtDcr, fmtDcrTrim } from './format';
+import { shorten } from '../../utils/text';
 
 interface Props {
   requests: MixpoolRequest[];
@@ -69,10 +70,10 @@ export const MixRequestDetails = ({ requests }: Props) => {
                   <td className="px-3 py-2 text-right tabular-nums">{r.utxos}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.expiry}</td>
                   <td className="px-3 py-2 font-mono whitespace-nowrap" title={r.hash}>
-                    {shortHash(r.hash)}
+                    {shorten(r.hash)}
                   </td>
                   <td className="px-3 py-2 font-mono whitespace-nowrap max-w-[10rem] truncate" title={r.identity}>
-                    {shortHash(r.identity)}
+                    {shorten(r.identity)}
                   </td>
                 </tr>
               ))}

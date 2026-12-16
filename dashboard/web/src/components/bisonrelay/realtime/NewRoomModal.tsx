@@ -11,7 +11,7 @@ import {
 } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
 import { ContactList, filterContacts, useContacts, useUidSelection } from '../ContactList';
-import { Modal } from '../Modal';
+import { Modal } from '../../common/Modal';
 
 // NewRoomModal creates a group RTDT room: capacity, description, and an
 // initial multi-select set of invitees. The room owner is auto-joined to
@@ -62,6 +62,7 @@ export const NewRoomModal = ({
 
   return (
     <Modal
+      closeOnBackdrop
       onClose={onClose}
       busy={busy}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-2xl flex flex-col max-h-[85vh]"

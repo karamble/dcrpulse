@@ -5,11 +5,10 @@
 import { CheckCircle2, Vote } from 'lucide-react';
 import { TSpend } from '../../services/treasuryApi';
 import { TSpendApprovalCard } from './TSpendApprovalCard';
+import { shorten } from '../../utils/text';
 
 const dcr = (v: number) =>
   v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-const shortAddr = (a: string) => (a.length > 16 ? `${a.slice(0, 8)}…${a.slice(-6)}` : a);
 
 // Treasury spends require 60% yes votes (TreasuryVoteRequiredMultiplier 3/5).
 const REQUIRED_APPROVAL = 60;
@@ -20,7 +19,7 @@ const VoteRow = ({ t }: { t: TSpend }) => (
       <div className="min-w-0">
         <div className="font-semibold">{dcr(t.amount)} DCR</div>
         <div className="text-xs text-muted-foreground font-mono truncate">
-          {shortAddr(t.payee || t.txHash)}
+          {shorten(t.payee || t.txHash, 8, 6)}
         </div>
       </div>
       <div className="text-xs text-muted-foreground text-right shrink-0">

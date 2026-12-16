@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, ChevronDown, Info, Loader2, Plug } from 'lucide-react';
+import { AlertCircle, ChevronDown, Loader2, Plug } from 'lucide-react';
 import {
   PeerPreset,
   getLightningPeerPresets,
@@ -9,6 +9,7 @@ import {
 import { SearchForNodesModal } from './SearchForNodesModal';
 import { parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
+import { Alert } from '../../common/Alert';
 
 interface Props {
   onChannelOpened: () => void;
@@ -46,7 +47,7 @@ export const OpenChannelForm = ({ onChannelOpened }: Props) => {
   // wizard and the top-nodes / autopilot suggestion buttons). Keyed on the
   // param value: same-route clicks (e.g. the Autopilot card below this
   // form) only change the query string, so a mount-only effect would
-  // ignore them. A new param arriving is explicit intent — overwrite.
+  // ignore them. A new param arriving is explicit intent, so overwrite.
   const peerParam = searchParams.get('peer');
   useEffect(() => {
     if (peerParam && isValidPeerURI(peerParam)) {
@@ -140,7 +141,7 @@ export const OpenChannelForm = ({ onChannelOpened }: Props) => {
                 type="button"
                 onClick={() => setPresetsOpen((o) => !o)}
                 disabled={submitting || presets.length === 0}
-                title={presets.length === 0 ? 'No presets (enable in Settings → Privacy)' : 'Pick a peer preset'}
+                title={presets.length === 0 ? 'No presets (enable in Settings > Privacy)' : 'Pick a peer preset'}
                 className="h-full px-3 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 text-sm disabled:opacity-50 inline-flex items-center gap-1"
               >
                 Presets
@@ -187,7 +188,7 @@ export const OpenChannelForm = ({ onChannelOpened }: Props) => {
             </button>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Presets are fetched from Bison Relay's seeder (bisonrelay.org). Disable under Settings → Privacy if you prefer manual entry only.
+            Presets are fetched from Bison Relay's seeder (bisonrelay.org). Disable under Settings &gt; Privacy if you prefer manual entry only.
           </p>
           <datalist id="ln-peer-presets">
             {presets.map((p) => (
@@ -202,15 +203,12 @@ export const OpenChannelForm = ({ onChannelOpened }: Props) => {
         </div>
 
         {isBrHubPreset && (
-          <div className="rounded-lg bg-primary/10 border border-primary/30 p-3 text-xs text-foreground/80 flex items-start gap-2">
-            <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-            <span>
-              A channel to a Bison Relay hub is required to use Bison Relay messaging.
-              These hubs are the best connected nodes in Decred's Lightning Network. To
-              get started, open the channel with a Local funding amount plus a small Push
-              amount so you have outbound balance for Bison Relay.
-            </span>
-          </div>
+          <Alert tone="info">
+            A channel to a Bison Relay hub is required to use Bison Relay messaging.
+            These hubs are the best connected nodes in Decred's Lightning Network. To
+            get started, open the channel with a Local funding amount plus a small Push
+            amount so you have outbound balance for Bison Relay.
+          </Alert>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

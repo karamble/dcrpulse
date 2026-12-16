@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toYMDTime } from '../../../utils/date';
+import { shorten } from '../../../utils/text';
 import { AlertCircle, CheckCircle2, Copy, Inbox, Loader2, Search } from 'lucide-react';
 import {
   LightningInvoice,
@@ -12,8 +13,7 @@ import { InvoiceDetailsModal } from './InvoiceDetailsModal';
 import { useVisiblePoll } from '../../../hooks/useVisiblePoll';
 import { apiError } from '../../../utils/apiError';
 import { formatAtomsDcr, isDcrAmountInput, parseDcrAmount } from '../../../utils/amounts';
-
-const truncHash = (s: string) => (s.length <= 18 ? s : `${s.slice(0, 10)}…${s.slice(-6)}`);
+import { useClipboard } from '../../../hooks/useClipboard';
 
 type Filter = 'all' | 'open' | 'settled' | 'expired' | 'canceled';
 
@@ -45,7 +45,7 @@ export const ReceiveTab = () => {
   const [active, setActive] = useState<LightningInvoice | null>(null);
   const [now, setNow] = useState(Date.now());
   useVisiblePoll(() => setNow(Date.now()), 1000);
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copy, isCopied } = useClipboard();
 
   // ---- History list state -------------------------------------------------
   const [invoices, setInvoices] = useState<LightningInvoice[]>([]);
@@ -125,16 +125,6 @@ export const ReceiveTab = () => {
       setCreateError(apiError(err, 'Create failed'));
     } finally {
       setCreating(false);
-    }
-  };
-
-  const copy = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 1200);
-    } catch {
-      /* clipboard unavailable */
     }
   };
 
@@ -248,7 +238,7 @@ export const ReceiveTab = () => {
                   : fmtExpiry(active.creationDate + active.expiry, now).text}
               </div>
               <div className="text-xs text-muted-foreground font-mono">
-                {truncHash(active.rHashHex)}
+                {shorten(active.rHashHex, 10, 6)}
               </div>
             </div>
           </div>
@@ -265,7 +255,7 @@ export const ReceiveTab = () => {
                 onClick={() => copy(active.paymentRequest, 'active-pr')}
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               >
-                {copied === 'active-pr' ? (
+                {isCopied('active-pr') ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-success" /> Copied
                   </>

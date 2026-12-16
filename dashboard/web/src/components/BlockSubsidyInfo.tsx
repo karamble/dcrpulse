@@ -4,6 +4,7 @@
 
 import { Coins, TrendingDown, Vote, Landmark, Pickaxe } from 'lucide-react';
 import { BigAmount } from './common/BigAmount';
+import { CardHeader } from './common/CardHeader';
 
 interface BlockSubsidyInfoProps {
   blockSubsidyHeight: number;
@@ -41,15 +42,12 @@ export const BlockSubsidyInfo = ({
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <Coins className="h-6 w-6 text-primary" />
-        </div>
-        <div>
-          <h3 className="text-lg font-semibold">Block Subsidy</h3>
-          <p className="text-sm text-muted-foreground">Current PoS reward per block</p>
-        </div>
-      </div>
+      <CardHeader
+        icon={Coins}
+        title="Block Subsidy"
+        subtitle="Current PoS reward per block"
+        className="mb-6"
+      />
 
       {/* Headline: total per-block subsidy */}
       <div className="mb-4 p-4 rounded-lg bg-gradient-to-br from-primary/5 to-primary/10 border border-primary/20">

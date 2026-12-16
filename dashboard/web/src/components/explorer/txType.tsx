@@ -5,7 +5,7 @@
 import { useNavigate } from 'react-router-dom';
 import { ArrowRightLeft, CheckCircle, Coins, Landmark, Shuffle, Ticket, XCircle, type LucideIcon } from 'lucide-react';
 import type { TransactionSummary } from '../../services/explorerApi';
-import { CopyButton } from './CopyButton';
+import { CopyButton } from '../common/CopyButton';
 
 interface TxTypeMeta {
   Icon: LucideIcon;

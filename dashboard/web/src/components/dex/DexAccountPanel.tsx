@@ -3,13 +3,15 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Info, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, Info, Loader2, ShieldCheck } from 'lucide-react';
 import { dexAccountState, getDexAccount, setDexBondOptions, type DexAccount } from '../../services/dcrdexApi';
 import { fmtAmt } from './dexFormat';
 import { useDexConn, useDexRefreshOnNotes } from './DexLiveProvider';
 import { useDexBondPost } from './useDexBondPost';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
+import { Spinner } from '../common/Spinner';
 
 const Card = ({ title, children }: { title: React.ReactNode; children: React.ReactNode }) => (
   <div className="p-4 rounded-xl bg-gradient-card border border-border/50 space-y-2">
@@ -189,17 +191,14 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
   if (err) {
     return (
       <div className="px-3 lg:px-4">
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" size="lg" className="break-words">{err}</Alert>
       </div>
     );
   }
   if (!acct) {
     return (
       <div className="min-h-[30vh] flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
@@ -283,10 +282,7 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
       )}
 
       {actionErr && (
-        <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-start gap-2">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{actionErr}</span>
-        </div>
+        <Alert tone="error" className="break-words">{actionErr}</Alert>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -395,10 +391,9 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
             </button>
           ) : (
             <>
-              <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>Spends {fmtAmt(acct.bondPerTierConv * postTiers, 8)} {acct.bondAssetSymbol} from the dex account, locked until expiry.</span>
-              </div>
+              <Alert tone="warning" size="sm">
+                Spends {fmtAmt(acct.bondPerTierConv * postTiers, 8)} {acct.bondAssetSymbol} from the dex account, locked until expiry.
+              </Alert>
               <div className="flex gap-2">
                 <button
                   type="button"

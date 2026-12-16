@@ -1,5 +1,6 @@
-import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useWalletReady } from '../hooks/useWalletReady';
+import { TabBar } from '../components/common/TabBar';
 
 const allTabs = [
   { path: 'send', label: 'Send' },
@@ -31,24 +32,11 @@ export const OnChainTransactions = () => {
   return (
     <div className="space-y-6">
 
-      <nav className="flex gap-2 border-b border-border overflow-x-auto overflow-y-hidden -mx-3 px-3 sm:mx-0 sm:px-0">
-        {tabs.map((tab) => {
-          const isActive = active === tab.path;
-          return (
-            <Link
-              key={tab.path}
-              to={tab.path}
-              className={`px-4 py-2 border-b-2 whitespace-nowrap shrink-0 transition-colors ${
-                isActive
-                  ? 'border-primary text-primary font-semibold'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <TabBar
+        tabs={tabs.map((tab) => ({ key: tab.path, label: tab.label, to: tab.path }))}
+        active={active}
+        bleed
+      />
       <Outlet />
     </div>
   );

@@ -19,6 +19,8 @@ import { useVisiblePoll } from '../../hooks/useVisiblePoll';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { formatAtoms, parseDcrAmount, validateDcrAmount } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
+import { CardHeader } from '../common/CardHeader';
 
 const VALIDATE_DEBOUNCE_MS = 400;
 const CONSTRUCT_DEBOUNCE_MS = 500;
@@ -337,17 +339,13 @@ export const SendTab = () => {
   return (
     <div className="space-y-6">
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
-            <Send className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold">Send</h2>
-            <p className="text-sm text-muted-foreground">
-              Construct, sign, and broadcast a Decred transaction.
-            </p>
-          </div>
-        </div>
+        <CardHeader
+          icon={Send}
+          variant="section"
+          title="Send"
+          subtitle="Construct, sign, and broadcast a Decred transaction."
+          className="mb-4"
+        />
 
         {accountsError ? (
           <div className="flex items-center gap-2 text-destructive text-sm">
@@ -547,21 +545,15 @@ export const SendTab = () => {
       )}
 
       {topLevelError && (
-        <div className="flex items-start gap-2 p-4 rounded-lg bg-destructive/10 border border-destructive/30 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{topLevelError}</span>
-        </div>
+        <Alert tone="error" size="lg">{topLevelError}</Alert>
       )}
 
       {spendBlocked && (
-        <div className="flex items-start gap-2 p-4 rounded-lg bg-warning/10 border border-warning/30 text-sm text-warning">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>
-            {spendBlockReason === 'purchase'
-              ? 'A ticket purchase is in progress. Sending is blocked until it finishes.'
-              : 'Stop the privacy mixer or ticket autobuyer (on the Privacy / Staking tabs) before sending a transaction.'}
-          </span>
-        </div>
+        <Alert tone="warning" size="lg" icon={AlertCircle}>
+          {spendBlockReason === 'purchase'
+            ? 'A ticket purchase is in progress. Sending is blocked until it finishes.'
+            : 'Stop the privacy mixer or ticket autobuyer (on the Privacy / Staking tabs) before sending a transaction.'}
+        </Alert>
       )}
 
       <div className="flex justify-end">

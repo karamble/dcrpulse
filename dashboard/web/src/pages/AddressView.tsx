@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, AlertCircle, Ticket, CheckCircle, XCircle, Info } from 'lucide-react';
-import { CopyButton } from '../components/explorer/CopyButton';
+import { CopyButton } from '../components/common/CopyButton';
 import { AddressBookmarkButton } from '../components/explorer/AddressBookmarkButton';
 import { getAddressInfo, AddressInfo } from '../services/explorerApi';
+import { Alert } from '../components/common/Alert';
+import { Spinner } from '../components/common/Spinner';
 
 export const AddressView = () => {
   const { address } = useParams<{ address: string }>();
@@ -50,7 +52,7 @@ export const AddressView = () => {
           Back to Explorer
         </button>
         <div className="flex justify-center items-center py-12">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          <Spinner className="inline-block h-8 w-8" />
         </div>
       </div>
     );
@@ -66,12 +68,7 @@ export const AddressView = () => {
           <ArrowLeft className="h-4 w-4" />
           Back to Explorer
         </button>
-        <div className="p-8 rounded-lg bg-destructive/10 border border-destructive/20">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="h-6 w-6 text-destructive" />
-            <p className="text-destructive">{error || 'Address not found'}</p>
-          </div>
-        </div>
+        <Alert tone="error" size="lg">{error || 'Address not found'}</Alert>
       </div>
     );
   }

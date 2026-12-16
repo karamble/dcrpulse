@@ -33,7 +33,10 @@ import { formatBytes } from '../../utils/bytes';
 import { apiError } from '../../utils/apiError';
 import { BrSidebar, navigateTo } from './BrSidebar';
 import { contactByUid, displayNick } from './bisonrelayNick';
-import { ConfirmActionModal } from './BisonrelayUserSubNav';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { useConfirm } from '../common/DialogProvider';
+import { Alert } from '../common/Alert';
+import { IconTile } from '../common/IconTile';
 
 type Section = 'add' | 'shared' | 'downloads';
 
@@ -361,10 +364,7 @@ const SharedListView = ({ contacts }: { contacts: BisonrelayContact[] }) => {
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {items === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -444,7 +444,7 @@ const SharedListView = ({ contacts }: { contacts: BisonrelayContact[] }) => {
         </div>
       )}
       {confirming && (
-        <ConfirmActionModal
+        <ConfirmDialog
           title={
             confirming.uid
               ? `Stop sharing with ${shareNick(confirming.uid)}?`
@@ -473,6 +473,7 @@ interface ProgressOverride {
 }
 
 const DownloadsView = () => {
+  const confirmAction = useConfirm();
   const [items, setItems] = useState<BisonrelayDownloadItem[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -527,9 +528,13 @@ const DownloadsView = () => {
   const handleDelete = async (it: BisonrelayDownloadItem) => {
     if (deleting) return;
     const name = it.filename || 'this file';
-    if (!window.confirm(`Delete "${name}" from disk? This cannot be undone.`)) {
-      return;
-    }
+    const ok = await confirmAction({
+      title: 'Delete file?',
+      body: `Delete "${name}" from disk? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setDeleting(it.fid);
     try {
       await deleteBisonrelayDownload(it.fid, it.uid);
@@ -559,10 +564,7 @@ const DownloadsView = () => {
   return (
     <div className="space-y-3">
       {err && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{err}</span>
-        </div>
+        <Alert tone="error" className="break-words">{err}</Alert>
       )}
       {rows === null && !err ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -686,9 +688,7 @@ const EmptyState = ({
   hint: string;
 }) => (
   <div className="p-6 rounded-xl bg-gradient-card border border-border/50 flex items-start gap-3">
-    <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0">
-      <Icon className="h-5 w-5 text-primary" />
-    </div>
+    <IconTile icon={Icon} size="sm" />
     <div className="space-y-1">
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="text-xs text-muted-foreground">{hint}</p>

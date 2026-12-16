@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, Edit2, X } from 'lucide-react';
 import { getClaimableAccountNames, renameAccount } from '../../services/api';
 import { apiError } from '../../utils/apiError';
+import { Modal } from '../common/Modal';
 
 interface Props {
   isOpen: boolean;
@@ -75,98 +76,96 @@ export const RenameAccountModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-md mx-4 rounded-xl bg-card border border-border/50 shadow-xl">
-        <div className="flex items-center justify-between p-6 border-b border-border/50">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            <Edit2 className="h-5 w-5 text-primary" />
-            Rename Account
-          </h3>
-          <button
-            onClick={handleClose}
-            disabled={submitting}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
+    <Modal onClose={handleClose} busy={submitting} className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-xl">
+      <div className="flex items-center justify-between p-6 border-b border-border/50">
+        <h3 className="text-lg font-semibold flex items-center gap-2">
+          <Edit2 className="h-5 w-5 text-primary" />
+          Rename Account
+        </h3>
+        <button
+          onClick={handleClose}
+          disabled={submitting}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <div className="text-xs text-muted-foreground">
+          Renaming account <span className="font-mono">#{accountNumber}</span>{' '}
+          (currently <span className="font-medium text-foreground">{currentName}</span>).
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="text-xs text-muted-foreground">
-            Renaming account <span className="font-mono">#{accountNumber}</span>{' '}
-            (currently <span className="font-medium text-foreground">{currentName}</span>).
-          </div>
+        <div>
+          <label className="block text-sm text-muted-foreground mb-1" htmlFor="rename-account-name">
+            New name
+          </label>
+          <input
+            id="rename-account-name"
+            type="text"
+            autoFocus
+            maxLength={50}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+          />
+          {nameError && <p className="mt-1 text-xs text-destructive">{nameError}</p>}
+        </div>
 
+        {claimable.length > 0 && (
           <div>
-            <label className="block text-sm text-muted-foreground mb-1" htmlFor="rename-account-name">
-              New name
+            <label className="block text-sm text-muted-foreground mb-1" htmlFor="rename-account-role">
+              Or give it a role
             </label>
-            <input
-              id="rename-account-name"
-              type="text"
-              autoFocus
-              maxLength={50}
-              value={name}
+            <select
+              id="rename-account-role"
+              value={claimable.includes(trimmedName) ? trimmedName : ''}
               onChange={(e) => setName(e.target.value)}
               disabled={submitting}
               className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-            />
-            {nameError && <p className="mt-1 text-xs text-destructive">{nameError}</p>}
-          </div>
-
-          {claimable.length > 0 && (
-            <div>
-              <label className="block text-sm text-muted-foreground mb-1" htmlFor="rename-account-role">
-                Or give it a role
-              </label>
-              <select
-                id="rename-account-role"
-                value={claimable.includes(trimmedName) ? trimmedName : ''}
-                onChange={(e) => setName(e.target.value)}
-                disabled={submitting}
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-              >
-                <option value="">None</option>
-                {claimable.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-muted-foreground">
-                These names are still unused. Taking one lets that feature adopt this
-                account when you enable it, instead of creating a new one.
-              </p>
-            </div>
-          )}
-
-          {error && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? 'Renaming…' : 'Save'}
-            </button>
+              <option value="">None</option>
+              {claimable.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              These names are still unused. Taking one lets that feature adopt this
+              account when you enable it, instead of creating a new one.
+            </p>
           </div>
-        </form>
-      </div>
-    </div>
+        )}
+
+        {error && (
+          <div className="flex items-start gap-2 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={submitting}
+            className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? 'Renaming…' : 'Save'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 };

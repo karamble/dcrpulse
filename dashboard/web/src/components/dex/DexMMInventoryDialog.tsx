@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowDownUp, X } from 'lucide-react';
+import { ArrowDownUp, X } from 'lucide-react';
 import {
   getMMAvailableBalances,
   updateRunningMMBotInventory,
@@ -15,6 +15,8 @@ import { CoinIcon } from './CoinIcon';
 import { fmtAmt } from './dexFormat';
 import { toAtoms } from './dexMMConfig';
 import { apiError } from '../../utils/apiError';
+import { Modal } from '../common/Modal';
+import { Alert } from '../common/Alert';
 
 // DexMMInventoryDialog moves funds between a running bot's allocation and the
 // wallet without stopping it, which is the point: a stop cancels the bot's book
@@ -146,63 +148,58 @@ export const DexMMInventoryDialog = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl border border-border bg-card p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold flex items-center gap-2">
-            <ArrowDownUp className="h-4 w-4 text-primary" />
-            Adjust inventory
-          </h3>
-          <button type="button" onClick={onClose} className="p-1 rounded hover:bg-muted/20 text-muted-foreground">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          Move funds between the bot and your wallet while it keeps running. A positive amount funds the bot, a
-          negative one returns funds. Its orders stay on the book.
-        </p>
-
-        <div className="space-y-3">
-          <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">DEX</div>
-          {dexIDs.map((id) => row('dex', id))}
-          {cexIDs.length > 0 && (
-            <>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{cexName}</div>
-              {cexIDs.map((id) => row('cex', id))}
-            </>
-          )}
-        </div>
-
-        <p className="text-[11px] text-muted-foreground">
-          A removal larger than the bot holds is reduced to what is available rather than refused.
-        </p>
-
-        {err && (
-          <div className="p-2.5 rounded-lg bg-destructive/5 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{err}</span>
-          </div>
-        )}
-
-        <div className="flex gap-2 justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={apply}
-            className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
-          >
-            {busy ? 'Applying...' : 'Apply'}
-          </button>
-        </div>
+    <Modal onClose={onClose} className="w-full max-w-md rounded-xl border border-border bg-card p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold flex items-center gap-2">
+          <ArrowDownUp className="h-4 w-4 text-primary" />
+          Adjust inventory
+        </h3>
+        <button type="button" onClick={onClose} className="p-1 rounded hover:bg-muted/20 text-muted-foreground">
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      <p className="text-xs text-muted-foreground">
+        Move funds between the bot and your wallet while it keeps running. A positive amount funds the bot, a
+        negative one returns funds. Its orders stay on the book.
+      </p>
+
+      <div className="space-y-3">
+        <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">DEX</div>
+        {dexIDs.map((id) => row('dex', id))}
+        {cexIDs.length > 0 && (
+          <>
+            <div className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{cexName}</div>
+            {cexIDs.map((id) => row('cex', id))}
+          </>
+        )}
+      </div>
+
+      <p className="text-[11px] text-muted-foreground">
+        A removal larger than the bot holds is reduced to what is available rather than refused.
+      </p>
+
+      {err && (
+        <Alert tone="error" size="sm" className="break-words">{err}</Alert>
+      )}
+
+      <div className="flex gap-2 justify-end">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-muted/10"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={apply}
+          className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+        >
+          {busy ? 'Applying...' : 'Apply'}
+        </button>
+      </div>
+    </Modal>
   );
 };

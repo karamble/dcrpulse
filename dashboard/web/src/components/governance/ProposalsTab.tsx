@@ -10,6 +10,7 @@ import { VoteResultsBar } from './VoteResultsBar';
 import { VoteTrickleCard } from './VoteTrickleCard';
 import { PoliteiaArchiveCard } from './PoliteiaArchiveCard';
 import { apiError } from '../../utils/apiError';
+import { Alert } from '../common/Alert';
 
 // Status tabs, mirroring Decrediton. There is no "all" bucket: each tab fetches
 // only its own status from the backend on demand (fetching every status at once
@@ -263,10 +264,7 @@ export const ProposalsTab = () => {
           </Link>
         </div>
       ) : error ? (
-        <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 text-sm text-destructive flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
-          {error}
-        </div>
+        <Alert tone="error" size="lg">{error}</Alert>
       ) : proposals.length === 0 ? (
         <div className="p-6 rounded-xl bg-gradient-card border border-border/50 text-sm text-muted-foreground">
           No {filter} proposals.
