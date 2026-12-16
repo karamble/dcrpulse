@@ -3,17 +3,18 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { Coins } from 'lucide-react';
-import type { RTDTSession } from '../../../../services/bisonrelayApi';
+import { Coins, Gauge } from 'lucide-react';
+import { getBisonrelayRates, type RTDTSession } from '../../../../services/bisonrelayApi';
 
 export interface CallStats {
   packetsSent: number;
   packetsInbound: number;
   livePeers: number;
   allowanceRefreshes: number;
-  allowanceAddedMatoms: number;
+  allowanceAddedBytes: number;
   lastRefreshAt: number | null;
   rttMs: number | null;
+  paidMatoms: number;
 }
 
 const CounterTile = ({ label, value, hint }: { label: string; value: number; hint?: string }) => (
@@ -24,16 +25,16 @@ const CounterTile = ({ label, value, hint }: { label: string; value: number; hin
   </div>
 );
 
-// AllowanceTile shows last refresh delta + how long ago the BR server
-// top-up landed. We can't show a true bar because BR doesn't expose the
+// AllowanceTile shows the send allowance the refreshes added and how long ago
+// the last one landed. We can't show a true bar because BR doesn't expose the
 // current remaining allowance balance.
 const AllowanceTile = ({
   refreshes,
-  addedMatoms,
+  addedBytes,
   lastRefreshAt,
 }: {
   refreshes: number;
-  addedMatoms: number;
+  addedBytes: number;
   lastRefreshAt: number | null;
 }) => {
   const [, force] = useState(0);
@@ -42,7 +43,7 @@ const AllowanceTile = ({
     const id = setInterval(() => force((n) => n + 1), 5000);
     return () => clearInterval(id);
   }, []);
-  const dcr = addedMatoms / 1e11;
+  const mb = Number((addedBytes / 1e6).toFixed(1));
   const since = lastRefreshAt
     ? Math.max(0, Math.floor((Date.now() - lastRefreshAt) / 1000))
     : null;
@@ -57,12 +58,49 @@ const AllowanceTile = ({
   return (
     <div className="rounded-lg border border-border/50 bg-background/40 p-3">
       <div className="text-[10px] text-muted-foreground uppercase tracking-wide flex items-center gap-1">
-        <Coins className="h-3 w-3" /> Allowance
+        <Gauge className="h-3 w-3" /> Allowance
       </div>
       <div className="text-xl font-semibold text-foreground tabular-nums mt-0.5">
-        {refreshes > 0 ? `+${dcr.toFixed(5).replace(/0+$/, '').replace(/\.$/, '')} DCR` : 'None yet'}
+        {refreshes > 0 ? `+${mb} MB` : 'None yet'}
       </div>
       <div className="text-[10px] text-muted-foreground mt-0.5">{sinceStr}</div>
+    </div>
+  );
+};
+
+// matomsToDcr shows milliatoms as DCR to the milliatom, trailing zeros trimmed.
+const matomsToDcr = (matoms: number): string =>
+  (matoms / 1e11).toFixed(11).replace(/0+$/, '').replace(/\.$/, '');
+
+// tinyUsd keeps two significant digits, so a fraction of a cent never reads $0.00.
+const tinyUsd = (usd: number): string => usd.toFixed(Math.max(2, 1 - Math.floor(Math.log10(usd))));
+
+// PaidTile is what this node paid the relay for the call so far; the other
+// participants pay for their own sending.
+const PaidTile = ({ matoms }: { matoms: number }) => {
+  const [dcrUsd, setDcrUsd] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getBisonrelayRates()
+      .then((r) => alive && setDcrUsd(r.dcr_usd || 0))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const usd = (matoms / 1e11) * dcrUsd;
+  return (
+    <div className="rounded-lg border border-border/50 bg-background/40 p-3">
+      <div className="text-[10px] text-muted-foreground uppercase tracking-wide flex items-center gap-1">
+        <Coins className="h-3 w-3" /> You paid
+      </div>
+      <div className="text-xl font-semibold text-foreground tabular-nums mt-0.5">
+        {matoms > 0 ? `${matomsToDcr(matoms)} DCR` : 'Nothing yet'}
+      </div>
+      <div className="text-[10px] text-muted-foreground mt-0.5">
+        {usd > 0 && <span className="tabular-nums">≈ ${tinyUsd(usd)} · </span>}
+        Your payments to the relay for this call
+      </div>
     </div>
   );
 };
@@ -75,7 +113,8 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 // CallDetailsDrawer is the technical side of the call: link quality, packet
-// counters, the allowance Bison Relay tops up, and which session this is.
+// counters, the allowance Bison Relay tops up, what the call cost us, and which
+// session this is.
 export const CallDetailsDrawer = ({
   rv,
   session,
@@ -106,9 +145,12 @@ export const CallDetailsDrawer = ({
       <div className="col-span-2">
         <AllowanceTile
           refreshes={stats.allowanceRefreshes}
-          addedMatoms={stats.allowanceAddedMatoms}
+          addedBytes={stats.allowanceAddedBytes}
           lastRefreshAt={stats.lastRefreshAt}
         />
+      </div>
+      <div className="col-span-2">
+        <PaidTile matoms={stats.paidMatoms} />
       </div>
     </div>
     <dl className="divide-y divide-border/30">

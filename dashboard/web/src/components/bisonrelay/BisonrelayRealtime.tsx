@@ -152,7 +152,7 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
   // API, so a true progress bar is not possible from v1. We surface the
   // last refresh delta + time-since instead.
   const [allowanceRefreshes, setAllowanceRefreshes] = useState(0);
-  const [allowanceAddedMatoms, setAllowanceAddedMatoms] = useState(0);
+  const [allowanceAddedBytes, setAllowanceAddedBytes] = useState(0);
   const [lastRefreshAt, setLastRefreshAt] = useState<number | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [busyAdmin, setBusyAdmin] = useState<string | null>(null);
@@ -369,7 +369,7 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
         case 'rtdt-allowance-refreshed': {
           const added = Number(payload.addAllowance ?? 0);
           setAllowanceRefreshes((n) => n + 1);
-          setAllowanceAddedMatoms((m) => m + added);
+          setAllowanceAddedBytes((b) => b + added);
           setLastRefreshAt(Date.now());
           break;
         }
@@ -421,6 +421,9 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
           // path, which never sees our frames because call audio rides the
           // Random stream. The speaking indicator comes from received frames.
           return;
+        case 'rtdt-call-cost':
+          // The new total rides on the session; the refetch below picks it up.
+          break;
         case 'rtdt-session-updated':
         case 'rtdt-live-joined':
         case 'rtdt-joined-instant-call':
@@ -591,9 +594,10 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
           packetsInbound,
           livePeers: livePeerIDs.length,
           allowanceRefreshes,
-          allowanceAddedMatoms,
+          allowanceAddedBytes,
           lastRefreshAt,
           rttMs,
+          paidMatoms: session?.paid_matoms ?? 0,
         }}
         dialogOpen={showInvite}
       />

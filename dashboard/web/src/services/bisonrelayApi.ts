@@ -1041,6 +1041,7 @@ export type BisonrelayEventType =
   | 'rtdt-session-updated'
   | 'rtdt-live-joined'
   | 'rtdt-allowance-refreshed'
+  | 'rtdt-call-cost'
   | 'rtdt-peer-joined'
   | 'rtdt-peer-stalled'
   | 'rtdt-send-error'
@@ -1616,6 +1617,8 @@ export interface RTDTSession {
   members: RTDTSessionMember[];
   publishers: RTDTSessionPublisher[];
   live_peers?: RTDTLivePeer[];
+  // What this node has paid the relay for the current call, in milliatoms.
+  paid_matoms?: number;
 }
 
 // RTDTInvite is a call invitation that has arrived and not been answered.
