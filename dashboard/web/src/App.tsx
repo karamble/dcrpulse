@@ -99,6 +99,7 @@ const SendTab = lazyRoute(() => import('./components/onchain/SendTab'), (m) => m
 const ReceiveTab = lazyRoute(() => import('./components/onchain/ReceiveTab'), (m) => m.ReceiveTab);
 const HistoryTab = lazyRoute(() => import('./components/onchain/HistoryTab'), (m) => m.HistoryTab);
 const ExportTab = lazyRoute(() => import('./components/onchain/ExportTab'), (m) => m.ExportTab);
+const SignVerifyTab = lazyRoute(() => import('./components/onchain/SignVerifyTab'), (m) => m.SignVerifyTab);
 const OfflineSigningTab = lazyRoute(() => import('./components/onchain/OfflineSigningTab'), (m) => m.OfflineSigningTab);
 const SharedWalletsPage = lazyRoute(() => import('./components/wallet/shared/SharedWalletsPage'), (m) => m.SharedWalletsPage);
 const SharedWalletDetailPage = lazyRoute(() => import('./components/wallet/shared/SharedWalletDetailPage'), (m) => m.SharedWalletDetailPage);
@@ -234,6 +235,7 @@ function AppContent() {
                   <Route path="receive" element={<ReceiveTab />} />
                   <Route path="history" element={<HistoryTab />} />
                   <Route path="export" element={<ExportTab />} />
+                  <Route path="sign" element={<SignVerifyTab />} />
                   <Route path="offline" element={<RequireWatchOnly><OfflineSigningTab /></RequireWatchOnly>} />
                 </Route>
               </Route>

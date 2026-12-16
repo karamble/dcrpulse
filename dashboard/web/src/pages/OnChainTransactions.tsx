@@ -7,6 +7,7 @@ const allTabs = [
   { path: 'receive', label: 'Receive' },
   { path: 'history', label: 'History' },
   { path: 'export', label: 'Export' },
+  { path: 'sign', label: 'Sign & Verify' },
   { path: 'offline', label: 'Offline signing' },
 ];
 

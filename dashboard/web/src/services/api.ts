@@ -540,6 +540,9 @@ export interface ValidateAddressResponse {
   isValid: boolean;
   isMine: boolean;
   accountNumber: number;
+  // isInternal marks a change address; index is its position on that branch.
+  isInternal: boolean;
+  index: number;
 }
 
 // TxRecipient is one recipient/amount pair; a transaction can pay several at once.
@@ -575,6 +578,19 @@ export const validateAddress = async (address: string): Promise<ValidateAddressR
     params: { address },
   });
   return response.data;
+};
+
+// signMessage signs message with the key behind one of the wallet's addresses
+// and returns the signature in base64.
+export const signMessage = async (address: string, message: string, passphrase: string): Promise<string> => {
+  const response = await api.post<{ signature: string }>('/wallet/sign-message', { address, message, passphrase });
+  return response.data.signature;
+};
+
+// verifyMessage checks a base64 signature of message against address.
+export const verifyMessage = async (address: string, message: string, signature: string): Promise<boolean> => {
+  const response = await api.post<{ valid: boolean }>('/wallet/verify-message', { address, message, signature });
+  return response.data.valid;
 };
 
 export const constructTransaction = async (req: ConstructTransactionRequest): Promise<ConstructTransactionResponse> => {

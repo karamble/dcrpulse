@@ -118,6 +118,7 @@ var catalog = []spec{
 		return map[string]any{"account": 0, "address": d.address, "amountAtoms": 100000}, true
 	}),
 	rdArgs("wallet", "wallet_decode_signed_transaction", func(*discovered) (map[string]any, bool) { return nil, false }),
+	rdArgs("wallet", "wallet_verify_message", func(*discovered) (map[string]any, bool) { return nil, false }),
 	rdArgs("wallet", "wallet_validate_address", func(d *discovered) (map[string]any, bool) {
 		if d.address == "" {
 			return nil, false
