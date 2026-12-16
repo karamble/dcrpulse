@@ -7,7 +7,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/types"
@@ -18,6 +17,7 @@ import (
 // The treasury spend limit mirrors dcrd's internal/blockchain
 // maxTreasuryExpenditureDCP0013, calculateTreasuryBalance and
 // sumPastTreasuryChanges, which no RPC exposes. Keep it identical to them.
+// dcrd accepts treasury spends only in TVI blocks, so only those carry debits.
 
 // maxTreasuryExpenditureDCP0013 is dcrd's rule for what the treasury may spend
 // in the block after a pre-TVI block, given the treasury balance as of that
@@ -53,12 +53,13 @@ type treasuryUpdatesAt func(ctx context.Context, height int64) ([]int64, error)
 // whose own treasury balance is balance.
 func treasurySpendLimitAt(ctx context.Context, p *chaincfg.Params, n, balance int64, updatesAt treasuryUpdatesAt) (*types.TreasurySpendLimit, error) {
 	window := treasuryPolicyWindow(p)
+	tvi := int64(p.TreasuryVoteInterval)
 
-	// sumPastTreasuryChanges: every debit over the window ending at n, walking
-	// back until the window is full or the treasury records end.
+	// sumPastTreasuryChanges: every debit over the window ending at n, back to
+	// where the treasury records end. Debits sit only in its TVI blocks.
 	var spent int64
-	h := n
-	for i := uint64(0); i < window && h >= TreasuryActivationHeight; i++ {
+	oldest := n - int64(window) + 1
+	for h := n - n%tvi; h >= oldest && h >= TreasuryActivationHeight; h -= tvi {
 		updates, err := updatesAt(ctx, h)
 		if err != nil {
 			return nil, fmt.Errorf("treasury updates at %d: %w", h, err)
@@ -68,7 +69,6 @@ func treasurySpendLimitAt(ctx context.Context, p *chaincfg.Params, n, balance in
 				spent += -u
 			}
 		}
-		h--
 	}
 
 	// calculateTreasuryBalance: the balance at n plus everything maturing in
@@ -88,7 +88,6 @@ func treasurySpendLimitAt(ctx context.Context, p *chaincfg.Params, n, balance in
 
 	floor := treasurySpendLimitFloor(p)
 	maxSpendable, allowed := maxTreasuryExpenditureDCP0013(treasuryBalance, spent, floor)
-	tvi := int64(p.TreasuryVoteInterval)
 	return &types.TreasurySpendLimit{
 		Active:             true,
 		Height:             n,
@@ -101,18 +100,6 @@ func treasurySpendLimitAt(ctx context.Context, p *chaincfg.Params, n, balance in
 		FloorAtoms:         floor,
 		AllowedAtoms:       allowed,
 	}, nil
-}
-
-// Treasury updates by height, kept with the block hash they belong to so a
-// reorganised block is read again.
-var (
-	treasuryUpdatesMu    sync.Mutex
-	treasuryUpdatesCache = map[int64]cachedTreasuryUpdates{}
-)
-
-type cachedTreasuryUpdates struct {
-	hash    string
-	updates []int64
 }
 
 // TreasurySpendLimit returns what dcrd's DCP-0013 rule would let the treasury
@@ -140,50 +127,16 @@ func TreasurySpendLimit(ctx context.Context) (*types.TreasurySpendLimit, error) 
 	if err != nil {
 		return nil, fmt.Errorf("gettreasurybalance: %w", err)
 	}
-
-	treasuryUpdatesMu.Lock()
-	defer treasuryUpdatesMu.Unlock()
-	if err := refreshTreasuryUpdates(ctx, info.Blocks, int64(treasuryPolicyWindow(p))); err != nil {
-		// A partly refreshed cache would stop the next walk too early.
-		treasuryUpdatesCache = map[int64]cachedTreasuryUpdates{}
-		return nil, err
-	}
 	return treasurySpendLimitAt(ctx, p, info.Blocks, int64(bal.Balance),
-		func(_ context.Context, h int64) ([]int64, error) {
-			c, ok := treasuryUpdatesCache[h]
-			if !ok {
-				return nil, fmt.Errorf("no treasury updates read for block %d", h)
+		func(ctx context.Context, h int64) ([]int64, error) {
+			hash, err := rpc.DcrdClient.GetBlockHash(ctx, h)
+			if err != nil {
+				return nil, fmt.Errorf("get block hash: %w", err)
 			}
-			return c.updates, nil
+			b, err := rpc.DcrdClient.GetTreasuryBalance(ctx, hash, true)
+			if err != nil {
+				return nil, fmt.Errorf("gettreasurybalance: %w", err)
+			}
+			return b.Updates, nil
 		})
-}
-
-// refreshTreasuryUpdates reads the updates of the window blocks ending at tip.
-// It walks down from the tip and stops at the first block whose hash matches
-// the cache, since every block below it is then unchanged too.
-func refreshTreasuryUpdates(ctx context.Context, tip, window int64) error {
-	low := tip - window + 1
-	if low < TreasuryActivationHeight {
-		low = TreasuryActivationHeight
-	}
-	for h := tip; h >= low; h-- {
-		hash, err := rpc.DcrdClient.GetBlockHash(ctx, h)
-		if err != nil {
-			return fmt.Errorf("get block hash %d: %w", h, err)
-		}
-		if c, ok := treasuryUpdatesCache[h]; ok && c.hash == hash.String() {
-			break
-		}
-		bal, err := rpc.DcrdClient.GetTreasuryBalance(ctx, hash, true)
-		if err != nil {
-			return fmt.Errorf("gettreasurybalance %d: %w", h, err)
-		}
-		treasuryUpdatesCache[h] = cachedTreasuryUpdates{hash: hash.String(), updates: bal.Updates}
-	}
-	for h := range treasuryUpdatesCache {
-		if h < low || h > tip {
-			delete(treasuryUpdatesCache, h)
-		}
-	}
-	return nil
 }
