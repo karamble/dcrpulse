@@ -284,6 +284,11 @@ type brRTDTAcceptInput struct {
 	AsPublisher bool   `json:"asPublisher,omitempty" jsonschema:"join as a publisher rather than a listener"`
 }
 
+type brRTDTDeclineInput struct {
+	RV      string `json:"rv" jsonschema:"session rendezvous id"`
+	Inviter string `json:"inviter" jsonschema:"identity that sent the invite, hex"`
+}
+
 type brRTDTRVInput struct {
 	RV string `json:"rv" jsonschema:"session rendezvous id"`
 }
@@ -1235,6 +1240,20 @@ var bisonrelayTools = []toolDef{
 					return nil, "", err
 				}
 				return map[string]any{"rv": in.RV, "accepted": true}, "", nil
+			})
+		}),
+	agentTool("bisonrelay", "br_rtdt_decline",
+		"Decline a pending Bison Relay realtime-voice invite; the caller is told and a 1:1 call ends on their side. Requires a grant with Bison Relay write enabled.",
+		func(ctx context.Context, a *agent, in brRTDTDeclineInput) (any, error) {
+			return gatedWrite(a, "br_rtdt_decline", scopeBR, &in.RV, func() (any, string, error) {
+				rv, err := rpc.ParseShortIDHex(in.RV)
+				if err != nil {
+					return nil, "", err
+				}
+				if err := rpc.BrclientdRTDTDecline(ctx, rv, in.Inviter); err != nil {
+					return nil, "", err
+				}
+				return map[string]any{"rv": in.RV, "declined": true}, "", nil
 			})
 		}),
 	agentTool("bisonrelay", "br_rtdt_join",

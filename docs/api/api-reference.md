@@ -917,7 +917,7 @@ Bison Relay messaging backed by the optional `brclientd` daemon, under `/api/br/
 - **Group chat (GC)**: `GET /api/br/gc`, `POST /api/br/gc/create`, GC invites under `/api/br/gc/invites*`, and per-GC actions under `/api/br/gc/{gcid}/*` (message, history, invite, part, kick, admins, owner, alias, ...).
 - **Files and shared content**: `GET /api/br/shared-files`, `POST /api/br/files/send`, downloads under `/api/br/downloads/{contact}*`, embeds under `/api/br/embeds/{contact}/{filename}`, and content fetch under `/api/br/content/*`.
 - **Pages and storefront**: markdown pages under `/api/br/pages/*` and the runtime-switchable simplestore under `/api/br/store/*` (mode, products, orders, templates, uploads).
-- **RTDT (realtime voice/text)**: session management under `/api/br/rtdt/sessions*` including per-session `invite`, `accept`, `join`, `leave`, `chat`, and `audio` (WebSocket).
+- **RTDT (realtime voice/text)**: session management under `/api/br/rtdt/sessions*` including per-session `invite`, `accept`, `decline`, `join`, `leave`, `chat`, and `audio` (WebSocket).
 - **Stats**: `/api/br/stats/*` (overview, payments, network, contacts, posts).
 - **Payments and rates**: `GET /api/br/payments/tips`, `GET /api/br/rates`.
 
@@ -1325,7 +1325,7 @@ gate is on, the session cookie.
 | `GET` | `/api/dcrdex/wallets` |  |
 | `GET` | `/api/dcrdex/ws` | WebSocket |
 
-### Bison Relay (140 routes)
+### Bison Relay (141 routes)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1434,6 +1434,7 @@ gate is on, the session cookie.
 | `POST` | `/api/br/rtdt/sessions/{rv}/accept` |  |
 | `GET` | `/api/br/rtdt/sessions/{rv}/audio` | WebSocket |
 | `POST` | `/api/br/rtdt/sessions/{rv}/chat` |  |
+| `POST` | `/api/br/rtdt/sessions/{rv}/decline` |  |
 | `POST` | `/api/br/rtdt/sessions/{rv}/dissolve` |  |
 | `POST` | `/api/br/rtdt/sessions/{rv}/invite` |  |
 | `POST` | `/api/br/rtdt/sessions/{rv}/join` |  |

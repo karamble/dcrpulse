@@ -109,6 +109,7 @@ func TestMalformedBRIDsAreRefusedBeforeBrclientd(t *testing.T) {
 		{"rtdt instant", BisonrelayRTDTCreateInstantHandler, nil, `{"uids":["V","B"]}`},
 		{"rtdt invite", BisonrelayRTDTInviteHandler, rv, `{"uids":["B"]}`},
 		{"rtdt accept", BisonrelayRTDTAcceptHandler, rv, `{"inviter":"B"}`},
+		{"rtdt decline", BisonrelayRTDTDeclineHandler, rv, `{"inviter":"B"}`},
 		{"rtdt remove", BisonrelayRTDTRemoveHandler, rv, `{"uid":"B"}`},
 		{"gc invite", BisonrelayGCInviteHandler, gcid, `{"uid":"B"}`},
 		{"gc block", BisonrelayGCBlockHandler, gcid, `{"uid":"B"}`},

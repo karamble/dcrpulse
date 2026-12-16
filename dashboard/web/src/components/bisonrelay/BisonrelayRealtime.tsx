@@ -42,7 +42,9 @@ import { IncomingInviteBanner } from './realtime/IncomingInviteBanner';
 import { InstantCallModal } from './realtime/InstantCallModal';
 import { InviteToRoomModal } from './realtime/InviteToRoomModal';
 import { NewRoomModal } from './realtime/NewRoomModal';
-import { callPhase, hasOwnerKey } from './realtime/callPhase';
+import { callPhase, hasOwnerKey, isOwner } from './realtime/callPhase';
+import { OUTGOING_RINGBACK, startRinger } from './realtime/ringer';
+import { MISSED_AFTER_MS } from '../../hooks/useIncomingCalls';
 import { shallowEqual } from '../../utils/shallowEqual';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
@@ -324,6 +326,14 @@ const SectionList = ({
   </div>
 );
 
+// ownsInstantCall: an instant call we started ends for both sides only when we
+// dissolve it. A plain leave tells nobody, and the other side keeps a dead call.
+const ownsInstantCall = (s: RTDTSession | null): boolean => !!s && s.is_instant && isOwner(s);
+
+// isOneToOne: an instant call between exactly two people. Only such a call is
+// over when the other side leaves; a group call goes on for those still in it.
+const isOneToOne = (s: RTDTSession | null): boolean => !!s && s.is_instant && s.size === 2;
+
 const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) => {
   const [pipeline, setPipeline] = useState<RealtimeAudioPipeline | null>(null);
   const [connected, setConnected] = useState(false);
@@ -360,10 +370,38 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
   // counts them among the session's publishers.
   const [departed, setDeparted] = useState<Record<number, string>>({});
   const [gone, setGone] = useState<number[]>([]);
+  // ended replaces the call view once an outgoing call is declined or nobody
+  // answered, so the user sees why it stopped.
+  const [ended, setEnded] = useState<{ title: string; detail: string } | null>(null);
+  // The event listener and the tab-close handler outlive renders; they read
+  // the session from here to know whether we own the call.
+  const sessionRef = useRef<RTDTSession | null>(null);
   const { addListener } = useBisonrelayLive();
 
   const phase = callPhase(session, joinFailed);
   const callIsLive = phase === 'live';
+  const ringingOut = phase === 'ringing' && !ended;
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  // The caller hears a ringback while the other side has not answered.
+  useEffect(() => {
+    if (!ringingOut) return undefined;
+    return startRinger(OUTGOING_RINGBACK, 3000);
+  }, [ringingOut]);
+
+  // Nobody answering within a minute ends the call on both sides; the other
+  // side's card turns into a missed call at the same time.
+  useEffect(() => {
+    if (!ringingOut) return undefined;
+    const id = setTimeout(() => {
+      void dissolveRTDTSession(rv).catch(() => undefined);
+      setEnded({ title: 'No answer', detail: 'Nobody answered within a minute, so the call was ended.' });
+    }, MISSED_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [ringingOut, rv]);
 
   // The pipeline waits until Bison Relay has actually joined us. Starting it
   // sooner only spends the reconnect ladder on 409s, and the audio socket has
@@ -440,10 +478,10 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
   // join can land before this view mounts (answering from the pill navigates
   // afterwards), and a reload produces no event at all.
   useEffect(() => {
-    if (callIsLive) return undefined;
+    if (callIsLive || ended) return undefined;
     const id = setInterval(() => void reloadSession(), 2000);
     return () => clearInterval(id);
-  }, [callIsLive, reloadSession]);
+  }, [callIsLive, ended, reloadSession]);
 
   // Bison Relay joins both ends of an instant call by itself, but it joins
   // nobody into a room, so accepting a room invitation would otherwise leave
@@ -478,7 +516,8 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
   }, [rv]);
 
   // Bison Relay delivers invitations store-and-forward, so a slow answer is
-  // normal. Say so after a minute rather than tearing the call down.
+  // normal once a call was answered or a room is being joined. Say so after a
+  // minute rather than tearing it down; an unanswered outgoing call ends above.
   useEffect(() => {
     if (callIsLive) {
       setWaitedTooLong(false);
@@ -540,6 +579,13 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
         case 'rtdt-invite-accepted':
           setAnsweredBy(String(payload.acceptorNick || payload.acceptor || '') || 'They');
           break;
+        case 'rtdt-invite-canceled':
+          // The other side declined; Bison Relay has already ended the call here.
+          setEnded({
+            title: 'Call declined',
+            detail: `${String(payload.byNick || payload.by || '') || 'They'} declined the call.`,
+          });
+          break;
         case 'rtdt-peer-joined': {
           // A peer coming back clears any departure we were showing for them.
           const pid = Number(payload.peerID ?? 0);
@@ -554,6 +600,12 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
         }
         case 'rtdt-peer-exited':
           markDeparted(Number(payload.peerID ?? 0), 'Left');
+          // A 1:1 call we own is over once the other side hangs up, as in bruig.
+          if (ownsInstantCall(sessionRef.current) && isOneToOne(sessionRef.current)) {
+            void dissolveRTDTSession(rv).catch(() => undefined);
+            onLeave();
+            return;
+          }
           break;
         case 'rtdt-peer-stalled':
           // Removed from the server's member list rather than gone quiet.
@@ -586,11 +638,13 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
     });
   }, [addListener, markDeparted, onLeave, reloadSession, rv]);
 
-  // Best-effort leave on tab close so other peers see us drop.
+  // Best-effort leave on tab close so other peers see us drop; a 1:1 call we
+  // own is dissolved so the other side's call ends too.
   useEffect(() => {
     const onBeforeUnload = () => {
       try {
-        navigator.sendBeacon(`/api/br/rtdt/sessions/${rv}/leave`);
+        const action = ownsInstantCall(sessionRef.current) ? 'dissolve' : 'leave';
+        navigator.sendBeacon(`/api/br/rtdt/sessions/${rv}/${action}`);
       } catch {
         /* ignore */
       }
@@ -602,7 +656,8 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
   const handleHangup = async () => {
     if (pipeline) pipeline.stop();
     try {
-      await leaveRTDTSession(rv);
+      if (ownsInstantCall(sessionRef.current)) await dissolveRTDTSession(rv);
+      else await leaveRTDTSession(rv);
     } catch {
       /* ignore */
     }
@@ -668,6 +723,26 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
     return `peer ${peerID}`;
   };
 
+  if (ended) {
+    return (
+      <div className="rounded-xl bg-gradient-card border border-border/50 p-5 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-semibold flex items-center gap-2">
+            <PhoneOff className="h-4 w-4 text-muted-foreground" /> {ended.title}
+          </h3>
+          <div className="text-xs text-muted-foreground mt-1">{ended.detail}</div>
+        </div>
+        <button
+          type="button"
+          onClick={onLeave}
+          className="shrink-0 px-3 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30"
+        >
+          Close
+        </button>
+      </div>
+    );
+  }
+
   // Until Bison Relay has joined us there is no audio to show and nothing to
   // attach a socket to, so the call renders as what it actually is: a wait.
   if (!callIsLive) {
@@ -731,7 +806,7 @@ const ActiveCallView = ({ rv, onLeave }: { rv: string; onLeave: () => void }) =>
               )}
               <button
                 type="button"
-                onClick={onLeave}
+                onClick={phase === 'not-joined' ? onLeave : handleHangup}
                 className="px-3 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30"
               >
                 {w.action}

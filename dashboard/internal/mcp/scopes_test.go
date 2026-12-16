@@ -56,6 +56,7 @@ var goldenToolScopes = map[string]string{
 	"br_rtdt_chat":                          scopeBR,
 	"br_rtdt_create":                        scopeBR,
 	"br_rtdt_create_instant":                scopeBR,
+	"br_rtdt_decline":                       scopeBR,
 	"br_rtdt_dissolve":                      scopeBR,
 	"br_rtdt_invite":                        scopeBR,
 	"br_rtdt_join":                          scopeBR,

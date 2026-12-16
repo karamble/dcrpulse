@@ -1266,6 +1266,15 @@ func BisonrelayRTDTAcceptHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// BisonrelayRTDTDeclineHandler turns down a pending session invite.
+func BisonrelayRTDTDeclineHandler(w http.ResponseWriter, r *http.Request) {
+	brPathJSONAction(w, r, "rv", func(ctx context.Context, rv rpc.ShortIDHex, req struct {
+		Inviter brHexID `json:"inviter"`
+	}) error {
+		return rpc.BrclientdRTDTDecline(ctx, rv, string(req.Inviter))
+	})
+}
+
 // BisonrelayRTDTJoinHandler joins the live audio for a session.
 func BisonrelayRTDTJoinHandler(w http.ResponseWriter, r *http.Request) {
 	brPathAction(w, r, "rv", rpc.BrclientdRTDTJoin)

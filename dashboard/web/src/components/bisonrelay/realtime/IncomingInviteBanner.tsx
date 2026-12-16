@@ -2,9 +2,11 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { Loader2, Phone, PhoneOff } from 'lucide-react';
+import { Loader2, Phone, PhoneMissed, PhoneOff } from 'lucide-react';
 import { useIncomingCalls } from './IncomingCallsProvider';
 import { Alert } from '../../common/Alert';
+import { callTime } from './callTime';
+import { AuthorAvatar } from '../AuthorAvatar';
 
 // IncomingInviteBanner stacks the waiting calls at the top of the Realtime tab.
 // It shares useIncomingCalls with the global pill, so a call that arrived while
@@ -17,10 +19,14 @@ export const IncomingInviteBanner = ({
   activeRV: string | null;
   onAccepted: (rv: string) => void;
 }) => {
-  const { calls, accept, dismiss, busyRV, error: err } = useIncomingCalls();
+  const { calls, accept, decline, callBack, busyRV, error: err } = useIncomingCalls();
 
   const handleAccept = async (inv: (typeof calls)[number]) => {
     if (await accept(inv)) onAccepted(inv.sessRV);
+  };
+  const handleCallBack = async (inv: (typeof calls)[number]) => {
+    const rv = await callBack(inv);
+    if (rv) onAccepted(rv);
   };
 
   // Filter out invites for the room we're currently in.
@@ -37,30 +43,44 @@ export const IncomingInviteBanner = ({
           key={inv.sessRV}
           className="rounded-xl bg-gradient-card border border-primary/40 p-4 flex items-center gap-3"
         >
-          <div className="h-9 w-9 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
-            <Phone className="h-4 w-4 text-primary" />
+          <div className="relative shrink-0">
+            <AuthorAvatar
+              uid={inv.inviter}
+              nick={inv.inviterNick || inv.inviter}
+              avatarB64={inv.avatarB64}
+              size="md"
+            />
+            <span className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-card border border-border/50 flex items-center justify-center">
+              {inv.missed ? (
+                <PhoneMissed className="h-3 w-3 text-muted-foreground" />
+              ) : (
+                <Phone className="h-3 w-3 text-primary" />
+              )}
+            </span>
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-sm font-medium truncate">
-              Incoming call from {inv.inviterNick || inv.inviter.slice(0, 12)}
+              {inv.missed ? 'Missed call' : 'Incoming call'} from{' '}
+              {inv.inviterNick || inv.inviter.slice(0, 12)}
             </div>
             <div className="text-[11px] text-muted-foreground truncate">
               {inv.isInstant ? '1:1 instant call' : `Group room (cap ${inv.size})`}
+              {` · ${inv.missed ? 'called' : 'received'} at ${callTime(inv.receivedMs)}`}
               {inv.description ? ` · ${inv.description}` : ''}
             </div>
           </div>
           <button
             type="button"
-            onClick={() => dismiss(inv.sessRV)}
+            onClick={() => void decline(inv)}
             disabled={busyRV === inv.sessRV}
             className="px-2.5 py-1.5 rounded-md text-xs border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/30 inline-flex items-center gap-1.5 disabled:opacity-50"
-            title="Ignore this call"
+            title={inv.missed ? 'Clear this missed call' : 'Decline; the caller is told'}
           >
-            <PhoneOff className="h-3 w-3" /> Dismiss
+            <PhoneOff className="h-3 w-3" /> {inv.missed ? 'Dismiss' : 'Decline'}
           </button>
           <button
             type="button"
-            onClick={() => handleAccept(inv)}
+            onClick={() => (inv.missed ? handleCallBack(inv) : handleAccept(inv))}
             disabled={busyRV === inv.sessRV}
             className="px-3 py-1.5 rounded-md text-xs bg-gradient-primary text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
@@ -69,7 +89,7 @@ export const IncomingInviteBanner = ({
             ) : (
               <Phone className="h-3 w-3" />
             )}
-            Accept
+            {inv.missed ? 'Call back' : 'Accept'}
           </button>
         </div>
       ))}

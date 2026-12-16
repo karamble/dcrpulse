@@ -14,12 +14,18 @@ export interface BrNotifPrefs {
   dms: boolean;
   gcMessages: boolean;
   feedPosts: boolean;
+  // Incoming calls: a ring in every open dashboard tab, and an optional
+  // desktop notification that needs the browser's permission.
+  callRing: boolean;
+  callDesktop: boolean;
 }
 
 const DEFAULT_PREFS: BrNotifPrefs = {
   dms: true,
   gcMessages: true,
   feedPosts: true,
+  callRing: true,
+  callDesktop: false,
 };
 
 const STORAGE_KEY = 'dcrpulse.br.notif-prefs';
@@ -29,7 +35,7 @@ export const getBrNotifPrefs = (): BrNotifPrefs => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      // Merge over the defaults so prefs added later default to on.
+      // Merge over the defaults so prefs added later take their default.
       return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
     }
   } catch {
