@@ -122,27 +122,53 @@ func readTreasuryFlows(ctx context.Context, client *rpcclient.Client, height int
 	return treasuryBlockFlows(height, hash.String(), block.Header.Timestamp.Unix(), bal.Updates, block, params)
 }
 
-// readTreasuryFlowsRetry retries readTreasuryFlows, so that a transient dcrd
-// failure does not end the scan.
-func readTreasuryFlowsRetry(ctx context.Context, client *rpcclient.Client, height int64,
-	params stdaddr.AddressParamsV0) (*treasuryFlows, error) {
+// readTreasurySpends reads the treasury spends of a TVI block. Only a block
+// with a debit among its treasury updates carries one, so only then is the
+// block itself read.
+func readTreasurySpends(ctx context.Context, client *rpcclient.Client, height int64,
+	params stdaddr.AddressParamsV0) ([]types.TSpendHistory, error) {
 
+	hash, err := client.GetBlockHash(ctx, height)
+	if err != nil {
+		return nil, fmt.Errorf("get block hash: %w", err)
+	}
+	bal, err := client.GetTreasuryBalance(ctx, hash, true)
+	if err != nil {
+		return nil, fmt.Errorf("gettreasurybalance %s: %w", hash, err)
+	}
+	if !slices.ContainsFunc(bal.Updates, func(u int64) bool { return u < 0 }) {
+		return nil, nil
+	}
+	block, err := client.GetBlock(ctx, hash)
+	if err != nil {
+		return nil, fmt.Errorf("getblock %s: %w", hash, err)
+	}
+	f, err := treasuryBlockFlows(height, hash.String(), block.Header.Timestamp.Unix(), bal.Updates, block, params)
+	if err != nil {
+		return nil, err
+	}
+	return f.tspends, nil
+}
+
+// readBlockRetry retries one block read of a treasury scan, so that a
+// transient dcrd failure does not end the scan.
+func readBlockRetry[T any](ctx context.Context, height int64, read func(context.Context, int64) (T, error)) (T, error) {
+	var v T
 	var err error
 	for attempt := 1; attempt <= scanBlockAttempts; attempt++ {
-		var f *treasuryFlows
-		if f, err = readTreasuryFlows(ctx, client, height, params); err == nil {
-			return f, nil
+		if v, err = read(ctx, height); err == nil {
+			return v, nil
 		}
-		govnLog.Warnf("Failed to read treasury flows of block %d (attempt %d/%d): %v", height, attempt, scanBlockAttempts, err)
+		govnLog.Warnf("Failed to read block %d for the treasury scan (attempt %d/%d): %v", height, attempt, scanBlockAttempts, err)
 		if attempt < scanBlockAttempts {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return v, ctx.Err()
 			case <-time.After(scanBlockRetryDelay):
 			}
 		}
 	}
-	return nil, err
+	return v, err
 }
 
 // flowMonth is the UTC month a block's flows count towards.

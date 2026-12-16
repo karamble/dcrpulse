@@ -6,7 +6,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -19,7 +18,6 @@ import (
 	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrutil/v4"
 	chainjson "github.com/decred/dcrd/rpc/jsonrpc/types/v4"
-	"github.com/decred/dcrd/rpcclient/v8"
 )
 
 // Constants for treasury
@@ -29,23 +27,6 @@ const (
 	// A block the scan cannot read ends it, so retry it first.
 	scanBlockAttempts   = 3
 	scanBlockRetryDelay = 500 * time.Millisecond
-)
-
-// Global scan state
-var (
-	scanMutex         sync.RWMutex
-	isScanRunning     bool
-	scanStartHeight   int64
-	currentScanHeight int64
-	totalScanHeight   int64
-	tspendFoundCount  int
-	taddFoundCount    int
-	scanResults       []types.TSpendHistory
-	scanTAdds         []types.TreasuryTAdd
-	scanTBase         map[string]int64
-	newTSpendBuffer   []types.TSpendHistory // Buffer for TSpends found since last progress check
-	scanFailedCount   int                   // Blocks the last scan could not read
-	scanSafeHeight    int64                 // Height a later scan may resume above
 )
 
 // FetchTreasuryInfo gets current treasury status including balance and active TSpends
@@ -321,200 +302,6 @@ func extractTSpendInfo(tx chainjson.TxRawResult, currentHeight int64) *types.TSp
 		BlocksRemaining: blocksRemaining,
 		Status:          "voting",
 		DetectedAt:      time.Now(),
-	}
-}
-
-// ErrInvalidScanHeight identifies a start beyond the captured chain tip.
-var ErrInvalidScanHeight = errors.New("invalid treasury scan start height")
-
-// TriggerHistoricalScan validates admission before replacing shared scan state.
-// Once admitted, the background scan outlives the requesting HTTP/MCP call.
-func TriggerHistoricalScan(ctx context.Context, startHeight int64) error {
-	scanMutex.RLock()
-	running := isScanRunning
-	scanMutex.RUnlock()
-	if running {
-		return fmt.Errorf("scan already in progress")
-	}
-	if startHeight < TreasuryActivationHeight {
-		startHeight = TreasuryActivationHeight
-	}
-	client := rpc.DcrdClient
-	if client == nil {
-		return fmt.Errorf("dcrd client not available")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	currentHeight, err := client.GetBlockCount(ctx)
-	if err != nil {
-		return fmt.Errorf("get block count for scan: %w", err)
-	}
-	if currentHeight < 0 {
-		return fmt.Errorf("invalid chain tip: %d", currentHeight)
-	}
-	if startHeight > currentHeight {
-		return fmt.Errorf("%w: requested %d exceeds current chain tip %d", ErrInvalidScanHeight, startHeight, currentHeight)
-	}
-
-	scanMutex.Lock()
-	defer scanMutex.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if isScanRunning {
-		return fmt.Errorf("scan already in progress")
-	}
-	isScanRunning = true
-	scanStartHeight = startHeight
-	currentScanHeight = startHeight
-	totalScanHeight = currentHeight
-	tspendFoundCount = 0
-	taddFoundCount = 0
-	scanResults = []types.TSpendHistory{}
-	scanTAdds = []types.TreasuryTAdd{}
-	scanTBase = map[string]int64{}
-	newTSpendBuffer = []types.TSpendHistory{}
-	scanFailedCount = 0
-	scanSafeHeight = 0
-	go scanHistoricalTSpendsBackground(client, startHeight, currentHeight)
-	return nil
-}
-
-// safeResumeHeight returns the height a later scan may safely resume above. A
-// block that could not be read has to be revisited, so the watermark stops
-// below the first such block no matter how many later ones succeeded.
-func safeResumeHeight(lastScanned int64, failed []int64) int64 {
-	first, found := int64(0), false
-	for _, h := range failed {
-		if !found || h < first {
-			first, found = h, true
-		}
-	}
-	if !found {
-		return lastScanned
-	}
-	if first < 1 {
-		return 0
-	}
-	return first - 1
-}
-
-// scanHistoricalTSpendsBackground reads every block from startHeight to
-// currentHeight and records what each paid into and out of the treasury. It
-// stops at the first block it cannot read, so the results always cover one
-// unbroken range of blocks.
-func scanHistoricalTSpendsBackground(client *rpcclient.Client, startHeight, currentHeight int64) {
-	ctx := context.Background()
-	var failedHeights []int64
-	defer func() {
-		scanMutex.Lock()
-		isScanRunning = false
-		scanFailedCount = len(failedHeights)
-		scanSafeHeight = safeResumeHeight(currentScanHeight, failedHeights)
-		found, safeHeight := tspendFoundCount, scanSafeHeight
-		scanMutex.Unlock()
-		if len(failedHeights) > 0 {
-			govnLog.Warnf("Treasury scan stopped at unreadable block %d. Found %d TSpends; resume height held at %d",
-				failedHeights[0], found, safeHeight)
-			return
-		}
-		govnLog.Infof("Treasury scan complete. Found %d TSpends", found)
-	}()
-
-	params, err := chainParams(ctx)
-	if err != nil {
-		govnLog.Errorf("Treasury scan cannot start: %v", err)
-		failedHeights = append(failedHeights, startHeight)
-		return
-	}
-	govnLog.Infof("Starting treasury scan from block %d to %d", startHeight, currentHeight)
-
-	for h := startHeight; h <= currentHeight; h++ {
-		scanMutex.Lock()
-		currentScanHeight = h
-		scanMutex.Unlock()
-
-		f, err := readTreasuryFlowsRetry(ctx, client, h, params)
-		if err != nil {
-			govnLog.Errorf("Treasury scan stops at block %d after %d attempts: %v", h, scanBlockAttempts, err)
-			failedHeights = append(failedHeights, h)
-			return
-		}
-
-		scanMutex.Lock()
-		scanTBase[flowMonth(f.time)] += f.tbase
-		scanTAdds = append(scanTAdds, f.tadds...)
-		taddFoundCount += len(f.tadds)
-		scanResults = append(scanResults, f.tspends...)
-		newTSpendBuffer = append(newTSpendBuffer, f.tspends...)
-		tspendFoundCount += len(f.tspends)
-		scanMutex.Unlock()
-		for _, t := range f.tspends {
-			govnLog.Infof("TSpend found at height %d: %s (%v)", h, t.TxHash, dcrutil.Amount(t.AmountAtoms))
-		}
-		if h == currentHeight {
-			return
-		}
-	}
-}
-
-// GetScanProgress returns the current scan progress
-func GetScanProgress() (*types.TSpendScanProgress, error) {
-	scanMutex.Lock()
-	defer scanMutex.Unlock()
-
-	progress := 0.0
-	if totalScanHeight > TreasuryActivationHeight {
-		progress = float64(currentScanHeight-TreasuryActivationHeight) / float64(totalScanHeight-TreasuryActivationHeight) * 100
-	}
-
-	message := "Scanning the blockchain for treasury flows..."
-	if !isScanRunning {
-		switch {
-		case scanFailedCount > 0:
-			message = fmt.Sprintf("Scan stopped at an unreadable block. Found %d treasury spends and %d contributions so far; scan again to cover the rest",
-				tspendFoundCount, taddFoundCount)
-		case tspendFoundCount > 0 || taddFoundCount > 0 || len(scanTBase) > 0:
-			message = fmt.Sprintf("Scan complete. Found %d treasury spends and %d contributions", tspendFoundCount, taddFoundCount)
-		default:
-			message = "No scan in progress"
-		}
-	}
-
-	// Get new TSpends and clear the buffer
-	newTSpends := make([]types.TSpendHistory, len(newTSpendBuffer))
-	copy(newTSpends, newTSpendBuffer)
-	newTSpendBuffer = []types.TSpendHistory{} // Clear buffer after copying
-
-	return &types.TSpendScanProgress{
-		IsScanning:    isScanRunning,
-		CurrentHeight: currentScanHeight,
-		TotalHeight:   totalScanHeight,
-		Progress:      progress,
-		TSpendFound:   tspendFoundCount,
-		TAddFound:     taddFoundCount,
-		NewTSpends:    newTSpends,
-		Message:       message,
-		FailedBlocks:  scanFailedCount,
-		SafeHeight:    scanSafeHeight,
-	}, nil
-}
-
-// GetScanResults returns what the last scan recorded, over the blocks it read.
-func GetScanResults() types.TreasuryScanResults {
-	scanMutex.RLock()
-	defer scanMutex.RUnlock()
-
-	tbase := make(map[string]int64, len(scanTBase))
-	for m, v := range scanTBase {
-		tbase[m] = v
-	}
-	return types.TreasuryScanResults{
-		FromHeight:   scanStartHeight,
-		ToHeight:     scanSafeHeight,
-		TSpends:      append([]types.TSpendHistory{}, scanResults...),
-		TAdds:        append([]types.TreasuryTAdd{}, scanTAdds...),
-		TBaseByMonth: tbase,
 	}
 }
 

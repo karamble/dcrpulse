@@ -6,6 +6,8 @@ package mcp
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -26,14 +28,16 @@ import (
 var throttledTools = []struct {
 	name      string
 	allowance middleware.Allowance
-	scopes    []string // nil: no grant needed
+	scopes    []string       // nil: no grant needed
+	args      map[string]any // over the schema's minimal arguments
 }{
-	{"treasury_scan_start", middleware.TreasuryScan, nil},
-	{"dex_wallet_rescan", middleware.DexRescan, []string{scopeDex}},
-	{"dex_discover_account", middleware.DexDiscover, []string{scopeDex}},
-	{"staking_sync_failed_vsp_tickets", middleware.VSPSync, []string{scopeStaking}},
-	{"staking_process_unmanaged_vsp_tickets", middleware.VSPUnmanaged, []string{scopeStaking}},
-	{"timestamp_refresh", middleware.TimestampRefresh, []string{scopeTimestamp}},
+	{"treasury_scan_start", middleware.TreasuryScanPayments, nil, map[string]any{"kind": "payments"}},
+	{"treasury_scan_start", middleware.TreasuryScanFlows, nil, map[string]any{"kind": "flows"}},
+	{"dex_wallet_rescan", middleware.DexRescan, []string{scopeDex}, nil},
+	{"dex_discover_account", middleware.DexDiscover, []string{scopeDex}, nil},
+	{"staking_sync_failed_vsp_tickets", middleware.VSPSync, []string{scopeStaking}, nil},
+	{"staking_process_unmanaged_vsp_tickets", middleware.VSPUnmanaged, []string{scopeStaking}, nil},
+	{"timestamp_refresh", middleware.TimestampRefresh, []string{scopeTimestamp}, nil},
 }
 
 func TestThrottledToolsShareTheDashboardBucket(t *testing.T) {
@@ -56,7 +60,7 @@ func TestThrottledToolsShareTheDashboardBucket(t *testing.T) {
 		domains[d] = true
 	}
 	for i, tc := range throttledTools {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%s", tc.name, tc.allowance.Name), func(t *testing.T) {
 			id := "throttle-" + tc.name
 			if tc.scopes != nil {
 				grants.set(id, GrantSpec{Accounts: []uint32{0, 1}, WriteScopes: tc.scopes}, time.Now())
@@ -76,6 +80,7 @@ func TestThrottledToolsShareTheDashboardBucket(t *testing.T) {
 			if args == nil {
 				t.Fatalf("tool %s is not registered", tc.name)
 			}
+			maps.Copy(args, tc.args)
 			// Drain the bucket the way a browser click would; the registry
 			// must hand back the same bucket, or nothing is shared.
 			lim := tc.allowance.Limiter()

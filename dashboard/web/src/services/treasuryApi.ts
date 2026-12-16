@@ -48,17 +48,23 @@ export interface TreasuryInfo {
   lastUpdate: string;
 }
 
-export interface TSpendScanProgress {
+// payments reads the treasury vote blocks for the spends; flows brings the
+// payments up to the tip, then reads every block for the block reward and
+// contributions.
+export type TreasuryScanKind = 'payments' | 'flows';
+
+export interface TreasuryScanProgress {
   isScanning: boolean;
+  kind: TreasuryScanKind | '';
+  phase: TreasuryScanKind | ''; // The pass running, or the last one run
+  fromHeight: number;
   currentHeight: number;
   totalHeight: number;
-  progress: number;
+  progress: number; // 0-100 % of the pass
   tspendFound: number;
   taddFound: number;
-  newTSpends: TSpendHistory[];
   message: string;
   failedBlocks?: number;
-  safeHeight?: number;
 }
 
 // Fetch current treasury information
@@ -70,24 +76,29 @@ export async function getTreasuryInfo(): Promise<TreasuryInfo> {
   return response.json();
 }
 
-// Trigger historical TSpend scan
-export async function triggerTSpendScan(startHeight?: number): Promise<{ success: boolean; message: string }> {
+// Starts a treasury scan continuing each half from the given height. upToDate
+// says every pass already reaches the tip and nothing started.
+export async function triggerTreasuryScan(
+  kind: TreasuryScanKind,
+  paymentsFrom: number,
+  flowsFrom: number,
+): Promise<{ success: boolean; upToDate?: boolean; message: string }> {
   const response = await authFetch(`${API_BASE_URL}/treasury/scan-history`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ startHeight: startHeight || 552448 }),
+    body: JSON.stringify({ kind, paymentsFrom, flowsFrom }),
   });
   if (!response.ok) {
     const reason = (await response.text()).trim();
-    throw new Error(reason || 'Failed to trigger TSpend scan');
+    throw new Error(reason || 'Failed to start the treasury scan');
   }
   return response.json();
 }
 
 // Get scan progress
-export async function getTSpendScanProgress(): Promise<TSpendScanProgress> {
+export async function getTreasuryScanProgress(): Promise<TreasuryScanProgress> {
   const response = await authFetch(`${API_BASE_URL}/treasury/scan-progress`);
   if (!response.ok) {
     throw new Error('Failed to fetch scan progress');
@@ -103,17 +114,30 @@ export interface TreasuryTAdd {
   timestamp: string;
 }
 
-// What the last scan recorded over blocks fromHeight through toHeight.
-export interface TreasuryScanResults {
+// The spends in blocks fromHeight through toHeight.
+export interface TreasuryPaymentsResults {
   fromHeight: number;
   toHeight: number;
   tspends: TSpendHistory[];
+}
+
+// The contributions and block reward per UTC month in blocks fromHeight through toHeight.
+export interface TreasuryFlowsResults {
+  fromHeight: number;
+  toHeight: number;
   tadds: TreasuryTAdd[];
   tbaseByMonth: Record<string, number>;
 }
 
+// What the last scan recorded, one part per pass it ran.
+export interface TreasuryScanResults {
+  kind: TreasuryScanKind | '';
+  payments?: TreasuryPaymentsResults;
+  flows?: TreasuryFlowsResults;
+}
+
 // Get scan results
-export async function getTSpendScanResults(): Promise<TreasuryScanResults> {
+export async function getTreasuryScanResults(): Promise<TreasuryScanResults> {
   const response = await authFetch(`${API_BASE_URL}/treasury/scan-results`);
   if (!response.ok) {
     throw new Error('Failed to fetch scan results');

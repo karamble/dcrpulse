@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"dcrpulse/internal/middleware"
 	"dcrpulse/internal/services"
 
 	"github.com/decred/dcrd/dcrutil/v4"
@@ -103,16 +104,18 @@ func GetTreasuryRunwayHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, runway)
 }
 
-// TriggerTSpendScanHandler triggers a historical blockchain scan for TSpends
+// TriggerTSpendScanHandler starts a treasury scan: "payments" reads the TVI
+// blocks from paymentsFrom, "flows" also reads every block from flowsFrom.
 func TriggerTSpendScanHandler(w http.ResponseWriter, r *http.Request) {
-	// Parse request body to get startHeight (optional)
 	var req struct {
-		StartHeight int64 `json:"startHeight"`
+		Kind         string `json:"kind"`
+		PaymentsFrom int64  `json:"paymentsFrom"`
+		FlowsFrom    int64  `json:"flowsFrom"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		http.Error(w, "invalid scan request: startHeight must be an int64", http.StatusBadRequest)
+		http.Error(w, "invalid scan request: kind must be a string and the heights int64", http.StatusBadRequest)
 		return
 	}
 	var extra any
@@ -120,13 +123,22 @@ func TriggerTSpendScanHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid scan request: expected one JSON object", http.StatusBadRequest)
 		return
 	}
-	if req.StartHeight < services.TreasuryActivationHeight {
-		req.StartHeight = services.TreasuryActivationHeight
+	allowance, ok := middleware.TreasuryScanFor(req.Kind)
+	if !ok {
+		http.Error(w, `invalid scan request: kind must be "payments" or "flows"`, http.StatusBadRequest)
+		return
+	}
+	if !allowance.Allow(w, r) {
+		return
 	}
 
-	err := services.TriggerHistoricalScan(r.Context(), req.StartHeight)
+	err := services.TriggerTreasuryScan(r.Context(), services.ScanKind(req.Kind), req.PaymentsFrom, req.FlowsFrom)
+	if errors.Is(err, services.ErrScanUpToDate) {
+		writeJSON(w, map[string]interface{}{"success": true, "upToDate": true, "message": err.Error()})
+		return
+	}
 	if err != nil {
-		govnLog.Errorf("Error triggering TSpend scan: %v", err)
+		govnLog.Errorf("Error triggering treasury scan: %v", err)
 		status := http.StatusInternalServerError
 		if errors.Is(err, services.ErrInvalidScanHeight) {
 			status = http.StatusBadRequest
@@ -137,7 +149,7 @@ func TriggerTSpendScanHandler(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, map[string]interface{}{
 		"success": true,
-		"message": fmt.Sprintf("Historical TSpend scan started from block %d", req.StartHeight),
+		"message": fmt.Sprintf("Treasury %s scan started", req.Kind),
 	})
 }
 

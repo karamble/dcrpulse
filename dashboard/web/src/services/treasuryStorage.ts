@@ -2,11 +2,10 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import type { TreasuryScanResults } from './treasuryApi';
+import type { TreasuryFlowsResults, TreasuryPaymentsResults } from './treasuryApi';
 
 const STORAGE_KEY = 'decred-pulse-treasury-history';
-const SCAN_STATUS_KEY = 'decred-pulse-treasury-scan-status';
-const STORAGE_VERSION = 2;
+const STORAGE_VERSION = 3;
 
 // The first block with a treasury.
 export const TREASURY_ACTIVATION_HEIGHT = 552448;
@@ -29,29 +28,25 @@ export interface TAddRecord {
   timestamp: string;
 }
 
-// Everything the treasury received and paid from activation through
-// lastSyncHeight: spends, contributions, and the block reward per UTC month.
+// Everything the treasury received and paid since activation, in two halves
+// that each reach their own height: the spends through paymentsSyncHeight, and
+// the contributions and block reward per UTC month through flowsSyncHeight.
 export interface TreasuryStorageData {
   version: number;
   tspends: TSpendRecord[];
+  paymentsSyncHeight: number;
   tadds: TAddRecord[];
   tbaseByMonth: Record<string, number>;
-  lastSyncHeight: number;
-}
-
-export interface ScanStatus {
-  lastScanDate: string;
-  lastScanHeight: number;
-  totalTSpendsFound: number;
-  failedBlocks?: number;
+  flowsSyncHeight: number;
 }
 
 const empty = (): TreasuryStorageData => ({
   version: STORAGE_VERSION,
   tspends: [],
+  paymentsSyncHeight: 0,
   tadds: [],
   tbaseByMonth: {},
-  lastSyncHeight: 0,
+  flowsSyncHeight: 0,
 });
 
 const isStorageData = (d: unknown): d is TreasuryStorageData => {
@@ -60,10 +55,11 @@ const isStorageData = (d: unknown): d is TreasuryStorageData => {
     !!s &&
     s.version === STORAGE_VERSION &&
     Array.isArray(s.tspends) &&
+    Number.isSafeInteger(s.paymentsSyncHeight) &&
     Array.isArray(s.tadds) &&
     typeof s.tbaseByMonth === 'object' &&
     s.tbaseByMonth !== null &&
-    Number.isSafeInteger(s.lastSyncHeight)
+    Number.isSafeInteger(s.flowsSyncHeight)
   );
 };
 
@@ -100,17 +96,23 @@ export const getTreasuryStats = () => {
   return {
     totalSpentAtoms,
     count: storage.tspends.length,
-    lastSyncHeight: storage.lastSyncHeight,
+    paymentsSyncHeight: storage.paymentsSyncHeight,
+    flowsSyncHeight: storage.flowsSyncHeight,
   };
 };
 
-// applyScanResults adds a scan's results when they continue exactly where the
-// stored data ends, and reports whether it did. Results that overlap or leave a
-// gap are refused, so nothing is counted twice.
-export const applyScanResults = (r: TreasuryScanResults): boolean => {
+// The block a scan of one half continues from.
+const nextHeight = (synced: number): number => (synced > 0 ? synced + 1 : TREASURY_ACTIVATION_HEIGHT);
+
+export const nextPaymentsHeight = (): number => nextHeight(getStorage().paymentsSyncHeight);
+export const nextFlowsHeight = (): number => nextHeight(getStorage().flowsSyncHeight);
+
+// applyPaymentsResults adds a payments scan's spends when they continue
+// exactly where the stored spends end, and reports whether it did. Results
+// that overlap or leave a gap are refused, so nothing is counted twice.
+export const applyPaymentsResults = (r: TreasuryPaymentsResults): boolean => {
   const storage = getStorage();
-  const next = storage.lastSyncHeight > 0 ? storage.lastSyncHeight + 1 : TREASURY_ACTIVATION_HEIGHT;
-  if (r.fromHeight !== next || r.toHeight < r.fromHeight) {
+  if (r.fromHeight !== nextHeight(storage.paymentsSyncHeight) || r.toHeight < r.fromHeight) {
     return false;
   }
   const spends = new Set(storage.tspends.map((t) => t.txHash));
@@ -126,6 +128,18 @@ export const applyScanResults = (r: TreasuryScanResults): boolean => {
       voteResult: t.voteResult,
     });
   }
+  storage.paymentsSyncHeight = r.toHeight;
+  saveStorage(storage);
+  return true;
+};
+
+// applyFlowsResults adds a flows scan's contributions and block reward under
+// the same rule, against the stored flows.
+export const applyFlowsResults = (r: TreasuryFlowsResults): boolean => {
+  const storage = getStorage();
+  if (r.fromHeight !== nextHeight(storage.flowsSyncHeight) || r.toHeight < r.fromHeight) {
+    return false;
+  }
   const adds = new Set(storage.tadds.map((t) => t.txHash));
   for (const t of r.tadds ?? []) {
     if (adds.has(t.txHash)) continue;
@@ -139,25 +153,44 @@ export const applyScanResults = (r: TreasuryScanResults): boolean => {
   for (const [month, atoms] of Object.entries(r.tbaseByMonth ?? {})) {
     storage.tbaseByMonth[month] = (storage.tbaseByMonth[month] ?? 0) + atoms;
   }
-  storage.lastSyncHeight = r.toHeight;
+  storage.flowsSyncHeight = r.toHeight;
   saveStorage(storage);
   return true;
+};
+
+// takeFurther keeps each half of the stored data unless d's half reaches
+// further, and reports whether it took either.
+const takeFurther = (d: TreasuryStorageData): boolean => {
+  const storage = getStorage();
+  let took = false;
+  if (d.paymentsSyncHeight > storage.paymentsSyncHeight) {
+    storage.tspends = d.tspends;
+    storage.paymentsSyncHeight = d.paymentsSyncHeight;
+    took = true;
+  }
+  if (d.flowsSyncHeight > storage.flowsSyncHeight) {
+    storage.tadds = d.tadds;
+    storage.tbaseByMonth = d.tbaseByMonth;
+    storage.flowsSyncHeight = d.flowsSyncHeight;
+    took = true;
+  }
+  if (took) saveStorage(storage);
+  return took;
 };
 
 // The whole stored data set; the shipped snapshot is one of these.
 export const exportTreasuryData = (): string => JSON.stringify(getStorage(), null, 2);
 
-// Replaces the stored data with an export that reaches further.
+// Takes each half of an export that reaches further than the stored one.
 export const importTreasuryData = (json: string): { success: boolean; error?: string } => {
   try {
     const imported: unknown = JSON.parse(json);
     if (!isStorageData(imported)) {
       return { success: false, error: `Not a version ${STORAGE_VERSION} treasury export` };
     }
-    if (imported.lastSyncHeight <= getStorage().lastSyncHeight) {
-      return { success: false, error: 'The stored data already reaches this height' };
+    if (!takeFurther(imported)) {
+      return { success: false, error: 'The stored data already reaches these heights' };
     }
-    saveStorage(imported);
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Invalid JSON format' };
@@ -166,26 +199,7 @@ export const importTreasuryData = (json: string): { success: boolean; error?: st
 
 export const clearTreasuryData = (): void => saveStorage(empty());
 
-export const getLastSyncHeight = (): number => getStorage().lastSyncHeight;
-
-export const getScanStatus = (): ScanStatus | null => {
-  try {
-    const data = localStorage.getItem(SCAN_STATUS_KEY);
-    return data ? (JSON.parse(data) as ScanStatus) : null;
-  } catch {
-    return null;
-  }
-};
-
-export const saveScanStatus = (status: ScanStatus): void => {
-  try {
-    localStorage.setItem(SCAN_STATUS_KEY, JSON.stringify(status));
-  } catch (error) {
-    console.error('Failed to save scan status:', error);
-  }
-};
-
-// Loads the shipped snapshot when it reaches further than the stored data.
+// Takes each half of the shipped snapshot that reaches further than the stored data.
 export const syncWithSnapshot = async (): Promise<{ success: boolean; synced: boolean; error?: string }> => {
   try {
     const response = await fetch('/tspend-snapshot.json');
@@ -196,11 +210,7 @@ export const syncWithSnapshot = async (): Promise<{ success: boolean; synced: bo
     if (!isStorageData(snapshot)) {
       throw new Error('Invalid snapshot format');
     }
-    if (snapshot.lastSyncHeight <= getStorage().lastSyncHeight) {
-      return { success: true, synced: false };
-    }
-    saveStorage(snapshot);
-    return { success: true, synced: true };
+    return { success: true, synced: takeFurther(snapshot) };
   } catch (error) {
     return { success: false, synced: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }

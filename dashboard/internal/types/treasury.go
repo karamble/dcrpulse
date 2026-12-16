@@ -61,28 +61,44 @@ type TreasuryTAdd struct {
 	Timestamp   time.Time `json:"timestamp"`
 }
 
-// TreasuryScanResults is everything the treasury received and paid in the
-// blocks FromHeight through ToHeight.
-type TreasuryScanResults struct {
+// TreasuryPaymentsResults are the treasury spends in blocks FromHeight through
+// ToHeight.
+type TreasuryPaymentsResults struct {
+	FromHeight int64           `json:"fromHeight"`
+	ToHeight   int64           `json:"toHeight"`
+	TSpends    []TSpendHistory `json:"tspends"`
+}
+
+// TreasuryFlowsResults are the block reward per UTC month and the contributions
+// in blocks FromHeight through ToHeight.
+type TreasuryFlowsResults struct {
 	FromHeight   int64            `json:"fromHeight"`
 	ToHeight     int64            `json:"toHeight"`
-	TSpends      []TSpendHistory  `json:"tspends"`
 	TAdds        []TreasuryTAdd   `json:"tadds"`
 	TBaseByMonth map[string]int64 `json:"tbaseByMonth"` // UTC "2006-01" -> block-reward atoms
 }
 
-// TSpendScanProgress tracks the progress of historical TSpend scanning
-type TSpendScanProgress struct {
-	IsScanning    bool            `json:"isScanning"`
-	CurrentHeight int64           `json:"currentHeight"`
-	TotalHeight   int64           `json:"totalHeight"`
-	Progress      float64         `json:"progress"`    // 0-100%
-	TSpendFound   int             `json:"tspendFound"` // Count of TSpends found so far
-	TAddFound     int             `json:"taddFound"`   // Count of contributions found so far
-	NewTSpends    []TSpendHistory `json:"newTSpends"`  // TSpends found since last progress check
-	Message       string          `json:"message"`
-	FailedBlocks  int             `json:"failedBlocks,omitempty"` // Blocks the scan could not read
-	SafeHeight    int64           `json:"safeHeight,omitempty"`   // Height a later scan may resume above
+// TreasuryScanResults is what the last treasury scan read; a part is present
+// for each pass it ran.
+type TreasuryScanResults struct {
+	Kind     string                   `json:"kind"`
+	Payments *TreasuryPaymentsResults `json:"payments,omitempty"`
+	Flows    *TreasuryFlowsResults    `json:"flows,omitempty"`
+}
+
+// TreasuryScanProgress is where the running or last treasury scan stands.
+type TreasuryScanProgress struct {
+	IsScanning    bool    `json:"isScanning"`
+	Kind          string  `json:"kind"`
+	Phase         string  `json:"phase"` // The pass running, or the last one run
+	FromHeight    int64   `json:"fromHeight"`
+	CurrentHeight int64   `json:"currentHeight"`
+	TotalHeight   int64   `json:"totalHeight"`
+	Progress      float64 `json:"progress"` // 0-100 % of the pass
+	TSpendFound   int     `json:"tspendFound"`
+	TAddFound     int     `json:"taddFound"`
+	Message       string  `json:"message"`
+	FailedBlocks  int     `json:"failedBlocks,omitempty"` // Blocks the scan could not read
 }
 
 // TreasurySpendLimit is what dcrd's DCP-0013 expenditure rule lets the treasury

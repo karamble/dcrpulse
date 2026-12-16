@@ -22,11 +22,13 @@ const utcMonth = (iso: string): string => {
 
 const zero = (): Flow => ({ blockRewardAtoms: 0, contributionsAtoms: 0, spendsAtoms: 0 });
 
-// flowsByMonth groups the records by UTC month ("2026-05").
+// flowsByMonth groups the records by UTC month ("2026-05"). Spends above
+// throughHeight, where the block reward and contributions end, are left out.
 export const flowsByMonth = (
   tspends: TSpendRecord[],
   tadds: TAddRecord[],
   tbaseByMonth: Record<string, number>,
+  throughHeight = Infinity,
 ): Map<string, Flow> => {
   const out = new Map<string, Flow>();
   const at = (month: string) => {
@@ -36,7 +38,9 @@ export const flowsByMonth = (
   };
   for (const [month, atoms] of Object.entries(tbaseByMonth)) at(month).blockRewardAtoms += atoms;
   for (const t of tadds) at(utcMonth(t.timestamp)).contributionsAtoms += t.amountAtoms;
-  for (const t of tspends) at(utcMonth(t.timestamp)).spendsAtoms += t.amountAtoms + t.feeAtoms;
+  for (const t of tspends) {
+    if (t.blockHeight <= throughHeight) at(utcMonth(t.timestamp)).spendsAtoms += t.amountAtoms + t.feeAtoms;
+  }
   return out;
 };
 

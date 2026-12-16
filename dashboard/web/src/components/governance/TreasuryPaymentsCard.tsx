@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Coins,
   Download,
+  RefreshCw,
   Upload,
   Trash2
 } from 'lucide-react';
@@ -25,13 +26,22 @@ import { toDcr } from '../../utils/amounts';
 import { BigAmount } from '../common/BigAmount';
 import { useAlert, useConfirm } from '../common/DialogProvider';
 import { IconTile } from '../common/IconTile';
+import {
+  TreasuryScanNote,
+  TreasuryScanNoteLine,
+  TreasuryScanProgressBar,
+  TreasuryScanState,
+} from './TreasuryScanProgressBar';
 
 interface TreasuryPaymentsCardProps {
   // Bumped when a scan or snapshot sync writes new TSpends to localStorage.
   refreshKey?: number;
+  scan?: TreasuryScanState | null;
+  note?: TreasuryScanNote | null;
+  onRefresh?: () => void;
 }
 
-export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardProps) => {
+export const TreasuryPaymentsCard = ({ refreshKey = 0, scan = null, note = null, onRefresh }: TreasuryPaymentsCardProps) => {
   const confirmAction = useConfirm();
   const showAlert = useAlert();
   const [localStats, setLocalStats] = useState(() => getTreasuryStats());
@@ -105,38 +115,51 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
             <span className="text-xl">DCR</span>
           </h3>
           <p className="text-xs text-muted-foreground">
-            {localStats.count} payments, fees included • Last sync: Block {localStats.lastSyncHeight.toLocaleString()}
+            {localStats.count} payments, fees included • Synced through block {localStats.paymentsSyncHeight.toLocaleString()}
           </p>
         </div>
         <IconTile icon={Coins} />
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center gap-2 mb-6 pb-4 border-b border-border/50">
-        <button
-          onClick={handleExport}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-border/50 hover:bg-muted/10 transition-colors"
-          title="Export treasury data as JSON"
-        >
-          <Download className="h-4 w-4" />
-          Export
-        </button>
-        <button
-          onClick={() => setShowImport(!showImport)}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-border/50 hover:bg-muted/10 transition-colors"
-          title="Import treasury data from JSON"
-        >
-          <Upload className="h-4 w-4" />
-          Import
-        </button>
-        <button
-          onClick={handleClearDatabase}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-red-500/50 text-red-500 hover:bg-red-500/10 transition-colors"
-          title="Clear all stored treasury data"
-        >
-          <Trash2 className="h-4 w-4" />
-          Clear
-        </button>
+      <div className="mb-6 pb-4 border-b border-border/50">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onRefresh}
+            disabled={scan !== null}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-border/50 hover:bg-muted/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            title={`Read the treasury vote blocks since block ${localStats.paymentsSyncHeight.toLocaleString()}`}
+          >
+            <RefreshCw className={`h-4 w-4 ${scan?.kind === 'payments' ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-border/50 hover:bg-muted/10 transition-colors"
+            title="Export treasury data as JSON"
+          >
+            <Download className="h-4 w-4" />
+            Export
+          </button>
+          <button
+            onClick={() => setShowImport(!showImport)}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-border/50 hover:bg-muted/10 transition-colors"
+            title="Import treasury data from JSON"
+          >
+            <Upload className="h-4 w-4" />
+            Import
+          </button>
+          <button
+            onClick={handleClearDatabase}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-red-500/50 text-red-500 hover:bg-red-500/10 transition-colors"
+            title="Clear all stored treasury data"
+          >
+            <Trash2 className="h-4 w-4" />
+            Clear
+          </button>
+        </div>
+        {scan?.kind === 'payments' && <TreasuryScanProgressBar progress={scan.progress} />}
+        <TreasuryScanNoteLine note={note} />
       </div>
 
       {/* Import Section */}

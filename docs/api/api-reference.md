@@ -815,9 +815,9 @@ Read the project treasury balance, its spend limit and outlook, and scan its flo
 | `GET` | `/api/treasury/spend-limit` | DCP-0013 spend limit for a treasury vote block after the tip |
 | `GET` | `/api/treasury/outlook` | Projected block reward for the next twelve months |
 | `GET` | `/api/treasury/runway` | Months the balance lasts at `monthlySpendAtoms`, with the block reward on dcrd's schedule |
-| `POST` | `/api/treasury/scan-history` | Scan every block from a height for treasury flows (rate limited) |
-| `GET` | `/api/treasury/scan-progress` | Scan progress |
-| `GET` | `/api/treasury/scan-results` | Block reward per month, contributions and spends over the scanned blocks |
+| `POST` | `/api/treasury/scan-history` | Start a treasury refresh: `payments` reads the treasury vote blocks for spends, `flows` also every block for the block reward and contributions (rate limited per kind) |
+| `GET` | `/api/treasury/scan-progress` | Progress of the running or last refresh |
+| `GET` | `/api/treasury/scan-results` | Spends, and block reward per month and contributions, each with the blocks it covers |
 
 See [Governance](../features/governance.md).
 
@@ -1203,7 +1203,7 @@ gate is on, the session cookie.
 | `GET` | `/api/treasury/outlook` |  |
 | `GET` | `/api/treasury/runway` |  |
 | `GET` | `/api/treasury/spend-limit` |  |
-| `POST` | `/api/treasury/scan-history` | Rate limit 1 per 60s |
+| `POST` | `/api/treasury/scan-history` | Rate limit 1 per 5s (`payments`), 1 per 60s (`flows`) |
 | `GET` | `/api/treasury/scan-progress` |  |
 | `GET` | `/api/treasury/scan-results` |  |
 
@@ -1606,7 +1606,7 @@ Most endpoints are not rate limited (the dashboard is single-user). A token-buck
 - `POST /api/timestamp/refresh`: 1 / 30 seconds
 - `POST /api/wallet/rescan`: 1 / 60 seconds
 - `POST /api/dcrdex/wallet/rescan`: 1 / 60 seconds
-- `POST /api/treasury/scan-history`: 1 / 60 seconds
+- `POST /api/treasury/scan-history`: 1 / 5 seconds for `payments`, 1 / 60 seconds for `flows`
 
 ---
 

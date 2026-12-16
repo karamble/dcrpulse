@@ -18,7 +18,7 @@ dcrpulse presents these in two separate places:
 - This is where you cast or change votes. All vote and policy changes require your wallet passphrase.
 
 **Treasury monitor** (`/treasury`)
-- A standalone, node-level page for watching the treasury: current balance, runway, measured inflow and outflow, balance-over-time chart, payment history, active treasury votes, the DCP-0013 spend limit, and a treasury flow scanner.
+- A standalone, node-level page for watching the treasury: current balance, runway, measured inflow and outflow, balance-over-time chart, payment history, active treasury votes, the DCP-0013 spend limit, and refresh buttons that read new payments and flows from the chain.
 - Read-only with respect to voting - it shows what the network is doing but does not cast votes itself.
 
 ---
@@ -305,15 +305,17 @@ This panel shows the network-wide tally. To control how *your* wallet votes on t
 
 dcrd's DCP-0013 expenditure rule, mirrored from dcrd's own code because no RPC exposes it: over a window of 6,912 blocks the treasury may spend the larger of 4% of its balance (plus what the window already spent) and a fixed floor, less what the window already spent. The card shows what that rule allows at the next treasury vote block, the window limit, the window's spends, and the balance counted. It is hidden when the agenda is not active.
 
-### Treasury Flow Scanner
+### Treasury Refresh
 
-dcrd keeps no index of treasury flows, so dcrpulse reads them block by block and stores the results in your browser's local storage. The app ships a snapshot up to a recent block, so a scan only reads the blocks after it.
+dcrd keeps no index of treasury flows, so dcrpulse reads them from the chain and stores the results in your browser's local storage, in two halves that each reach their own height. The app ships a snapshot up to a recent block, so a refresh only reads the blocks after it.
 
-- **Scan New Blocks** starts a scan one block above the stored height. Scans run only when you start them.
-- For every block, dcrd's `gettreasurybalance` lists each treasury credit and debit. A block with nothing but its treasurybase adds to that month's block reward; any other block is fetched and its transactions classified with dcrd's own stake rules into contributions (TAdds), spends and their fees, which must reproduce dcrd's list exactly.
-- The scan stops at the first block it cannot read, so the stored data always covers one unbroken range. The next scan continues from there.
-- Results are taken in once the scan finishes, and only when they continue exactly where the stored data ends, so nothing is counted twice.
-- **Export** writes the whole stored data set as JSON; **Import** replaces the stored data with an export that reaches further.
+- **Refresh** on the **Treasury Payments** card reads the treasury spends. dcrd accepts a treasury spend only in a treasury vote interval block (every 288th on mainnet), so it reads just those blocks and takes seconds.
+- The refresh button on the **Inflow vs Outflow** chart first brings the payments up to date, then reads every block for the block reward per month and the contributions (TAdds). It runs in the background with its progress in the card and can take minutes. The chart counts spends only up to the block its flows reach.
+- Each refresh starts one block above its own stored height, and runs only when you start it; one runs at a time.
+- For every block read, dcrd's `gettreasurybalance` lists each treasury credit and debit. A block with nothing but its treasurybase adds to that month's block reward; any other block is fetched and its transactions classified with dcrd's own stake rules into contributions, spends and their fees, which must reproduce dcrd's list exactly.
+- A refresh stops at the first block it cannot read, so each half always covers one unbroken range. The next refresh continues from there.
+- Results are taken in once the refresh finishes, and only when they continue exactly where that half ends, so nothing is counted twice.
+- **Export** writes the whole stored data set as JSON; **Import** takes each half of an export that reaches further than the stored one. The shipped snapshot loads the same way.
 
 > Because the historical record lives in browser local storage, it is per-browser. A different browser starts from the shipped snapshot.
 
@@ -323,9 +325,9 @@ dcrd keeps no index of treasury flows, so dcrpulse reads them block by block and
 - `GET /api/treasury/spend-limit` - the DCP-0013 spend limit for a treasury vote block after the tip
 - `GET /api/treasury/outlook` - projected block reward for the next twelve months
 - `GET /api/treasury/runway` - months the balance lasts at a monthly spend, with the block reward on dcrd's schedule
-- `POST /api/treasury/scan-history` - start a scan (rate-limited)
-- `GET /api/treasury/scan-progress` - scan progress
-- `GET /api/treasury/scan-results` - what the last scan recorded over the blocks it read
+- `POST /api/treasury/scan-history` - start a refresh: `{"kind":"payments"|"flows","paymentsFrom":N,"flowsFrom":N}` (rate-limited per kind)
+- `GET /api/treasury/scan-progress` - progress of the running or last refresh
+- `GET /api/treasury/scan-results` - what the last refresh recorded, one part per pass with the blocks it covers
 - `GET /api/explorer/transactions/{txhash}` - the full vote breakdown for one TSpend, fetched when its card is expanded
 
 ---

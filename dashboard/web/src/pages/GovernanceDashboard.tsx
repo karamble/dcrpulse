@@ -3,43 +3,47 @@
 // license that can be found in the LICENSE file.
 
 import { useState, useEffect } from 'react';
-import { toYMDTime } from '../utils/date';
-import { SearchCheck } from 'lucide-react';
 import { TreasuryValueCard } from '../components/governance/TreasuryValueCard';
 import { TreasuryPaymentsCard } from '../components/governance/TreasuryPaymentsCard';
-import { TSpendScanProgress } from '../components/governance/TSpendScanProgress';
 import { TreasuryStats } from '../components/governance/TreasuryStats';
 import { ActiveTreasuryVotes } from '../components/governance/ActiveTreasuryVotes';
 import { TreasurySpendLimitCard } from '../components/governance/TreasurySpendLimitCard';
+import type { TreasuryScanNote } from '../components/governance/TreasuryScanProgressBar';
 import { useVisiblePoll } from '../hooks/useVisiblePoll';
 import {
   BalanceSample,
   getTreasuryBalanceHistory,
   getTreasuryInfo,
+  getTreasuryScanProgress,
+  getTreasuryScanResults,
+  triggerTreasuryScan,
+  TreasuryScanKind,
+  TreasuryScanProgress,
+  TreasuryScanResults,
   TSpend,
 } from '../services/treasuryApi';
-import { 
-  triggerTSpendScan, 
-  getTSpendScanProgress,
-  getTSpendScanResults,
-  TSpendScanProgress as ScanProgressType 
-} from '../services/treasuryApi';
 import {
-  applyScanResults,
-  getScanStatus,
-  saveScanStatus,
-  getLastSyncHeight,
+  applyFlowsResults,
+  applyPaymentsResults,
+  nextFlowsHeight,
+  nextPaymentsHeight,
   syncWithSnapshot,
-  TREASURY_ACTIVATION_HEIGHT,
 } from '../services/treasuryStorage';
 import { useAlert, useConfirm } from '../components/common/DialogProvider';
+
+// takeResults stores each part of a finished scan that continues the stored data.
+const takeResults = (r: TreasuryScanResults) => {
+  if (r.payments) applyPaymentsResults(r.payments);
+  if (r.flows) applyFlowsResults(r.flows);
+};
 
 export const GovernanceDashboard = () => {
   const confirmAction = useConfirm();
   const showAlert = useAlert();
-  const [isScanning, setIsScanning] = useState(false);
-  const [scanProgress, setScanProgress] = useState<ScanProgressType | null>(null);
-  const [lastScanStatus, setLastScanStatus] = useState(getScanStatus());
+  // The running scan: its kind from the start, its progress once polled.
+  const [scanKind, setScanKind] = useState<TreasuryScanKind | null>(null);
+  const [scanProgress, setScanProgress] = useState<TreasuryScanProgress | null>(null);
+  const [scanNote, setScanNote] = useState<TreasuryScanNote | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   // One treasury fetch for the whole page. Each card used to poll this same
@@ -74,12 +78,12 @@ export const GovernanceDashboard = () => {
         console.warn('Failed to sync with snapshot:', snapshotResult.error);
       }
       try {
-        const progress = await getTSpendScanProgress();
-        if (progress.isScanning) {
-          setIsScanning(true);
+        const progress = await getTreasuryScanProgress();
+        if (progress.isScanning && progress.kind) {
+          setScanKind(progress.kind);
           setScanProgress(progress);
         } else {
-          applyScanResults(await getTSpendScanResults());
+          takeResults(await getTreasuryScanResults());
         }
       } catch (error) {
         console.error('Failed to check scan status:', error);
@@ -90,78 +94,61 @@ export const GovernanceDashboard = () => {
     initializeData();
   }, []);
 
-  // Poll for scan progress while scanning
+  // Follow the running scan; when it ends, store what it read. The results end
+  // before a block a pass could not read, so the next refresh starts there.
   useEffect(() => {
-    if (!isScanning) return;
+    if (!scanKind) return;
 
     const interval = setInterval(async () => {
       try {
-        const progress = await getTSpendScanProgress();
+        const progress = await getTreasuryScanProgress();
         setScanProgress(progress);
         if (progress.isScanning) return;
 
-        setIsScanning(false);
         clearInterval(interval);
-        // The results cover the blocks the scan read; a block it could not
-        // read ends them, so the next scan starts there.
         try {
-          applyScanResults(await getTSpendScanResults());
+          takeResults(await getTreasuryScanResults());
         } catch (syncError) {
           console.error('Failed to take in the scan results:', syncError);
         }
-        saveScanStatus({
-          lastScanDate: new Date().toISOString(),
-          lastScanHeight: getLastSyncHeight(),
-          totalTSpendsFound: progress.tspendFound,
-          failedBlocks: progress.failedBlocks,
-        });
-        setLastScanStatus(getScanStatus());
+        setScanNote({ kind: scanKind, text: progress.message, warn: (progress.failedBlocks ?? 0) > 0 });
+        setScanKind(null);
+        setScanProgress(null);
         setRefreshTrigger((prev) => prev + 1);
       } catch (error) {
         console.error('Failed to fetch scan progress:', error);
       }
-    }, 3000); // A full-chain scan runs for minutes; 3s is plenty for a progress bar
+    }, 1000);
 
     return () => clearInterval(interval);
-  }, [isScanning]);
+  }, [scanKind]);
 
-  const handleTriggerScan = async () => {
-    if (isScanning) {
-      return;
+  const startScan = async (kind: TreasuryScanKind) => {
+    if (scanKind) return;
+    if (kind === 'flows') {
+      const confirmed = await confirmAction({
+        title: 'Refresh the treasury flows?',
+        body:
+          `Brings the payments up to date, then reads every block from ${nextFlowsHeight().toLocaleString()} ` +
+          'to the current height for the block reward and contributions. It runs in the background and can take minutes.',
+        confirmLabel: 'Refresh',
+      });
+      if (!confirmed) return;
     }
-
-    // The shipped snapshot and earlier scans set the stored height, so a scan
-    // only reads the blocks after it.
-    const lastSyncHeight = getLastSyncHeight();
-    const startHeight = lastSyncHeight > 0 ? lastSyncHeight + 1 : TREASURY_ACTIVATION_HEIGHT;
-
-    const confirmMessage = lastSyncHeight > 0
-      ? `Scan the blocks since the last sync for treasury flows?\n\n` +
-        `Last sync: Block ${lastSyncHeight.toLocaleString()}\n` +
-        `Will scan every block from ${startHeight.toLocaleString()} to the current height.`
-      : `Scan every block since treasury activation for treasury flows?\n\n` +
-        `This reads every block from ${TREASURY_ACTIVATION_HEIGHT.toLocaleString()} to the current height.\n` +
-        `The process may take a very long time.`;
-
-    const confirmed = await confirmAction({
-      title: 'Scan for treasury flows?',
-      body: confirmMessage,
-      confirmLabel: 'Start scan',
-    });
-    if (!confirmed) return;
-
+    setScanNote(null);
     try {
-      await triggerTSpendScan(startHeight);
-      setIsScanning(true);
-      
-      // Start polling immediately
-      const progress = await getTSpendScanProgress();
-      setScanProgress(progress);
+      const started = await triggerTreasuryScan(kind, nextPaymentsHeight(), nextFlowsHeight());
+      if (started.upToDate) {
+        setScanNote({ kind, text: 'Already up to date with the chain tip', warn: false });
+        return;
+      }
+      setScanKind(kind);
     } catch (error) {
-      console.error('Failed to trigger scan:', error);
+      console.error('Failed to start the treasury scan:', error);
       void showAlert({ title: 'Scan failed', body: error instanceof Error ? error.message : 'Failed to start scan.' });
     }
   };
+  const scan = scanKind ? { kind: scanKind, progress: scanProgress } : null;
 
   return (
     <div className="space-y-6">
@@ -170,70 +157,22 @@ export const GovernanceDashboard = () => {
           balanceAtoms={treasuryBalanceAtoms}
           series={balanceSeries}
           refreshKey={refreshTrigger}
+          scan={scan}
+          note={scanNote?.kind === 'flows' ? scanNote : null}
+          onRefresh={() => void startScan('flows')}
         />
         <ActiveTreasuryVotes active={activeTSpends} loaded={treasuryLoaded} />
         <TreasurySpendLimitCard />
 
-        {/* Historical Scan Section */}
-        <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <SearchCheck className="h-5 w-5 text-primary" />
-                <h2 className="text-xl font-semibold">Treasury Flow Scanner</h2>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Read every block since the last sync for the treasury's block reward, contributions and spends
-              </p>
-            </div>
-            <button
-              onClick={handleTriggerScan}
-              disabled={isScanning}
-              className={`px-6 py-3 rounded-lg font-medium transition-colors ${
-                isScanning
-                  ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                  : 'bg-primary text-primary-foreground hover:bg-primary/90'
-              }`}
-            >
-              {isScanning ? 'Scanning...' : 'Scan New Blocks'}
-            </button>
-          </div>
-
-          {/* Last Scan Status */}
-          {lastScanStatus && !isScanning && (
-            <div className="mt-4 pt-4 border-t border-border/50 text-sm text-muted-foreground">
-              <div className="flex items-center gap-4">
-                <span>
-                  {lastScanStatus.failedBlocks ? 'Last scan stopped early: ' : 'Last scanned: '}
-                  {toYMDTime(new Date(lastScanStatus.lastScanDate))}
-                </span>
-                <span>Height: {lastScanStatus.lastScanHeight.toLocaleString()}</span>
-                <span>Found: {lastScanStatus.totalTSpendsFound} TSpends</span>
-                {lastScanStatus.failedBlocks ? (
-                  <span className="text-yellow-500">
-                    a block could not be read, scan again to continue from it
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Scan Progress */}
-        {isScanning && scanProgress && (
-          <TSpendScanProgress
-            progress={scanProgress.progress}
-            currentHeight={scanProgress.currentHeight}
-            totalHeight={scanProgress.totalHeight}
-            tspendFound={scanProgress.tspendFound}
-            message={scanProgress.message}
-          />
-        )}
-
         {/* Treasury Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <TreasuryValueCard balance={treasuryBalance} series={balanceSeries} />
-          <TreasuryPaymentsCard refreshKey={refreshTrigger} />
+          <TreasuryPaymentsCard
+            refreshKey={refreshTrigger}
+            scan={scan}
+            note={scanNote?.kind === 'payments' ? scanNote : null}
+            onRefresh={() => void startScan('payments')}
+          />
         </div>
       </div>
   );
