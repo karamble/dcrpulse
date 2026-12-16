@@ -1,0 +1,213 @@
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeVideo, parseMedia, type VideoPiece } from './mediaFrame';
+import { VideoPipeline, type VideoTransport } from './VideoPipeline';
+
+class FakeDecoder {
+  static instances: FakeDecoder[] = [];
+  state = 'unconfigured';
+  configure = vi.fn(() => {
+    this.state = 'configured';
+  });
+  decode = vi.fn();
+  close = vi.fn(() => {
+    this.state = 'closed';
+  });
+  constructor(readonly init: { output: (f: unknown) => void; error: (e: unknown) => void }) {
+    FakeDecoder.instances.push(this);
+  }
+}
+class FakeEncoder {
+  static instances: FakeEncoder[] = [];
+  static supported = true;
+  static isConfigSupported = vi.fn(async (config: unknown) => ({ supported: FakeEncoder.supported, config }));
+  state = 'configured';
+  encodeQueueSize = 0;
+  configure = vi.fn();
+  encode = vi.fn();
+  close = vi.fn(() => {
+    this.state = 'closed';
+  });
+  constructor(readonly init: { output: (c: unknown, m?: unknown) => void; error: (e: Error) => void }) {
+    FakeEncoder.instances.push(this);
+  }
+}
+class FakeChunk {
+  constructor(readonly init: { type: string; data: Uint8Array }) {}
+}
+
+const last = <T,>(xs: T[]) => xs[xs.length - 1];
+const frame = () => ({ close: vi.fn(), timestamp: 0 });
+const piece = (frameNo: number, key: boolean): VideoPiece => {
+  const m = parseMedia(encodeVideo(Uint8Array.of(1, 2, 3), { key, droppable: false, frameNo, ts: frameNo })[0]);
+  if (m?.kind !== 'video') throw new Error('not video');
+  return m;
+};
+
+let sink: ((peerID: number, p: VideoPiece) => void) | null = null;
+let transport: VideoTransport & { sendVideo: ReturnType<typeof vi.fn> };
+let onFrame: ((f: unknown) => void) | null = null;
+const stopCapture = vi.fn();
+const capture = vi.fn((_t: unknown, _fps: number, fn: (f: unknown) => void) => {
+  onFrame = fn;
+  return stopCapture;
+});
+const track = { stop: vi.fn() };
+const gum = vi.fn();
+let t = 0;
+
+const make = () => new VideoPipeline(transport, capture as never, () => t);
+
+beforeEach(() => {
+  t = Date.now();
+  FakeDecoder.instances = [];
+  FakeEncoder.instances = [];
+  FakeEncoder.supported = true;
+  sink = null;
+  onFrame = null;
+  stopCapture.mockReset();
+  capture.mockClear();
+  track.stop.mockReset();
+  transport = {
+    sendVideo: vi.fn(() => true),
+    attachVideo: vi.fn((fn) => {
+      sink = fn;
+    }),
+  };
+  gum.mockReset().mockResolvedValue({ getTracks: () => [track], getVideoTracks: () => [track] });
+  vi.stubGlobal('VideoDecoder', FakeDecoder);
+  vi.stubGlobal('VideoEncoder', FakeEncoder);
+  vi.stubGlobal('EncodedVideoChunk', FakeChunk);
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: gum } });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('receiving video', () => {
+  it('decodes nothing before a keyframe, then paints the peer and lists them as on video', () => {
+    const v = make();
+    sink!(7, piece(1, false));
+    expect(FakeDecoder.instances).toHaveLength(0);
+    sink!(7, piece(2, true));
+    sink!(7, piece(3, false));
+    const dec = last(FakeDecoder.instances);
+    expect(dec.decode.mock.calls.map((c) => (c[0] as FakeChunk).init.type)).toEqual(['key', 'delta']);
+
+    const draw = vi.fn();
+    v.subscribe(7, draw);
+    const f = frame();
+    dec.init.output(f);
+    expect(draw).toHaveBeenCalledWith(f);
+    expect(f.close).toHaveBeenCalled();
+    expect(v.getState().videoPeers).toEqual([7]);
+  });
+
+  it('starts a peer over after a decoder error', () => {
+    make();
+    sink!(7, piece(1, true));
+    last(FakeDecoder.instances).init.error(new Error('corrupt'));
+    sink!(7, piece(2, false));
+    expect(FakeDecoder.instances).toHaveLength(1);
+    sink!(7, piece(3, true));
+    expect(FakeDecoder.instances).toHaveLength(2);
+    expect(last(FakeDecoder.instances).decode).toHaveBeenCalledTimes(1);
+  });
+
+  it('decodes nobody hidden, and brings them back with their next keyframe', () => {
+    const v = make();
+    v.setPeerVisible(7, false);
+    sink!(7, piece(1, true));
+    expect(FakeDecoder.instances).toHaveLength(0);
+    v.setPeerVisible(7, true);
+    sink!(7, piece(2, false));
+    expect(FakeDecoder.instances).toHaveLength(0);
+    sink!(7, piece(3, true));
+    expect(last(FakeDecoder.instances).decode).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a peer off video a few seconds after their last picture', () => {
+    vi.useFakeTimers();
+    const v = make();
+    sink!(7, piece(1, true));
+    last(FakeDecoder.instances).init.output(frame());
+    t += 2500;
+    vi.advanceTimersByTime(1000);
+    expect(v.getState().videoPeers).toEqual([7]);
+    t += 600;
+    vi.advanceTimersByTime(1000);
+    expect(v.getState().videoPeers).toEqual([]);
+  });
+});
+
+describe('sending video', () => {
+  it('sends the camera at 15 fps with a keyframe every 30 frames, cut into pieces', async () => {
+    const v = make();
+    await v.setCamera(true);
+    expect(v.getState().camera).toBe('on');
+    expect(capture).toHaveBeenCalledWith(track, 15, expect.any(Function));
+    const enc = last(FakeEncoder.instances);
+    expect(enc.configure).toHaveBeenCalledWith(expect.objectContaining({ codec: 'vp8', bitrate: 150_000, scalabilityMode: 'L1T2' }));
+
+    for (let i = 0; i < 31; i++) onFrame!(frame());
+    const keys = enc.encode.mock.calls.map((c) => (c[1] as { keyFrame: boolean }).keyFrame);
+    expect(keys[0]).toBe(true);
+    expect(keys.slice(1, 30).every((k) => !k)).toBe(true);
+    expect(keys[30]).toBe(true);
+
+    const chunk = (type: string, n: number) => ({ type, byteLength: n, timestamp: 66_000, copyTo: (d: Uint8Array) => d.fill(5) });
+    enc.init.output(chunk('key', 2000));
+    expect(transport.sendVideo).toHaveBeenCalledTimes(2);
+    expect(parseMedia(transport.sendVideo.mock.calls[0][0])).toMatchObject({ kind: 'video', key: true, frameNo: 0, pieces: 2 });
+    enc.init.output(chunk('delta', 300), { svc: { temporalLayerId: 1 } });
+    expect(parseMedia(last(transport.sendVideo.mock.calls)[0])).toMatchObject({ key: false, droppable: true, frameNo: 1 });
+  });
+
+  it('stops sending a frame once the budget refuses a piece of it', async () => {
+    const v = make();
+    await v.setCamera(true);
+    transport.sendVideo.mockReturnValue(false);
+    last(FakeEncoder.instances).init.output({ type: 'key', byteLength: 3000, timestamp: 0, copyTo: () => undefined });
+    expect(transport.sendVideo).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips frames while the encoder is backed up', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const enc = last(FakeEncoder.instances);
+    enc.encodeQueueSize = 3;
+    const f = frame();
+    onFrame!(f);
+    expect(enc.encode).not.toHaveBeenCalled();
+    expect(f.close).toHaveBeenCalled();
+  });
+
+  it('encodes without layers where the browser has none', async () => {
+    FakeEncoder.supported = false;
+    await make().setCamera(true);
+    expect(last(FakeEncoder.instances).configure.mock.calls[0][0]).not.toHaveProperty('scalabilityMode');
+  });
+
+  it('turns the camera off completely', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const enc = last(FakeEncoder.instances);
+    await v.setCamera(false);
+    expect(stopCapture).toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+    expect(enc.close).toHaveBeenCalled();
+    expect(v.getState()).toMatchObject({ camera: 'off', localStream: null });
+  });
+
+  it('says so when the camera is refused', async () => {
+    gum.mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    const v = make();
+    await v.setCamera(true);
+    expect(v.getState()).toMatchObject({ camera: 'denied', cameraError: 'Camera access was refused.' });
+    expect(FakeEncoder.instances).toHaveLength(0);
+  });
+});

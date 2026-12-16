@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RealtimeAudioPipeline } from './AudioPipeline';
+import { encodeVideo } from './mediaFrame';
 import workletSource from '../../../../public/rtdt-mic-tap.worklet.js?raw';
 
 const deferred = <T,>() => {
@@ -155,7 +156,7 @@ describe('call microphone consent', () => {
     const next = await reconnect(first);
     last(FakeWorklet.instances).frame(); last(FakeEncoder.instances).output();
     expect(next.send).toHaveBeenCalledTimes(1);
-    expect(Array.from(next.send.mock.calls[0][0])).toEqual([1, 2, 0, 0, 0, 0, 42, 43]);
+    expect(Array.from(next.send.mock.calls[0][0])).toEqual([1, 2, 0, 0, 0, 0, 2, 1, 42, 43]);
   });
 
   it('preserves mute across reconnect and suppresses encoded output', async () => {
@@ -199,7 +200,7 @@ describe('capture ownership and epochs', () => {
     const tap = last(FakeWorklet.instances);
     tap.frame();
     expect(FakeEncoder.instances).toHaveLength(0);
-    ws.onmessage?.({ data: new Uint8Array([1, 1, 0, 0, 0, 7, 42]).buffer });
+    ws.onmessage?.({ data: new Uint8Array([1, 1, 0, 0, 0, 7, 2, 1, 42]).buffer });
     expect(inbound).toHaveBeenCalledTimes(1);
     expect(last(FakeDecoder.instances).decode).toHaveBeenCalledTimes(1);
     p.setMuted(false);
@@ -352,5 +353,40 @@ describe('capture ownership and epochs', () => {
     ws.disconnect(1008); await vi.advanceTimersByTimeAsync(60000);
     expect(FakeSocket.instances).toHaveLength(1);
     expect(error).toHaveBeenCalledWith('This call is already attached in another tab.');
+  });
+});
+
+describe('media on the call socket', () => {
+  it('drops bare Opus from a dcrpulse without the media header', async () => {
+    const p = pipeline();
+    const ws = await connect(p);
+    ws.onmessage?.({ data: new Uint8Array([1, 1, 0, 0, 0, 7, 42, 43]).buffer });
+    expect(FakeDecoder.instances).toHaveLength(0);
+  });
+
+  it('hands video pieces to the video side with the sending peer', async () => {
+    const p = pipeline();
+    const ws = await connect(p);
+    const sink = vi.fn();
+    p.attachVideo(sink);
+    const piece = encodeVideo(Uint8Array.of(9, 9, 9), { key: true, droppable: false, frameNo: 4, ts: 0 })[0];
+    const frame = new Uint8Array(6 + piece.byteLength);
+    frame.set([1, 1, 0, 0, 0, 7]);
+    frame.set(piece, 6);
+    ws.onmessage?.({ data: frame.buffer });
+    expect(sink).toHaveBeenCalledWith(7, expect.objectContaining({ kind: 'video', key: true, frameNo: 4 }));
+    expect(FakeDecoder.instances).toHaveLength(0);
+  });
+
+  it('caps a video burst on its own budget and leaves audio alone', async () => {
+    const p = pipeline();
+    const ws = await connect(p);
+    const sent = Array.from({ length: 61 }, () => p.sendVideo(Uint8Array.of(2, 2, 1)));
+    expect(sent.filter(Boolean)).toHaveLength(60);
+    expect(sent[60]).toBe(false);
+    expect(Array.from(ws.send.mock.calls[0][0])).toEqual([1, 2, 0, 0, 0, 0, 2, 2, 1]);
+    ws.send.mockClear();
+    last(FakeWorklet.instances).frame(); last(FakeEncoder.instances).output();
+    expect(ws.send).toHaveBeenCalledTimes(1);
   });
 });
