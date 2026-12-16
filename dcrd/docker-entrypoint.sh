@@ -33,8 +33,8 @@ chain_mode() {
 }
 
 # dcrwallet serves its own RPC with dcrd's certificate pair and waits for it, so
-# an SPV box whose dcrd never ran still needs one. Same curve, names and lifetime
-# dcrd gives its own.
+# an SPV box whose dcrd never ran still needs one. P-521 like dcrd 2.2 (2.1 still
+# picks P-256), with dcrd's names and ten-year lifetime.
 make_certs() {
     dir=/app-data/dcrd
     [ -f "${dir}/rpc.cert" ] && [ -f "${dir}/rpc.key" ] && return
