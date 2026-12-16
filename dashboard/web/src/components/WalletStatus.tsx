@@ -14,6 +14,7 @@ interface WalletStatusProps {
   autobuyerRunning?: boolean;
   voteTrickleRunning?: boolean;
   isWatchOnly?: boolean;
+  message?: string;
 }
 
 export const WalletStatus = ({
@@ -24,6 +25,7 @@ export const WalletStatus = ({
   autobuyerRunning = false,
   voteTrickleRunning = false,
   isWatchOnly = false,
+  message,
 }: WalletStatusProps) => {
   const getStatusConfig = () => {
     switch (status) {
@@ -46,7 +48,7 @@ export const WalletStatus = ({
       case 'no_wallet':
         return {
           icon: Wallet,
-          label: 'No Xpub Imported',
+          label: 'Wallet Unavailable',
           color: 'text-muted-foreground',
           bgColor: 'bg-muted/10',
           borderColor: 'border-muted/20',
@@ -104,7 +106,7 @@ export const WalletStatus = ({
               ) : version ? (
                 `dcrwallet ${version}`
               ) : (
-                'Watch-Only Wallet'
+                'dcrwallet'
               )}
             </p>
           </div>
@@ -179,6 +181,10 @@ export const WalletStatus = ({
       </div>
       
       {/* Progress bar removed - now using unified SyncProgressBar component */}
+
+      {status === 'no_wallet' && message && (
+        <p className="mt-4 text-sm text-muted-foreground break-words">{message}</p>
+      )}
     </div>
   );
 };
