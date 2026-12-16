@@ -47,15 +47,24 @@ func TestMaxTreasuryExpenditureDCP0013(t *testing.T) {
 func TestTreasurySpendLimitAtSumsTheWindowAndTheMaturingBlock(t *testing.T) {
 	p := chaincfg.MainNetParams()
 	const n = 1_100_000
+	const tvi = 288
+	const lastTVI = 1_099_872    // the newest TVI block at or below n
+	const oldestTVI = 1_093_248  // the 24th and oldest in the 6912-block window
+	const outsideTVI = 1_092_960 // the TVI just before the window
+	const maturing = 1_099_745   // matures in the block after n
 	read := map[int64]int{}
 	updatesAt := func(_ context.Context, h int64) ([]int64, error) {
 		read[h]++
 		switch h {
-		case n - 6911: // oldest block in the window
+		case oldestTVI:
 			return []int64{50_000_000, -1_000_000_000_000, -10_000}, nil
-		case n - 6912: // just outside it
+		case 1_096_416: // a TVI in the middle
+			return []int64{50_000_000, -5_000}, nil
+		case outsideTVI:
 			return []int64{50_000_000, -7_777}, nil
-		case n - 255: // matures in the block after n
+		case n - 1: // dcrd never puts a spend outside a TVI block
+			return []int64{50_000_000, -3_333}, nil
+		case maturing:
 			return []int64{50_000_000, 2_000_000_000}, nil
 		}
 		return []int64{50_000_000}, nil
@@ -64,42 +73,55 @@ func TestTreasurySpendLimitAtSumsTheWindowAndTheMaturingBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.SpentInWindowAtoms != 1_000_000_010_000 || l.BalanceAtoms != 88_002_050_000_000 ||
-		l.MaxSpendableAtoms != 3_560_082_000_400 || l.AllowedAtoms != 2_560_081_990_400 {
+	if l.SpentInWindowAtoms != 1_000_000_015_000 || l.BalanceAtoms != 88_002_050_000_000 ||
+		l.MaxSpendableAtoms != 3_560_082_000_600 || l.AllowedAtoms != 2_560_081_985_600 {
 		t.Fatalf("limit %+v", l)
 	}
 	if l.NextTVI != 1_100_160 || l.AtTVI || l.Height != n || !l.Active || l.PolicyWindowBlocks != 6912 {
 		t.Fatalf("limit %+v", l)
 	}
-	if read[n-6912] != 0 || read[n-6911] != 1 || read[n] != 1 {
-		t.Fatalf("window read %d/%d/%d times", read[n-6912], read[n-6911], read[n])
+	if len(read) != 25 || read[maturing] != 1 {
+		t.Fatalf("read %d blocks, the maturing one %d times", len(read), read[maturing])
+	}
+	for h := int64(oldestTVI); h <= lastTVI; h += tvi {
+		if read[h] != 1 {
+			t.Fatalf("TVI block %d read %d times", h, read[h])
+		}
 	}
 
 	at, err := treasurySpendLimitAt(context.Background(), p, 1_100_159, 0, updatesAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !at.AtTVI || at.NextTVI != 1_100_160 {
+	// Here the window's oldest block is itself the TVI block 1_093_248.
+	if !at.AtTVI || at.NextTVI != 1_100_160 || at.SpentInWindowAtoms != 1_000_000_015_000 {
 		t.Fatalf("pre-TVI block %+v", at)
 	}
 }
 
 func TestTreasurySpendLimitAtStopsWhereTheTreasuryBegins(t *testing.T) {
 	p := chaincfg.MainNetParams()
-	n := int64(TreasuryActivationHeight + 100)
+	// One TVI block (552672) after the treasury began; the block maturing next
+	// lies before it.
+	n := int64(TreasuryActivationHeight + 252)
+	var reads []int64
 	updatesAt := func(_ context.Context, h int64) ([]int64, error) {
 		if h < TreasuryActivationHeight {
 			t.Fatalf("read block %d before the treasury", h)
 		}
+		reads = append(reads, h)
 		return []int64{-1}, nil
 	}
 	l, err := treasurySpendLimitAt(context.Background(), p, n, 5_000_000_000, updatesAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 101 blocks with one atom spent each; the maturing block is before the
-	// treasury, so dcrd counts the balance as zero.
-	if l.SpentInWindowAtoms != 101 || l.BalanceAtoms != 0 || l.AllowedAtoms != 0 {
+	if len(reads) != 1 || reads[0] != 552_672 {
+		t.Fatalf("read blocks %v", reads)
+	}
+	// The maturing block is before the treasury, so dcrd counts the balance
+	// as zero.
+	if l.SpentInWindowAtoms != 1 || l.BalanceAtoms != 0 || l.AllowedAtoms != 0 {
 		t.Fatalf("limit %+v", l)
 	}
 }
