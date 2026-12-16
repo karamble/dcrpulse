@@ -1,3 +1,7 @@
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowDown, Check, Send } from 'lucide-react';
 import {
@@ -12,16 +16,26 @@ import { SendPassphraseModal } from '../wallet/SendPassphraseModal';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { formatAtoms, parseDcrAmount, validateDcrAmount } from '../../utils/amounts';
 import { apiError } from '../../utils/apiError';
+import { CollapsibleCard } from './CollapsibleCard';
 
 const CONSTRUCT_DEBOUNCE_MS = 500;
-
-
 
 interface Props {
   changeAccount: number;
 }
 
-export const SendToUnmixedCard = ({ changeAccount }: Props) => {
+// Collapsed by default; the form (and its address derivation) mounts on open.
+export const SendToUnmixedCard = ({ changeAccount }: Props) => (
+  <CollapsibleCard
+    title="Send funds to the unmixed account"
+    hint="Move coins from another account here so the mixer can mix them."
+    icon={ArrowDown}
+  >
+    <SendToUnmixedForm changeAccount={changeAccount} />
+  </CollapsibleCard>
+);
+
+const SendToUnmixedForm = ({ changeAccount }: Props) => {
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [sourceAccount, setSourceAccount] = useState<number | null>(null);
   const [destAddress, setDestAddress] = useState<string | null>(null);
@@ -150,7 +164,7 @@ export const SendToUnmixedCard = ({ changeAccount }: Props) => {
 
   if (successTxHash) {
     return (
-      <div className="p-6 rounded-xl bg-gradient-card border border-border/50 text-center space-y-3">
+      <div className="py-2 text-center space-y-3">
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-success/10 border border-success/30">
           <Check className="h-6 w-6 text-success" />
         </div>
@@ -167,15 +181,7 @@ export const SendToUnmixedCard = ({ changeAccount }: Props) => {
   }
 
   return (
-    <div className="p-5 rounded-xl bg-gradient-card border border-border/50 space-y-4">
-      <div className="flex items-center gap-2">
-        <ArrowDown className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-semibold">Send to unmixed</h3>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Move funds from any account into the unmixed account so the mixer has something to work on.
-      </p>
-
+    <div className="space-y-4">
       {deriveError && (
         <div className="flex items-start gap-2 text-sm text-destructive">
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />

@@ -1,4 +1,4 @@
-// Copyright (c) 2015-2025 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
@@ -890,6 +890,16 @@ func MixerDebugHandler(w http.ResponseWriter, r *http.Request) {
 func StreamMixerEventsHandler(w http.ResponseWriter, r *http.Request) {
 	streamEventsWS(w, r, wlltLog, "mixer-events",
 		services.LastMixerEvents(200), services.SubscribeMixerEvents)
+}
+
+// MixpoolHandler serves the tracker's latest mixpool snapshot.
+func MixpoolHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, services.MixpoolLatest())
+}
+
+// MixpoolHistoryHandler serves the closed mix rounds, oldest first.
+func MixpoolHistoryHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, services.MixpoolRounds())
 }
 
 func GetAccountExtendedPubKeyHandler(w http.ResponseWriter, r *http.Request) {

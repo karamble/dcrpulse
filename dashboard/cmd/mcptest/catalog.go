@@ -208,6 +208,7 @@ var catalog = []spec{
 	}),
 
 	// privacy
+	rd("privacy", "privacy_mixpool"),
 	rd("privacy", "privacy_status"),
 
 	// explorer (consumers of node/wallet identifiers)

@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { Wallet, TrendingUp, Clock, AlertCircle, Lock } from 'lucide-react';
+import { BigAmount } from './common/BigAmount';
 
 interface AccountInfoProps {
   accountName: string;
@@ -36,19 +37,6 @@ export const AccountInfo = ({
     });
   };
 
-  const formatDCRWithDecimals = (amount: number) => {
-    const formatted = amount.toFixed(8);
-    const [integerPart, decimalPart] = formatted.split('.');
-    const mainDecimals = decimalPart.substring(0, 2);
-    const extraDecimals = decimalPart.substring(2);
-    
-    return {
-      integer: parseInt(integerPart).toLocaleString('en-US'),
-      mainDecimals,
-      extraDecimals
-    };
-  };
-
   const formatDCR2Decimals = (amount: number) => {
     return amount.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -72,16 +60,8 @@ export const AccountInfo = ({
       <div className="mb-6 p-4 rounded-lg bg-primary/5 border border-primary/10">
         <p className="text-sm text-muted-foreground mb-2">Cumulative Total</p>
         <p className="text-4xl font-bold text-primary">
-          {(() => {
-            const parts = formatDCRWithDecimals(cumulativeTotal || totalBalance);
-            return (
-              <>
-                {parts.integer}.{parts.mainDecimals}
-                <span className="text-xl opacity-60">{parts.extraDecimals}</span>
-                <span className="text-2xl"> DCR</span>
-              </>
-            );
-          })()}
+          <BigAmount amount={cumulativeTotal || totalBalance} extraClassName="text-xl opacity-60" />
+          <span className="text-2xl"> DCR</span>
         </p>
       </div>
 
@@ -93,16 +73,8 @@ export const AccountInfo = ({
             <span className="text-sm font-medium">Total Spendable</span>
           </div>
           <span className="font-semibold text-success">
-            {(() => {
-              const parts = formatDCRWithDecimals(totalSpendable || spendableBalance);
-              return (
-                <>
-                  {parts.integer}.{parts.mainDecimals}
-                  <span className="opacity-60">{parts.extraDecimals}</span>
-                  {' '}DCR
-                </>
-              );
-            })()}
+            <BigAmount amount={totalSpendable || spendableBalance} extraClassName="opacity-60" />
+            {' '}DCR
           </span>
         </div>
 

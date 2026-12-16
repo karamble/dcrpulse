@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { Coins, TrendingDown, Vote, Landmark, Pickaxe } from 'lucide-react';
+import { BigAmount } from './common/BigAmount';
 
 interface BlockSubsidyInfoProps {
   blockSubsidyHeight: number;
@@ -16,25 +17,6 @@ interface BlockSubsidyInfoProps {
 
 const VOTERS_PER_BLOCK = 5;
 const BLOCK_TIME_MIN = 5;
-
-const splitDCR = (amount: number) => {
-  const [integerPart, decimalPart] = amount.toFixed(8).split('.');
-  return {
-    integer: parseInt(integerPart).toLocaleString('en-US'),
-    mainDecimals: decimalPart.substring(0, 2),
-    extraDecimals: decimalPart.substring(2),
-  };
-};
-
-const DcrAmount = ({ amount }: { amount: number }) => {
-  const parts = splitDCR(amount);
-  return (
-    <>
-      {parts.integer}.{parts.mainDecimals}
-      <span className="text-base opacity-60">{parts.extraDecimals}</span>
-    </>
-  );
-};
 
 export const BlockSubsidyInfo = ({
   blockSubsidyHeight,
@@ -75,7 +57,7 @@ export const BlockSubsidyInfo = ({
           <span className="text-sm text-muted-foreground font-medium">Total Block Subsidy</span>
           <Coins className="h-4 w-4 text-primary" />
         </div>
-        <div className="text-2xl font-bold"><DcrAmount amount={blockSubsidyTotal} /> DCR</div>
+        <div className="text-2xl font-bold"><BigAmount amount={blockSubsidyTotal} extraClassName="text-base opacity-60" /> DCR</div>
         <div className="text-xs text-muted-foreground mt-1">
           at height {blockSubsidyHeight.toLocaleString()} · {VOTERS_PER_BLOCK}-voter max
         </div>
@@ -88,7 +70,7 @@ export const BlockSubsidyInfo = ({
             <span className="text-sm text-muted-foreground font-medium">Per Vote</span>
             <Vote className="h-4 w-4 text-success" />
           </div>
-          <div className="text-2xl font-bold text-success"><DcrAmount amount={perVote} /></div>
+          <div className="text-2xl font-bold text-success"><BigAmount amount={perVote} extraClassName="text-base opacity-60" /></div>
           <div className="text-xs text-muted-foreground mt-1">DCR / ticket vote</div>
         </div>
 
@@ -98,7 +80,7 @@ export const BlockSubsidyInfo = ({
             <span className="text-sm text-muted-foreground font-medium">PoS Share</span>
             <Vote className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-bold"><DcrAmount amount={blockSubsidyPos} /></div>
+          <div className="text-2xl font-bold"><BigAmount amount={blockSubsidyPos} extraClassName="text-base opacity-60" /></div>
           <div className="text-xs text-muted-foreground mt-1">
             {pct(blockSubsidyPos).toFixed(1)}% · 5 voters
           </div>
@@ -110,7 +92,7 @@ export const BlockSubsidyInfo = ({
             <span className="text-sm text-muted-foreground font-medium">Treasury</span>
             <Landmark className="h-4 w-4 text-info" />
           </div>
-          <div className="text-2xl font-bold"><DcrAmount amount={blockSubsidyTreasury} /></div>
+          <div className="text-2xl font-bold"><BigAmount amount={blockSubsidyTreasury} extraClassName="text-base opacity-60" /></div>
           <div className="text-xs text-muted-foreground mt-1">
             {pct(blockSubsidyTreasury).toFixed(1)}% of block
           </div>
@@ -122,7 +104,7 @@ export const BlockSubsidyInfo = ({
             <span className="text-sm text-muted-foreground font-medium">PoW</span>
             <Pickaxe className="h-4 w-4 text-warning" />
           </div>
-          <div className="text-2xl font-bold"><DcrAmount amount={blockSubsidyPow} /></div>
+          <div className="text-2xl font-bold"><BigAmount amount={blockSubsidyPow} extraClassName="text-base opacity-60" /></div>
           <div className="text-xs text-muted-foreground mt-1">
             {pct(blockSubsidyPow).toFixed(1)}% of block
           </div>

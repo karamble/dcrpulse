@@ -23,6 +23,18 @@ type privacyStatusResult struct {
 	ChangeAccount uint32 `json:"changeAccount"`
 }
 
+// privacyMixpoolResult is the mixing queue plus the closed rounds.
+type privacyMixpoolResult struct {
+	Pool   services.MixpoolSnapshot `json:"pool"`
+	Rounds []services.MixRound      `json:"rounds"`
+}
+
+// mixpoolResult leaves out the per-request rows; the groups carry the counts.
+func mixpoolResult(snap services.MixpoolSnapshot, rounds []services.MixRound) privacyMixpoolResult {
+	snap.Requests = nil
+	return privacyMixpoolResult{Pool: snap, Rounds: rounds}
+}
+
 // privacyTools are the read-only "privacy" domain tools.
 var privacyTools = []toolDef{
 	readTool("privacy", "privacy_status",
@@ -39,6 +51,11 @@ var privacyTools = []toolDef{
 				MixedAccount:  mixed,
 				ChangeAccount: change,
 			}, nil
+		}),
+	readTool("privacy", "privacy_mixpool",
+		"Get the CoinShuffle++ mixing queue from dcrd's mixpool: seconds per round, the next round's start (unix), the pair requests grouped by mix amount with peer counts against the minimum, which of them are the active wallet's, and the rounds closed since the dashboard started (oldest first) with what became of the wallet's requests. available is false with reason \"unsupported\" on a dcrd without getmixpoolinfo (before 2.2).",
+		func(_ context.Context, _ emptyInput) (any, error) {
+			return mixpoolResult(services.MixpoolLatest(), services.MixpoolRounds()), nil
 		}),
 	agentTool("privacy", "privacy_mixer_start",
 		"Start the CoinShuffle++ mixer for the active wallet. Requires a spend grant with mixer control enabled; signs with the held wallet passphrase. Privacy must already be configured. Fails if the mixer, autobuyer, or a ticket purchase is already active.",

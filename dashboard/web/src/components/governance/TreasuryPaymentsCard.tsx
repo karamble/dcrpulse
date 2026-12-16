@@ -20,6 +20,8 @@ import {
   TSpendRecord
 } from '../../services/treasuryStorage';
 import { downloadBlob } from '../../utils/files';
+import { toDcr } from '../../utils/amounts';
+import { BigAmount } from '../common/BigAmount';
 
 interface TreasuryPaymentsCardProps {
   // Bumped when a scan or snapshot sync writes new TSpends to localStorage.
@@ -82,13 +84,6 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
     }
   };
 
-  // Splits an atom amount into "1,234.56" and the remaining six decimals.
-  const formatAmount = (atoms: number) => {
-    const whole = Math.floor(atoms / 1e8);
-    const frac = String(atoms % 1e8).padStart(8, '0');
-    return { mainPart: `${whole.toLocaleString('en-US')}.${frac.slice(0, 2)}`, decimalPart: frac.slice(2) };
-  };
-
   const formatHash = (hash: string) => {
     return `${hash.slice(0, 8)}...${hash.slice(-8)}`;
   };
@@ -120,8 +115,6 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
     return toYMD(date);
   };
 
-  const { mainPart, decimalPart } = formatAmount(localStats.totalSpentAtoms);
-
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
       {/* Header with Total Spent and Icon */}
@@ -129,8 +122,7 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
         <div className="flex-1">
           <p className="text-sm text-muted-foreground mb-1">Treasury Payments</p>
           <h3 className="text-3xl font-bold mb-1">
-            {mainPart}
-            <span className="text-lg opacity-70">{decimalPart}</span>
+            <BigAmount amount={toDcr(localStats.totalSpentAtoms)} extraClassName="text-lg opacity-70" />
             {' '}
             <span className="text-xl">DCR</span>
           </h3>
@@ -219,8 +211,7 @@ export const TreasuryPaymentsCard = ({ refreshKey = 0 }: TreasuryPaymentsCardPro
                     <div className="flex items-center justify-between mb-2">
                       <code className="text-sm font-mono">{formatHash(tspend.txHash)}</code>
                       <span className="text-sm font-semibold text-success">
-                        {formatAmount(tspend.amountAtoms).mainPart}
-                        <span className="text-xs opacity-70">{formatAmount(tspend.amountAtoms).decimalPart}</span>
+                        <BigAmount amount={toDcr(tspend.amountAtoms)} extraClassName="text-xs opacity-70" />
                         {' DCR'}
                       </span>
                     </div>

@@ -22,6 +22,20 @@ export const formatAtomsDcr = (atoms: number): string => `${formatAtoms(atoms)} 
 // formatDcr renders a value already in DCR, such as the wallet's balances.
 export const formatDcr = (dcr: number, decimals = 8): string => dcr.toFixed(decimals);
 
+// fmtAmtParts splits an amount for the big-balance style (BigAmount): integer
+// and first two decimals render large, the remaining precision smaller.
+export const fmtAmtParts = (
+  qty: number,
+  decimals = 8,
+): { integer: string; mainDecimals: string; extraDecimals: string } => {
+  const [integerPart, decimalPart] = qty.toFixed(decimals).split('.');
+  return {
+    integer: parseInt(integerPart, 10).toLocaleString('en-US'),
+    mainDecimals: decimalPart.substring(0, 2),
+    extraDecimals: decimalPart.substring(2),
+  };
+};
+
 // DCR_AMOUNT_RE is the shape of a typed amount: digits and up to eight decimals.
 const DCR_AMOUNT_RE = /^\d*\.?\d{0,8}$/;
 

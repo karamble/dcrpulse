@@ -743,6 +743,8 @@ Control the in-wallet CoinJoin mixer (account setup, start/stop, live event stre
 | `POST` | `/api/wallet/privacy/start` | Start mixing |
 | `POST` | `/api/wallet/privacy/stop` | Stop mixing |
 | `GET` | `/api/wallet/privacy/events` | WebSocket stream of mixer log events |
+| `GET` | `/api/wallet/privacy/mixpool` | Mixing queue from dcrd's mixpool (needs dcrd 2.2) |
+| `GET` | `/api/wallet/privacy/mixpool/history` | Closed mix rounds kept in memory |
 | `GET`/`POST` | `/api/wallet/mixer/debug` | Mixer debug inspection/toggle |
 
 See [Privacy / Mixer](../features/privacy-mixer.md).
@@ -1139,6 +1141,8 @@ gate is on, the session cookie.
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/wallet/privacy/events` | WebSocket |
+| `GET` | `/api/wallet/privacy/mixpool` |  |
+| `GET` | `/api/wallet/privacy/mixpool/history` |  |
 | `POST` | `/api/wallet/privacy/setup` |  |
 | `POST` | `/api/wallet/privacy/start` |  |
 | `GET` | `/api/wallet/privacy/status` |  |

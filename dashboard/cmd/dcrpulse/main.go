@@ -1,4 +1,4 @@
-// Copyright (c) 2015-2025 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
@@ -211,6 +211,9 @@ func main() {
 	// the same ring buffer the /wallet/privacy/events WebSocket reads from.
 	services.StartWalletLogTail()
 
+	// Poll dcrd's mixpool for the Privacy tab's queue and round history.
+	services.StartMixpoolTracker(rootCtx)
+
 	// Background refresh of the Bison Relay peer-preset cache used by the
 	// Channels tab's open-channel form.
 	services.StartBrseederRefresh()
@@ -396,6 +399,8 @@ func main() {
 	api.HandleFunc("/wallet/privacy/start", handlers.PrivacyStartHandler).Methods("POST")
 	api.HandleFunc("/wallet/privacy/stop", handlers.PrivacyStopHandler).Methods("POST")
 	api.HandleFunc("/wallet/privacy/events", handlers.StreamMixerEventsHandler).Methods("GET")
+	api.HandleFunc("/wallet/privacy/mixpool", handlers.MixpoolHandler).Methods("GET")
+	api.HandleFunc("/wallet/privacy/mixpool/history", handlers.MixpoolHistoryHandler).Methods("GET")
 	api.HandleFunc("/wallet/mixer/debug", handlers.MixerDebugHandler).Methods("GET", "POST")
 	api.HandleFunc("/wallet/staking/vsps", handlers.ListVSPsHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/vsp-info", handlers.VSPInfoHandler).Methods("GET")

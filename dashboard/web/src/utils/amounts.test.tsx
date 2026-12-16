@@ -1,9 +1,9 @@
-// Copyright (c) 2026 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import { formatAtomsDcr, formatDcr, isDcrAmountInput } from './amounts';
+import { fmtAmtParts, formatAtomsDcr, formatDcr, isDcrAmountInput } from './amounts';
 
 // Each helper must print exactly what the local copies it replaced printed.
 describe('formatAtomsDcr', () => {
@@ -36,5 +36,13 @@ describe('isDcrAmountInput', () => {
     for (const raw of ['1e3', '-1', '0x10', '+5', '0.000000001', '1,5', '1.2.3']) {
       expect(isDcrAmountInput(raw)).toBe(false);
     }
+  });
+});
+
+describe('fmtAmtParts', () => {
+  it('splits integer, two decimals and the rest', () => {
+    expect(fmtAmtParts(1234.56789012)).toEqual({ integer: '1,234', mainDecimals: '56', extraDecimals: '789012' });
+    expect(fmtAmtParts(0)).toEqual({ integer: '0', mainDecimals: '00', extraDecimals: '000000' });
+    expect(fmtAmtParts(0.5, 4)).toEqual({ integer: '0', mainDecimals: '50', extraDecimals: '00' });
   });
 });

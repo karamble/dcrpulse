@@ -1,4 +1,4 @@
-// Copyright (c) 2015-2025 The Decred developers
+// Copyright (c) 2015-2026 The Decred developers
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
@@ -133,5 +133,5 @@ func processWalletLogLine(line string) {
 	case strings.Contains(line, "[WRN]"):
 		level = "warn"
 	}
-	recordMixerEvent(level, line)
+	recordMixerEventFrom("wallet", level, line)
 }
