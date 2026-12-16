@@ -8,13 +8,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
 )
 
-// setChainMode is a seam so the handler can be tested without a stack.
-var setChainMode = services.SetChainMode
+// setChainMode and dcrdOff are seams so the handlers can be tested without a
+// stack.
+var (
+	setChainMode = services.SetChainMode
+	dcrdOff      = services.DcrdOff
+)
 
 // GetChainModeHandler reports whether the stack runs a full node or SPV, and
 // whether the wallet is still on SPV while a full node catches up.
@@ -44,4 +49,34 @@ func SetChainModeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, services.ChainModeStatus())
+}
+
+// fullNodeOnly reports whether a route reads from dcrd and so has nothing to
+// answer while the box runs in SPV mode.
+func fullNodeOnly(path string) bool {
+	switch {
+	case path == "/api/dashboard",
+		strings.HasPrefix(path, "/api/explorer/"),
+		strings.HasPrefix(path, "/api/treasury/"),
+		strings.HasPrefix(path, "/api/wallet/privacy/mixpool"),
+		strings.HasPrefix(path, "/api/wallet/governance/agendas/") && strings.HasSuffix(path, "/votes"):
+		return true
+	}
+	return false
+}
+
+// RequireFullNode answers 409 for the routes that need dcrd while it is off in
+// SPV mode, so a page can say so instead of showing a connection error.
+func RequireFullNode(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fullNodeOnly(r.URL.Path) && dcrdOff() {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{
+				"success":       false,
+				"message":       "This needs the full node; the box runs in SPV mode.",
+				"needsFullNode": true,
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

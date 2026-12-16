@@ -1302,6 +1302,8 @@ export interface ConsensusVoteInfo {
   windowStartHeight: number;
   windowEndHeight: number;
   agendas: Agenda[];
+  // Built without dcrd (SPV mode): agendas and choices, no status or tally.
+  progressUnavailable?: boolean;
 }
 
 export interface TreasuryKeyPolicy {

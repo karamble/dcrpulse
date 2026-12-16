@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"dcrpulse/internal/rpc"
-
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 )
 
@@ -67,12 +65,9 @@ func SubscribeSyncEvents() (<-chan SyncSnapshot, func()) {
 // of the snapshot would otherwise wait behind it; callers store the result
 // under syncMu.
 func rescanBaseHeight() int64 {
-	if rpc.DcrdClient == nil {
-		return 0
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	h, err := rpc.DcrdClient.GetBlockCount(ctx)
+	h, err := chainTip(ctx)
 	if err != nil {
 		return 0
 	}
@@ -276,6 +271,17 @@ func MarkSyncDisconnected(reason string) {
 	syncSnap.PeerCount = 0
 	syncSnap.LastError = reason
 	syncSnap.LastNotification = time.Now().UTC()
+	snap := syncSnap
+	syncMu.Unlock()
+	broadcastSyncSnapshot(snap)
+}
+
+// resetSyncPeers clears the peer count when a sync stream opens: an SPV
+// stream reports its own peers from zero, and a wallet syncing from dcrd has
+// none of its own.
+func resetSyncPeers() {
+	syncMu.Lock()
+	syncSnap.PeerCount = 0
 	snap := syncSnap
 	syncMu.Unlock()
 	broadcastSyncSnapshot(snap)

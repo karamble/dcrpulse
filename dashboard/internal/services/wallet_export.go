@@ -662,10 +662,8 @@ func exportBalances(ctx context.Context, cw *csvWriter, daily bool) error {
 	if len(txs) > 0 {
 		currentBlockHeight = txs[len(txs)-1].height
 	}
-	if rpc.DcrdClient != nil {
-		if h, herr := rpc.DcrdClient.GetBlockCount(ctx); herr == nil && int32(h) > currentBlockHeight {
-			currentBlockHeight = int32(h)
-		}
+	if h, herr := chainTip(ctx); herr == nil && int32(h) > currentBlockHeight {
+		currentBlockHeight = int32(h)
 	}
 	recentBlockTs := time.Now().Unix()
 

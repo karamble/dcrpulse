@@ -93,22 +93,7 @@ func main() {
 		// evaluating the node alert conditions (dcrd_unreachable) while dcrd
 		// is down, and RefreshNodeSync tolerates a nil client.
 		services.StartNodeSync(rootCtx)
-		// The client dials with retry, but it cannot be built at all until dcrd
-		// has written its RPC cert, so keep trying to create it.
-		go func() {
-			for {
-				err := rpc.InitDcrdNotifyClient(dcrdConfig, services.TriggerNodeSyncRefresh)
-				if err == nil {
-					return
-				}
-				dcrpLog.Warnf("dcrd notification client unavailable (progress falls back to timer): %v", err)
-				select {
-				case <-rootCtx.Done():
-					return
-				case <-time.After(30 * time.Second):
-				}
-			}
-		}()
+		go superviseDcrdNotify(rootCtx, dcrdConfig)
 	} else {
 		dcrpLog.Info("No dcrd RPC credentials provided. Use /api/connect endpoint to configure.")
 	}
@@ -263,7 +248,8 @@ func main() {
 	api := r.PathPrefix("/api").Subrouter()
 	api.Use(middleware.RequireSameOrigin,
 		middleware.LimitJSONBody(rpc.BRMaxPayloadBytesV0, uploadRoutes),
-		auth.RequireAuth)
+		auth.RequireAuth,
+		handlers.RequireFullNode)
 
 	// Dashboard app-password (optional). /auth/status + /auth/login are exempt
 	// from RequireAuth so the user can reach the login handshake; every other
@@ -984,6 +970,27 @@ func superviseRpcSync(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(backoff):
+		}
+	}
+}
+
+// superviseDcrdNotify keeps the dcrd block-notification client up while dcrd
+// runs and down in SPV mode. The client dials with retry, but it cannot be built
+// at all until dcrd has written its RPC cert, so creating it is retried here.
+func superviseDcrdNotify(ctx context.Context, cfg rpc.Config) {
+	for {
+		switch {
+		case services.DcrdOff():
+			rpc.ShutdownDcrdNotifyClient()
+		case !rpc.DcrdNotifyClientUp():
+			if err := rpc.InitDcrdNotifyClient(cfg, services.TriggerNodeSyncRefresh); err != nil {
+				dcrpLog.Warnf("dcrd notification client unavailable (progress falls back to timer): %v", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
 		}
 	}
 }

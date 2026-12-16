@@ -332,6 +332,7 @@ func EnsureSpvSync(ctx context.Context) error {
 		return fmt.Errorf("open SpvSync stream: %w", err)
 	}
 	wlltLog.Info("SPV sync stream open")
+	resetSyncPeers()
 	for {
 		resp, err := stream.Recv()
 		if err != nil {
@@ -446,6 +447,7 @@ func EnsureRpcSync(ctx context.Context) error {
 	}
 
 	wlltLog.Infof("RPC sync stream open to dcrd at %s", networkAddr)
+	resetSyncPeers()
 
 	for {
 		resp, err := stream.Recv()

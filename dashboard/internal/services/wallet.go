@@ -1170,7 +1170,7 @@ func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, erro
 		wlltLog.Warnf("Failed to get chain params for subsidy interval: %v", perr)
 	}
 	stakingInfo.SubsidyReductionInterval = subsidyReductionInterval
-	if rpc.DcrdClient != nil {
+	if rpc.DcrdClient != nil && !DcrdOff() {
 		chainHeight, err := rpc.DcrdClient.GetBlockCount(ctx)
 		if err != nil {
 			wlltLog.Warnf("Failed to get chain height for block subsidy: %v", err)

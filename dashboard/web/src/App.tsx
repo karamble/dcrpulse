@@ -2,6 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { FullNodeGate } from './components/common/FullNodeGate';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { toYMDTime } from './utils/date';
 import { ComponentType, Suspense, lazy, useEffect, useState } from 'react';
@@ -239,13 +240,13 @@ function AppContent() {
                   <Route path="offline" element={<RequireWatchOnly><OfflineSigningTab /></RequireWatchOnly>} />
                 </Route>
               </Route>
-              <Route path="/explorer" element={<ExplorerLanding />} />
-              <Route path="/explorer/block/:heightOrHash" element={<BlockDetail />} />
-              <Route path="/explorer/tx/:txhash" element={<TransactionDetail />} />
-              <Route path="/explorer/address/:address" element={<AddressView />} />
-              <Route path="/explorer/mempool" element={<MempoolView />} />
+              <Route path="/explorer" element={<FullNodeGate feature="The block explorer"><ExplorerLanding /></FullNodeGate>} />
+              <Route path="/explorer/block/:heightOrHash" element={<FullNodeGate feature="The block explorer"><BlockDetail /></FullNodeGate>} />
+              <Route path="/explorer/tx/:txhash" element={<FullNodeGate feature="The block explorer"><TransactionDetail /></FullNodeGate>} />
+              <Route path="/explorer/address/:address" element={<FullNodeGate feature="The block explorer"><AddressView /></FullNodeGate>} />
+              <Route path="/explorer/mempool" element={<FullNodeGate feature="The block explorer"><MempoolView /></FullNodeGate>} />
               <Route path="/explorer/verify-timestamp" element={<VerifyTimestampPage />} />
-              <Route path="/treasury" element={<GovernanceDashboard />} />
+              <Route path="/treasury" element={<FullNodeGate feature="The treasury"><GovernanceDashboard /></FullNodeGate>} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/br" element={<BisonrelayPage />} />
               <Route path="/dex" element={<DexPage />} />

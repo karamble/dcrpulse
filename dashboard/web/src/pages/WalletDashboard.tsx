@@ -9,6 +9,8 @@ import { AccountsList } from '../components/AccountsList';
 import { SyncProgressBar } from '../components/SyncProgressBar';
 import { TicketPoolInfo } from '../components/TicketPoolInfo';
 import { BlockSubsidyInfo } from '../components/BlockSubsidyInfo';
+import { NeedsFullNode } from '../components/common/FullNodeGate';
+import { useChainMode } from '../hooks/useChainMode';
 import { MyTicketsInfo } from '../components/MyTicketsInfo';
 import { RecentTransactions } from '../components/RecentTransactions';
 import { AddressBookmarksCard } from '../components/wallet/AddressBookmarksCard';
@@ -36,6 +38,7 @@ export const WalletDashboard = () => {
   const [autobuyerRunning, setAutobuyerRunning] = useState(false);
   const [voteTrickleRunning, setVoteTrickleRunning] = useState(false);
   const { isWatchOnly } = useWalletReady();
+  const { mode: chainMode } = useChainMode();
 
   useEffect(() => {
     // A watch-only wallet has no mixer, ticket autobuyer, or vote trickle (no
@@ -356,6 +359,7 @@ export const WalletDashboard = () => {
                 estimatedMax={data.stakingInfo.estimatedMax}
                 estimatedExpected={data.stakingInfo.estimatedExpected}
                 allMempoolTix={data.stakingInfo.allMempoolTix}
+                spv={chainMode === 'spv'}
               />
             </div>
           )}
@@ -364,7 +368,8 @@ export const WalletDashboard = () => {
           {data && data.walletStatus.status !== 'no_wallet' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Block Subsidy */}
-              {data.stakingInfo && (
+              {data.stakingInfo && chainMode === 'spv' && <NeedsFullNode feature="The block subsidy" />}
+              {data.stakingInfo && chainMode !== 'spv' && (
                 <BlockSubsidyInfo
                   blockSubsidyHeight={data.stakingInfo.blockSubsidyHeight}
                   blockSubsidyTotal={data.stakingInfo.blockSubsidyTotal}

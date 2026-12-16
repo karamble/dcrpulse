@@ -146,9 +146,59 @@ func countAgendaVotes(bits []uint16, mask uint16, choices []chainjson.Choice) ag
 	return t
 }
 
+// listAgendasFromWallet builds the current vote version's agendas from what
+// the wallet knows while dcrd is off: the agendas and your choices. Status,
+// tally and window only the node can count.
+func listAgendasFromWallet(ctx context.Context) (*types.ConsensusVoteInfo, error) {
+	if rpc.VotingClient == nil {
+		return nil, fmt.Errorf("wallet voting client not initialized")
+	}
+	params, err := chainParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vc, err := rpc.VotingClient.VoteChoices(ctx, &pb.VoteChoicesRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("VoteChoices: %w", err)
+	}
+	current := map[string]string{}
+	for _, c := range vc.GetChoices() {
+		current[c.GetAgendaId()] = c.GetChoiceId()
+	}
+	out := []types.Agenda{}
+	for _, d := range params.Deployments[vc.GetVersion()] {
+		choices := make([]types.AgendaChoice, 0, len(d.Vote.Choices))
+		for _, c := range d.Vote.Choices {
+			choices = append(choices, types.AgendaChoice{
+				ID:          c.Id,
+				Description: c.Description,
+				IsAbstain:   c.IsAbstain,
+				IsNo:        c.IsNo,
+			})
+		}
+		out = append(out, types.Agenda{
+			ID:            d.Vote.Id,
+			Description:   d.Vote.Description,
+			VoteVersion:   vc.GetVersion(),
+			StartTime:     int64(d.StartTime),
+			ExpireTime:    int64(d.ExpireTime),
+			Choices:       choices,
+			CurrentChoice: current[d.Vote.Id],
+		})
+	}
+	return &types.ConsensusVoteInfo{
+		CurrentVoteVersion:  vc.GetVersion(),
+		Agendas:             out,
+		ProgressUnavailable: true,
+	}, nil
+}
+
 // ListAgendas returns every consensus agenda the connected node knows, across
 // all stake versions, joined with the wallet's current choice per agenda.
 func ListAgendas(ctx context.Context) (*types.ConsensusVoteInfo, error) {
+	if DcrdOff() {
+		return listAgendasFromWallet(ctx)
+	}
 	if rpc.DcrdClient == nil || rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("rpc clients not initialized")
 	}
@@ -257,21 +307,25 @@ func SetAgendaChoice(ctx context.Context, agendaID, choiceID string, passphrase 
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC unavailable")
 	}
-	if rpc.DcrdClient == nil {
-		return nil, fmt.Errorf("rpc clients not initialized")
-	}
 	// A settled agenda is rejected before the passphrase is even checked.
-	status, err := agendaStatus(ctx, agendaID)
-	if err != nil {
-		return nil, err
-	}
-	if !agendaVotable(status) {
-		return nil, fmt.Errorf("%w (status %q)", ErrAgendaVoteSettled, status)
+	// With dcrd off there is no status to read; the wallet only accepts
+	// agendas of its current vote version.
+	if !DcrdOff() {
+		if rpc.DcrdClient == nil {
+			return nil, fmt.Errorf("rpc clients not initialized")
+		}
+		status, err := agendaStatus(ctx, agendaID)
+		if err != nil {
+			return nil, err
+		}
+		if !agendaVotable(status) {
+			return nil, fmt.Errorf("%w (status %q)", ErrAgendaVoteSettled, status)
+		}
 	}
 	if err := verifyGovernancePassphrase(ctx, passphrase); err != nil {
 		return nil, err
 	}
-	_, err = rpc.VotingClient.SetVoteChoices(ctx, &pb.SetVoteChoicesRequest{
+	_, err := rpc.VotingClient.SetVoteChoices(ctx, &pb.SetVoteChoicesRequest{
 		Choices: []*pb.SetVoteChoicesRequest_Choice{{
 			AgendaId: agendaID,
 			ChoiceId: choiceID,

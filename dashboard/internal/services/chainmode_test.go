@@ -28,6 +28,27 @@ func useChainModeFile(t *testing.T, nodeSynced bool) string {
 	return path
 }
 
+// useNetwork sets the cached network and points its on-disk copy at a temp
+// file holding file (none when empty).
+func useNetwork(t *testing.T, cached, file string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "network")
+	if file != "" {
+		if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	networkMu.Lock()
+	prevVal, prevPath := networkVal, networkPath
+	networkVal, networkPath = cached, func() string { return path }
+	networkMu.Unlock()
+	t.Cleanup(func() {
+		networkMu.Lock()
+		networkVal, networkPath = prevVal, prevPath
+		networkMu.Unlock()
+	})
+}
+
 // countSyncRestarts registers a sync attempt whose cancellation is counted.
 func countSyncRestarts(t *testing.T) *int {
 	t.Helper()
@@ -114,6 +135,7 @@ func TestSwitchingToFullMovesTheWalletAtOnceWhenTheNodeIsSynced(t *testing.T) {
 
 func TestSwitchingToSPVBumpsTheRevSoTheDaemonsRestart(t *testing.T) {
 	useChainModeFile(t, true)
+	useNetwork(t, "mainnet", "")
 	if err := writeChainMode(types.ChainMode{Mode: ChainModeFull, Rev: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -252,5 +274,40 @@ func TestTheWalletGateIgnoresDcrdOverSPV(t *testing.T) {
 	}
 	if gate, _ := NodeWalletGateState(); gate != GateOK {
 		t.Errorf("SPV gate = %v, want GateOK", gate)
+	}
+}
+
+func TestSwitchingToSPVNeedsTheNetworkFirst(t *testing.T) {
+	useChainModeFile(t, true)
+	useNetwork(t, "", "")
+	withDcrdClient(t, nil)
+	if err := SetChainMode(context.Background(), ChainModeSPV); err == nil {
+		t.Fatal("switched to SPV without knowing the network")
+	}
+	if got := ReadChainMode(); got.Mode != ChainModeFull {
+		t.Errorf("mode %q after the refusal, want full untouched", got.Mode)
+	}
+}
+
+func TestSPVReadsTheNetworkFromDisk(t *testing.T) {
+	useChainModeFile(t, true)
+	useNetwork(t, "", "testnet\n")
+	if err := writeChainMode(types.ChainMode{Mode: ChainModeSPV, Rev: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := CurrentNetwork(context.Background())
+	if err != nil || got != "testnet" {
+		t.Errorf("network %q (%v), want testnet from disk", got, err)
+	}
+}
+
+func TestSPVWithoutAKeptNetworkSaysSo(t *testing.T) {
+	useChainModeFile(t, true)
+	useNetwork(t, "", "")
+	if err := writeChainMode(types.ChainMode{Mode: ChainModeSPV, Rev: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := CurrentNetwork(context.Background()); err == nil {
+		t.Errorf("network %q without a kept copy, want an error", got)
 	}
 }

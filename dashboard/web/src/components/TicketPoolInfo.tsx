@@ -12,6 +12,8 @@ interface TicketPoolInfoProps {
   estimatedMax: number;
   estimatedExpected: number;
   allMempoolTix: number;
+  // spv drops what only the full node knows: pool size, mempool and estimates.
+  spv?: boolean;
 }
 
 export const TicketPoolInfo = ({ 
@@ -20,8 +22,24 @@ export const TicketPoolInfo = ({
   estimatedMin,
   estimatedMax,
   estimatedExpected,
-  allMempoolTix
+  allMempoolTix,
+  spv = false,
 }: TicketPoolInfoProps) => {
+  if (spv) {
+    return (
+      <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
+        <CardHeader icon={Target} title="Ticket Price" subtitle="From the wallet's own headers" className="mb-6" />
+        <div className="p-4 rounded-lg bg-gradient-to-br from-primary/5 to-primary/10 border border-primary/20">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm text-muted-foreground font-medium">Current Price</span>
+            <TrendingUp className="h-4 w-4 text-primary" />
+          </div>
+          <div className="text-2xl font-bold">{currentDifficulty.toFixed(2)} DCR</div>
+        </div>
+        <p className="mt-4 text-xs text-muted-foreground">Pool size and price estimates need the full node.</p>
+      </div>
+    );
+  }
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
       <CardHeader

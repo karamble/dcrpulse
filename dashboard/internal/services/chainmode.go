@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
+
 	"dcrpulse/internal/config"
 	"dcrpulse/internal/fsutil"
 	"dcrpulse/internal/rpc"
@@ -83,6 +85,30 @@ func spvSync(m types.ChainMode) bool {
 // SPVActive reports whether the wallet syncs over SPV right now.
 func SPVActive() bool { return spvSync(ReadChainMode()) }
 
+// chainTip is the chain height the stack can see: the wallet's own tip while
+// it syncs over SPV (dcrd is off, or still behind during a handover), else
+// dcrd's. A var so tests can stand in for both.
+var chainTip = func(ctx context.Context) (int64, error) {
+	if SPVActive() {
+		if rpc.WalletGrpcClient == nil {
+			return 0, fmt.Errorf("wallet gRPC client not initialized")
+		}
+		resp, err := rpc.WalletGrpcClient.BestBlock(ctx, &pb.BestBlockRequest{})
+		if err != nil {
+			return 0, err
+		}
+		return int64(resp.Height), nil
+	}
+	if rpc.DcrdClient == nil {
+		return 0, fmt.Errorf("dcrd client not initialized")
+	}
+	return rpc.DcrdClient.GetBlockCount(ctx)
+}
+
+// DcrdOff reports whether dcrd is switched off: SPV mode runs no node at all.
+// During a handover dcrd runs, it is only still catching up.
+func DcrdOff() bool { return ReadChainMode().Mode == ChainModeSPV }
+
 // dcrdSynced reports whether dcrd has finished its initial block download. A var
 // so tests can stand in for the node.
 var dcrdSynced = func() bool {
@@ -145,6 +171,11 @@ func SetChainMode(ctx context.Context, mode string) error {
 			restartSyncAttempt()
 		}
 		return nil
+	}
+	// With dcrd off, the network can only be read back from disk; make sure it
+	// is there while dcrd can still answer.
+	if _, err := CurrentNetwork(ctx); err != nil {
+		return fmt.Errorf("find the network before switching to SPV: %w", err)
 	}
 	next := types.ChainMode{Mode: ChainModeSPV, Rev: cur.Rev + 1}
 	return restartWalletForChainMode(ctx, next)

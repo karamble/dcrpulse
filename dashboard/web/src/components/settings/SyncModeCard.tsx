@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { Network } from 'lucide-react';
 import { getChainMode, setChainMode, type ChainModeStatus } from '../../services/api';
 import { apiError } from '../../utils/apiError';
+import { resetChainModeCache } from '../../hooks/useChainMode';
 import { Alert } from '../common/Alert';
 import { useConfirm } from '../common/DialogProvider';
 
@@ -71,6 +72,7 @@ export const SyncModeCard = ({ redirectDelayMs = 1500 }: { redirectDelayMs?: num
     setNotice(null);
     try {
       const next = await setChainMode(mode);
+      resetChainModeCache();
       setStatus(next);
       if (mode === 'full' && !next.handover) {
         setNotice('Full node active. The wallet now syncs from your node.');
