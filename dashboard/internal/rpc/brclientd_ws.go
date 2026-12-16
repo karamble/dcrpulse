@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	dcrlog "dcrpulse/internal/log"
 )
 
 // BrclientdWSClient maintains a persistent JSON-RPC 2.0 over WebSocket
@@ -36,6 +38,7 @@ type BrclientdWSClient struct {
 	nextID       atomic.Int64
 	nextStreamID atomic.Uint32
 	closed       chan struct{}
+	failures     dcrlog.Repeats
 }
 
 type subscription struct {
@@ -149,7 +152,7 @@ func (c *BrclientdWSClient) Run(ctx context.Context) error {
 		err := c.dialAndServe(ctx)
 		connectedFor := time.Since(started)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			rpccLog.Warnf("brclientd-ws: %v (reconnect in %s)", err, backoff)
+			c.failures.Failed(rpccLog, err, "brclientd-ws: %v (reconnect in %s)", err, backoff)
 		}
 		if connectedFor >= wsHealthyFor {
 			backoff = wsMinBackoff
@@ -225,6 +228,7 @@ func (c *BrclientdWSClient) dialAndServe(ctx context.Context) error {
 	}()
 
 	rpccLog.Infof("brclientd-ws: connected to %s", endpoint)
+	c.failures.Recovered()
 
 	c.subMu.RLock()
 	subs := make([]*subscription, 0, len(c.subscribers))

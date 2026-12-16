@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dcrpulse/internal/alerts"
+	dcrlog "dcrpulse/internal/log"
 	"dcrpulse/internal/rpc"
 )
 
@@ -134,6 +135,7 @@ func StartBrclientdNotifs(ctx context.Context) {
 		const minBackoff = 2 * time.Second
 		const maxBackoff = 30 * time.Second
 		backoff := minBackoff
+		var failures dcrlog.Repeats
 		for {
 			if ctx.Err() != nil {
 				return
@@ -163,6 +165,9 @@ func StartBrclientdNotifs(ctx context.Context) {
 					bus.broadcast(BisonrelayEvent{Type: evt.Type, Payload: evt.Payload})
 				}
 				backoff = minBackoff
+				if failures.Recovered() {
+					brelLog.Infof("brclientd notifications stream connected")
+				}
 				alerts.Resolve("br_disconnected", "")
 			})
 			forced := attemptCtx.Err() != nil
@@ -176,7 +181,7 @@ func StartBrclientdNotifs(ctx context.Context) {
 				continue
 			}
 			if err != nil {
-				brelLog.Warnf("brclientd notifications stream: %v (reconnecting in %s)", err, backoff)
+				failures.Failed(brelLog, err, "brclientd notifications stream: %v (reconnecting in %s)", err, backoff)
 				alerts.Raise("br_disconnected", "", err.Error())
 			}
 			select {
