@@ -19,6 +19,7 @@ import (
 	"net/textproto"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,9 @@ var (
 	brclientdPagesHTTPClient *http.Client
 	brclientdClientMu        sync.Mutex
 	brclientdCertRepeats     dcrlog.Repeats
+	// brclientdCertStamp stamps the cert files as they were when the cached
+	// clients were last dropped; brclientd renews them at startup.
+	brclientdCertStamp string
 )
 
 // InitBrclientdConfig records the brclientd clientrpc connection settings.
@@ -86,6 +90,7 @@ func dropBrclientdClients() {
 			*c = nil
 		}
 	}
+	brclientdCertStamp = brclientdCertFilesStamp(BrclientdCfg)
 }
 
 // brclientdConfig returns a consistent copy of the connection settings. The cert
@@ -1584,6 +1589,9 @@ func BrclientdStatus(ctx context.Context) (json.RawMessage, error) {
 func brclientdBuild(cache **http.Client, timeout, headerTimeout time.Duration) (*http.Client, error) {
 	brclientdClientMu.Lock()
 	defer brclientdClientMu.Unlock()
+	if brclientdCertFilesStamp(BrclientdCfg) != brclientdCertStamp {
+		dropBrclientdClients()
+	}
 	if *cache != nil {
 		return *cache, nil
 	}
@@ -1610,6 +1618,19 @@ func brclientdBuild(cache **http.Client, timeout, headerTimeout time.Duration) (
 		},
 	}
 	return *cache, nil
+}
+
+// brclientdCertFilesStamp stamps the cert files by size and modification time.
+func brclientdCertFilesStamp(cfg BrclientdConfig) string {
+	var b strings.Builder
+	for _, p := range []string{cfg.ServerCertPath, cfg.ClientCertPath, cfg.ClientKeyPath} {
+		if fi, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%d/%d;", fi.Size(), fi.ModTime().UnixNano())
+		} else {
+			b.WriteString("-;")
+		}
+	}
+	return b.String()
 }
 
 func brclientdClient() (*http.Client, error) {
