@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { AccountInfo, getAccounts } from '../services/api';
+import { AccountInfo, getAccounts, streamRescanProgress } from '../services/api';
 import { AccountRow, isImportedAccount } from '../components/accounts/AccountRow';
 import { CreateAccountModal } from '../components/accounts/CreateAccountModal';
 import { RenameAccountModal } from '../components/accounts/RenameAccountModal';
+import { ImportXpubModal } from '../components/ImportXpubModal';
 import { useWalletReady } from '../hooks/useWalletReady';
 import { Alert } from '../components/common/Alert';
 
@@ -13,9 +15,15 @@ export const AccountsPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<AccountInfo | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
   // Watch-only wallets cannot derive new HD accounts (no private keys); xpub
-  // accounts are added via Import xpub on the Overview instead.
+  // accounts are added via Add X-Pub at the bottom instead.
   const { isWatchOnly } = useWalletReady();
+  const navigate = useNavigate();
+
+  // An import starts a rescan, so the button waits while one runs.
+  useEffect(() => streamRescanProgress((p) => setRescanning(p.isRescanning)), []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -71,7 +79,7 @@ export const AccountsPage = () => {
         <div className="p-12 rounded-xl bg-gradient-card border border-border/50 text-center">
           <p className="text-muted-foreground">No accounts found.</p>
           <p className="text-sm text-muted-foreground mt-2">
-            Use "New Account" above to create one.
+            {isWatchOnly ? 'Use "Add X-Pub" below to import one.' : 'Use "New Account" above to create one.'}
           </p>
         </div>
       ) : (
@@ -85,6 +93,24 @@ export const AccountsPage = () => {
           ))}
         </div>
       )}
+
+      <div className="flex items-center justify-end">
+        <button
+          onClick={() => setImportOpen(true)}
+          disabled={rescanning}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Add X-Pub</span>
+        </button>
+      </div>
+
+      <ImportXpubModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        // The import's rescan shows its progress on the Overview.
+        onSuccess={() => navigate('/wallet')}
+      />
 
       <CreateAccountModal
         isOpen={createOpen}
