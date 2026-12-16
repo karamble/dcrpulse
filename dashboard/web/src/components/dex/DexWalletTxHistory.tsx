@@ -12,6 +12,7 @@ import { fmtAmt } from './dexFormat';
 import { useDexRefreshOnNotes } from './DexLiveProvider';
 import { apiError } from '../../utils/apiError';
 import { Spinner } from '../common/Spinner';
+import { shorten } from '../../utils/text';
 
 // Transaction type labels (decred.org/dcrdex/client/asset TransactionType).
 const TX_TYPES: Record<number, string> = {
@@ -47,7 +48,7 @@ const TxLink = ({ assetID, id }: { assetID: number; id: string }) => {
   if (assetID === DCR_ASSET_ID) {
     return (
       <Link to={`/explorer/tx/${id}`} title={id} className={cls}>
-        {id.slice(0, 8)}...
+        {shorten(id)}
         <ExternalLink className="h-3 w-3 opacity-60" />
       </Link>
     );
@@ -56,13 +57,13 @@ const TxLink = ({ assetID, id }: { assetID: number; id: string }) => {
   if (!url) {
     return (
       <span className="font-mono text-xs text-muted-foreground" title={id}>
-        {id.slice(0, 8)}...
+        {shorten(id)}
       </span>
     );
   }
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title={id} className={cls}>
-      {id.slice(0, 8)}...
+      {shorten(id)}
       <ExternalLink className="h-3 w-3 opacity-60" />
     </a>
   );

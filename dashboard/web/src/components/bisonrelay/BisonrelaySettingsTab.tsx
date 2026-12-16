@@ -79,6 +79,7 @@ import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { contactByUid, displayNick } from './bisonrelayNick';
 import { blobToB64 } from '../../utils/base64';
+import { shorten } from '../../utils/text';
 
 // ---- Section routing --------------------------------------------------------
 
@@ -613,7 +614,7 @@ const KXListCard = () => {
               className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/10 border border-border/50 px-3 py-2 text-xs"
             >
               <span className="font-medium">
-                {kx.peer_nick || (kx.peer_id ? `${kx.peer_id.slice(0, 12)}...` : '(incoming)')}
+                {kx.peer_nick || (kx.peer_id ? `${shorten(kx.peer_id)}` : '(incoming)')}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground">
                 {kx.stage}
@@ -638,9 +639,9 @@ const KXListCard = () => {
               key={`${m.mediator}-${m.target}`}
               className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/10 border border-border/50 px-3 py-2 text-xs"
             >
-              <span className="font-medium">{m.target_nick || `${m.target.slice(0, 12)}...`}</span>
+              <span className="font-medium">{m.target_nick || `${shorten(m.target)}`}</span>
               <span className="text-muted-foreground">
-                via {m.mediator_nick || `${m.mediator.slice(0, 12)}...`}
+                via {m.mediator_nick || `${shorten(m.mediator)}`}
               </span>
               {m.manual && (
                 <span className="px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground">
@@ -669,7 +670,7 @@ const KXListCard = () => {
               key={s.target}
               className="flex items-center gap-2 rounded-lg bg-muted/10 border border-border/50 px-3 py-2 text-xs"
             >
-              <span className="font-medium">{s.nick || `${s.target.slice(0, 12)}...`}</span>
+              <span className="font-medium">{s.nick || `${shorten(s.target)}`}</span>
               <span className="text-muted-foreground">
                 searching for this user across the network
               </span>
@@ -1240,12 +1241,12 @@ const FiltersCard = () => {
   const nickFor = (uid?: string): string => {
     if (!uid) return '';
     const c = contactByUid(uid, contacts);
-    return c ? displayNick(c) : `${uid.slice(0, 12)}...`;
+    return c ? displayNick(c) : `${shorten(uid)}`;
   };
   const gcNameFor = (gcid?: string): string => {
     if (!gcid) return '';
     const g = gcs.find((e) => e.id === gcid);
-    return g?.alias || g?.name || `${gcid.slice(0, 12)}...`;
+    return g?.alias || g?.name || `${shorten(gcid)}`;
   };
 
   const onSave = async () => {

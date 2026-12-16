@@ -11,6 +11,7 @@ it('keeps head and tail around one ellipsis', () => {
   expect(shorten(hash)).toBe(`${'a'.repeat(8)}…${'c'.repeat(8)}`);
   expect(shorten(hash, 10, 6)).toBe(`${'a'.repeat(8)}bb…${'c'.repeat(6)}`);
   expect(shorten(hash, 12)).toBe(`${hash.slice(0, 12)}…${hash.slice(-12)}`);
+  expect(shorten(hash, 12, 0)).toBe(`${hash.slice(0, 12)}…`);
 });
 
 it('leaves strings alone that would not get shorter', () => {

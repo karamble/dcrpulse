@@ -9,6 +9,7 @@ import {
 } from '../../../hooks/useIncomingCalls';
 import { useBrNotifPrefs } from '../brNotifPrefs';
 import { INCOMING_RING, startRinger } from './ringer';
+import { shorten } from '../../../utils/text';
 
 const IncomingCallsContext = createContext<IncomingCallsState | null>(null);
 
@@ -37,7 +38,7 @@ export const IncomingCallsProvider = ({ children }: { children: ReactNode }) => 
       if (!c.isInstant || c.missed || notified.current.has(c.sessRV)) continue;
       notified.current.add(c.sessRV);
       const n = new Notification('Incoming call', {
-        body: `${c.inviterNick || `${c.inviter.slice(0, 12)}...`} is calling`,
+        body: `${c.inviterNick || `${shorten(c.inviter)}`} is calling`,
         tag: c.sessRV,
       });
       n.onclick = () => {

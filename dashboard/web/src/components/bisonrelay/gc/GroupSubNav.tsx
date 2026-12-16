@@ -42,6 +42,7 @@ import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../bisonrelayNick';
 import { Modal } from '../../common/Modal';
 import { Alert } from '../../common/Alert';
+import { shorten } from '../../../utils/text';
 
 // GroupSubNav is the per-group sliding sidebar (mirror of
 // BisonrelayUserSubNav for contacts). Admin-only actions are gated on
@@ -141,7 +142,7 @@ export const GroupSubNav = ({
           <div className="flex-1 min-w-0">
             <h3 className="text-sm font-semibold truncate">{detail.alias || detail.name}</h3>
             <p className="text-[10px] text-muted-foreground font-mono break-all">
-              {detail.id.slice(0, 24)}…
+              {shorten(detail.id)}
             </p>
           </div>
           <button

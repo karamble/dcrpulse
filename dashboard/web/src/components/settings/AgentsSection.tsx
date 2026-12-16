@@ -43,6 +43,7 @@ import { McpHelpModal } from './McpHelpModal';
 import { PlaintextTokenWarning } from './PlaintextTokenWarning';
 import { useClipboard } from '../../hooks/useClipboard';
 import { Alert } from '../common/Alert';
+import { shorten } from '../../utils/text';
 
 const fmtDate = (iso: string) => {
   const t = Date.parse(iso);
@@ -388,7 +389,7 @@ export const AgentsSection = () => {
                 .filter((c) => c.id?.identity)
                 .map((c) => {
                   const uid = c.id!.identity as string;
-                  const label = c.nick_alias || c.id?.nick || `${uid.slice(0, 12)}...`;
+                  const label = c.nick_alias || c.id?.nick || `${shorten(uid)}`;
                   return (
                     <option key={uid} value={uid}>
                       {label}

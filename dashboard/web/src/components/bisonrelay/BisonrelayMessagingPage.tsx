@@ -94,6 +94,7 @@ import { contactByUid, displayNick } from './bisonrelayNick';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
 import { useClipboard } from '../../hooks/useClipboard';
+import { shorten } from '../../utils/text';
 
 const MAX_INLINE_BYTES = 800 * 1024;
 const MAX_TRANSFER_BYTES = 1024 * 1024 * 1024;
@@ -1005,7 +1006,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
         const isOpen = !!cur && cur.id === gcid;
         const nickFor = (uid: string) => {
           const c = contactByUid(uid, contactsRef.current);
-          return c ? displayNick(c) : `${uid.slice(0, 8)}…`;
+          return c ? displayNick(c) : `${shorten(uid)}`;
         };
         const sys = (text: string) =>
           setMessages((prev) => [

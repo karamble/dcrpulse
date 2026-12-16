@@ -13,6 +13,7 @@ import {
 } from '../../services/bisonrelayApi';
 import { useBisonrelayLive } from './BisonrelayLiveProvider';
 import { apiError } from '../../utils/apiError';
+import { shorten } from '../../utils/text';
 
 const STATUSES = ['placed', 'paid', 'shipped', 'completed', 'canceled'];
 
@@ -151,7 +152,7 @@ export const BisonrelayStoreOrders = () => {
                       </span>
                     </div>
                     <div className="text-[11px] text-muted-foreground font-mono truncate">
-                      {o.user.slice(0, 12)}… · {o.pay_type} · {toYMDTime(new Date(o.placed_ts))}
+                      {shorten(o.user)} · {o.pay_type} · {toYMDTime(new Date(o.placed_ts))}
                     </div>
                   </div>
                   <select

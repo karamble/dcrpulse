@@ -47,6 +47,7 @@ import { apiError } from '../../utils/apiError';
 import { navigateTo } from './BrSidebar';
 import { displayNick } from './bisonrelayNick';
 import { useAlert, useConfirm } from '../common/DialogProvider';
+import { shorten } from '../../utils/text';
 
 // The page hash is '/'-delimited, so the base64 identity cannot go in it; hex
 // is safe and is what brclientd's /pages/fetch expects.
@@ -777,7 +778,7 @@ const PageView = ({
 
 const shortUid = (uid: string, ownId: string): string => {
   if (uid && uid === ownId) return 'me';
-  return uid ? `${uid.slice(0, 8)}…` : '';
+  return uid ? `${shorten(uid)}` : '';
 };
 
 // LNPAY_RE matches an lnpay://<bolt11> link in a rendered text segment, either

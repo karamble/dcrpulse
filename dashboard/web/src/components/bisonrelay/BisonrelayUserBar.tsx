@@ -10,6 +10,7 @@ import { TipModal } from './TipModal';
 import { BisonrelayUserSubNav } from './BisonrelayUserSubNav';
 import { displayNick } from './bisonrelayNick';
 import { TipStatusLine, useTipStatus } from './useTipStatus';
+import { shorten } from '../../utils/text';
 
 const navigateTo = (hash: string): void => {
   window.location.hash = hash;
@@ -37,7 +38,7 @@ export const BisonrelayUserBar = ({
   const [showTip, setShowTip] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
 
-  const nick = contact ? displayNick(contact) : `${uid.slice(0, 8)}…`;
+  const nick = contact ? displayNick(contact) : `${shorten(uid)}`;
   const avatarB64 = contact?.id?.avatar;
   const { status: tipStatus, submit: submitTip } = useTipStatus(uid, nick);
 
