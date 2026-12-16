@@ -2,7 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { Wallet, TrendingUp, Clock, AlertCircle, Lock } from 'lucide-react';
+import { Wallet, TrendingUp, Clock, AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { BigAmount } from './common/BigAmount';
 import { CardHeader } from './common/CardHeader';
 
@@ -17,6 +17,7 @@ interface AccountInfoProps {
   totalSpendable?: number;
   totalLockedByTickets?: number;
   isWatchOnly?: boolean;
+  onRescan?: () => void;
 }
 
 export const AccountInfo = ({
@@ -29,7 +30,8 @@ export const AccountInfo = ({
   cumulativeTotal,
   totalSpendable,
   totalLockedByTickets,
-  isWatchOnly = false
+  isWatchOnly = false,
+  onRescan,
 }: AccountInfoProps) => {
   const formatDCR = (amount: number) => {
     return amount.toLocaleString('en-US', {
@@ -112,6 +114,18 @@ export const AccountInfo = ({
           <p className="text-xs text-muted-foreground">
             <strong>Watch-Only Mode:</strong> This wallet can monitor balances and transactions but cannot spend funds.
           </p>
+        </div>
+      )}
+
+      {onRescan && (
+        <div className="mt-4 pt-3 border-t border-border/30 flex justify-end">
+          <button
+            type="button"
+            onClick={onRescan}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-background/50"
+          >
+            <RefreshCw className="h-4 w-4" /> Rescan
+          </button>
         </div>
       )}
     </div>

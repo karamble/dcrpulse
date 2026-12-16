@@ -179,14 +179,6 @@ export const WalletStatus = ({
       </div>
       
       {/* Progress bar removed - now using unified SyncProgressBar component */}
-
-      {status === 'no_wallet' && (
-        <div className="mt-4 p-4 rounded-lg bg-muted/10 border border-border/50">
-          <p className="text-sm text-muted-foreground">
-            No xpub key has been imported yet. Click "Add X-Pub" to import your extended public key for watch-only monitoring.
-          </p>
-        </div>
-      )}
     </div>
   );
 };

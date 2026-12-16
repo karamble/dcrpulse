@@ -3,11 +3,9 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
 import { WalletStatus } from '../components/WalletStatus';
 import { AccountInfo } from '../components/AccountInfo';
 import { AccountsList } from '../components/AccountsList';
-import { ImportXpubModal } from '../components/ImportXpubModal';
 import { SyncProgressBar } from '../components/SyncProgressBar';
 import { TicketPoolInfo } from '../components/TicketPoolInfo';
 import { BlockSubsidyInfo } from '../components/BlockSubsidyInfo';
@@ -30,7 +28,6 @@ export const WalletDashboard = () => {
   const [data, setData] = useState<WalletDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showImportModal, setShowImportModal] = useState(false);
   const [syncProgress, setSyncProgress] = useState<SyncProgressData | null>(null);
   const [showSyncProgress, setShowSyncProgress] = useState(false);
   const [isPreparingRescan, setIsPreparingRescan] = useState(false); // Immediate loading state
@@ -205,14 +202,6 @@ export const WalletDashboard = () => {
     return cleanup;
   }, []); // Only run once on mount
 
-  const handleImportSuccess = () => {
-    // Show immediate loading state
-    setIsPreparingRescan(true);
-    setError(null);
-    setShowImportModal(false);
-    // WebSocket stream will automatically detect and show rescan progress
-  };
-
   const handleRescan = async () => {
     if (showSyncProgress || isPreparingRescan) return; // Already rescanning
     
@@ -266,27 +255,7 @@ export const WalletDashboard = () => {
         </div>
       )}
 
-      {/* Action Buttons */}
-      <div className="flex justify-end gap-3">
-        <button
-          onClick={handleRescan}
-          disabled={showSyncProgress || isPreparingRescan || data?.walletStatus.status === 'no_wallet'}
-          className="px-6 py-3 rounded-lg bg-muted/20 text-foreground font-semibold hover:bg-muted/30 transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <RefreshCw className={`h-5 w-5 ${(showSyncProgress || isPreparingRescan) ? 'animate-spin' : ''}`} />
-          {isPreparingRescan ? 'Preparing...' : showSyncProgress ? 'Rescanning...' : 'Rescan'}
-        </button>
-        <button
-          onClick={() => setShowImportModal(true)}
-          disabled={showSyncProgress || isPreparingRescan}
-          className="px-6 py-3 rounded-lg bg-gradient-primary text-white font-semibold transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Plus className="h-5 w-5" />
-          Add X-Pub
-        </button>
-      </div>
-
-      {/* Preparing State - immediate feedback when rescan/import is clicked */}
+      {/* Preparing State - immediate feedback when rescan is clicked */}
       {isPreparingRescan && (
         <div className="p-8 rounded-lg bg-card border border-border text-center">
           <Spinner className="inline-block h-12 w-12 mb-4" />
@@ -354,6 +323,7 @@ export const WalletDashboard = () => {
                 totalSpendable={data.accountInfo.totalSpendable}
                 totalLockedByTickets={data.accountInfo.totalLockedByTickets}
                 isWatchOnly={data.walletStatus.isWatchOnly}
+                onRescan={handleRescan}
               />
 
               {/* Recent Transactions */}
@@ -420,13 +390,6 @@ export const WalletDashboard = () => {
           )}
         </>
       )}
-
-      {/* Import Xpub Modal */}
-      <ImportXpubModal
-        isOpen={showImportModal}
-        onClose={() => setShowImportModal(false)}
-        onSuccess={handleImportSuccess}
-      />
 
       {/* Public Passphrase Modal */}
       <PassphraseModal
