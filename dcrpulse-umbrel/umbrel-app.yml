@@ -3,7 +3,7 @@ id: dcrpulse
 name: Decred Pulse
 tagline: Full Decred node and wallet with Lightning, DCRDEX, Bison Relay, and a block explorer
 category: crypto
-version: "2.0.0-rc9"
+version: "2.0.0-rc10"
 port: 8735
 description: |-
   Decred Pulse is your whole Decred node, in one place.
@@ -51,7 +51,7 @@ backupIgnore:
 releaseNotes: |-
   v2.0.0 upgrades Decred Pulse from a watch-only node and block explorer to the full Decred stack.
 
-  Your existing node and wallet data are preserved and adopted automatically - no resync and no re-import. Your watch-only wallet becomes a full wallet.
+  Your existing node and wallet data are preserved and adopted automatically - no resync and no re-import. Your watch-only wallet is kept as it is; create or restore a full wallet next to it to use staking, mixing, Lightning, DCRDEX and Bison Relay.
 
   New in this release: full wallet with multi-wallet management, staking, the privacy mixer, Lightning, DCRDEX, Bison Relay, and an optional Tor proxy that routes the whole stack through Tor. These features are idle until you set each one up, so your node and wallet keep working exactly as before until then.
 
