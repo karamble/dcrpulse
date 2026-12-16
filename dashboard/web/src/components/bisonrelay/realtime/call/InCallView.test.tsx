@@ -41,7 +41,7 @@ const props = (video: VideoCall | null, peers: number[]): InCallViewProps => {
     onInvite: vi.fn(), onRotateCookies: vi.fn(), onDissolve: vi.fn(), onLeave: vi.fn(),
     stats: {
       packetsSent: 0, packetsInbound: 0, livePeers: peers.length, allowanceRefreshes: 0,
-      allowanceAddedMatoms: 0, lastRefreshAt: null, rttMs: null,
+      allowanceAddedBytes: 0, lastRefreshAt: null, rttMs: null, paidMatoms: 0,
     },
   };
 };
