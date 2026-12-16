@@ -27,7 +27,25 @@ import (
 func writeThrowawayCerts(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
+	certPath := filepath.Join(dir, "cert.pem")
+	keyPath := filepath.Join(dir, "key.pem")
+	writeThrowawayPair(t, certPath, keyPath)
 
+	saved := BrclientdCfg
+	t.Cleanup(func() { InitBrclientdConfig(saved) })
+	InitBrclientdConfig(BrclientdConfig{
+		Host:           "brclientd",
+		Port:           "7676",
+		StatusPort:     "7677",
+		ServerCertPath: certPath,
+		ClientCertPath: certPath,
+		ClientKeyPath:  keyPath,
+	})
+}
+
+// writeThrowawayPair writes a new self-signed pair to the given paths.
+func writeThrowawayPair(t *testing.T, certPath, keyPath string) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -49,8 +67,6 @@ func writeThrowawayCerts(t *testing.T) {
 		t.Fatalf("marshal key: %v", err)
 	}
 
-	certPath := filepath.Join(dir, "cert.pem")
-	keyPath := filepath.Join(dir, "key.pem")
 	write := func(path, blockType string, b []byte) {
 		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: b}), 0o600); err != nil {
 			t.Fatalf("write %s: %v", path, err)
@@ -58,17 +74,6 @@ func writeThrowawayCerts(t *testing.T) {
 	}
 	write(certPath, "CERTIFICATE", der)
 	write(keyPath, "EC PRIVATE KEY", keyDER)
-
-	saved := BrclientdCfg
-	t.Cleanup(func() { InitBrclientdConfig(saved) })
-	InitBrclientdConfig(BrclientdConfig{
-		Host:           "brclientd",
-		Port:           "7676",
-		StatusPort:     "7677",
-		ServerCertPath: certPath,
-		ClientCertPath: certPath,
-		ClientKeyPath:  keyPath,
-	})
 }
 
 // TestTheBrclientdClientsRefuseRedirects checks all four cached clients.
