@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import api from './api';
+import type { MCPCert } from './api';
 
 export type BisonrelayStage =
   | 'waiting-for-dcrlnd'
@@ -1987,6 +1988,13 @@ export interface BrMcpSettings {
   approvalTimeoutSecs: number;
   tipWaitSecs: number;
   lastDenied?: { ip: string; at: string };
+  // tls serves the bridge over TLS; tlsHosts are the names its certificate
+  // covers besides localhost. renewCert is request-only; cert is reply-only
+  // and present while TLS is on.
+  tls: boolean;
+  tlsHosts: string[];
+  renewCert?: boolean;
+  cert?: MCPCert;
 }
 
 export interface BrMcpPendingPayment {

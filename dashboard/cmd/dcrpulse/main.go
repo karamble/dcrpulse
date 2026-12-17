@@ -424,6 +424,7 @@ func main() {
 	api.HandleFunc("/alerts/{id}/read", handlers.MarkAlertReadHandler).Methods("POST")
 	api.Handle("/settings/mcp", auth.RequireAppPassword(http.HandlerFunc(handlers.MCPSettingsHandler))).Methods("GET")
 	api.Handle("/settings/mcp/enable", auth.RequireAppPassword(http.HandlerFunc(handlers.SetMCPEnabledHandler))).Methods("POST")
+	api.Handle("/settings/mcp/tls", auth.RequireAppPassword(http.HandlerFunc(handlers.SetMCPTLSHandler))).Methods("POST")
 	api.Handle("/settings/mcp/tokens", auth.RequireAppPassword(http.HandlerFunc(handlers.CreateMCPTokenHandler))).Methods("POST")
 	api.Handle("/settings/mcp/tokens/{id}", auth.RequireAppPassword(http.HandlerFunc(handlers.RevokeMCPTokenHandler))).Methods("DELETE")
 	api.Handle("/settings/mcp/agents/{id}/domains", auth.RequireAppPassword(http.HandlerFunc(handlers.SetMCPAgentDomainsHandler))).Methods("POST")

@@ -36,7 +36,7 @@ answer on every interface of the Umbrel host once you switch them on.
 
 ## Enabling the server
 
-Open **Settings -> AI Agents** and toggle the MCP server on. The toggle is persisted
+Open **Settings -> MCP** and toggle the MCP server on. The toggle is persisted
 and survives restarts.
 
 The app password under **Settings -> Security** is a precondition. Every route that
@@ -63,7 +63,7 @@ ports:
   - "${MCP_AGENTS_HOST:-127.0.0.1}:${MCP_AGENTS_PORT:-8090}:8090"
 ```
 
-Turning it on under Settings -> AI Agents is the normal path, and that choice is
+Turning it on under Settings -> MCP is the normal path, and that choice is
 remembered and overrides `MCP_ENABLE` from then on. Setting `MCP_ENABLE=true` in
 `.env` only matters on an install where the toggle has never been used. If you are
 upgrading from a build that shipped `MCP_ENABLE=true` and you never touched the
@@ -71,13 +71,37 @@ toggle, your listener will stay down after the upgrade until you do one of those
 things; the startup log says so.
 
 Security: the MCP port grants programmatic control of your wallet (within the limits
-you set). Keep it on localhost. Expose it beyond this machine only behind an
-authenticated, TLS-terminating reverse proxy, and remember that each agent still
-needs its own token and starts limited to node status.
+you set). Keep it on localhost. Expose it beyond this machine only with TLS on (see
+below), over a VPN, or behind an authenticated, TLS-terminating reverse proxy, and
+remember that each agent still needs its own token and starts limited to node status.
+
+## TLS
+
+The listener speaks plain HTTP until you turn on TLS under **Settings -> MCP ->
+Certificates**. With TLS on it serves a self-signed P-521 certificate from dcrd's
+`certgen`, valid for ten years, and the endpoint becomes `https://<address>:8090/`.
+
+- The certificate covers localhost and every name listed under **Names agents dial**.
+  Add the address agents use to reach this machine: a LAN or VPN address,
+  `umbrel.local`, a DNS name. The panel offers the address your browser is using. A
+  name it does not cover yet gets a new certificate; names it already covers never
+  do, so container restarts keep it.
+- Download it there (`dcrpulse-mcp.pem`) and start the agent trusting it:
+  `NODE_EXTRA_CA_CERTS=/path/to/dcrpulse-mcp.pem claude`. The SHA-256 fingerprint is
+  shown beside it for clients that pin instead.
+- **New certificate** replaces it at once; every agent installs the new file.
+- Switching TLS on or off restarts only the listener and changes the URL scheme, so
+  every configured client, demarchy included, has to be updated. The bearer token
+  stays the credential either way.
+- The pair lives beside `config.json` in the dashboard data volume (`mcp.cert`, key
+  `mcp.key` readable by the dashboard only), so backups carry it. Restored on another
+  machine it does not cover that machine's address: add it and reinstall the file.
+- When the certificate cannot be written the listener stays down rather than serving
+  plain HTTP.
 
 ## Creating an agent token
 
-In **Settings -> AI Agents -> Create an agent token**, enter a name. The dashboard
+In **Settings -> MCP -> Create an agent token**, enter a name. The dashboard
 returns the plaintext token exactly once, in the form `mcp_<random>`. Copy it then;
 only its hash is stored and it cannot be recovered later.
 
@@ -90,7 +114,7 @@ Access has two independent axes.
 ### Capability domains (visibility)
 
 A domain controls which tools and resources an agent can see at all. Grant them per
-agent under **Settings -> AI Agents** (toggle the domains for an agent). A node-only
+agent under **Settings -> MCP** (toggle the domains for an agent). A node-only
 agent literally cannot see wallet tools.
 
 Domains: `node` (always granted), `wallet`, `staking`, `governance`, `treasury`,
@@ -152,7 +176,7 @@ Caveats:
 
 Moving DCR (on-chain sends, ticket purchases, Lightning payments, DEX spends, Bison
 Relay tips) requires a spend grant in addition to the domain and scope. Grant it per
-agent in **Settings -> AI Agents** (Spend & action grant):
+agent in **Settings -> MCP** (Spend & action grant):
 
 - **Accounts** - which wallet accounts the agent may spend from.
 - **Per-transaction cap** and **daily cap** (in DCR) - literal hard limits. `0` means
@@ -184,7 +208,7 @@ caps.
   blocks its token. The blast radius is the one offending agent; others are
   unaffected. Wrong-account or non-allowlisted denials do not trip it, nor does a
   daily cap that is short only of a payment's routing fee.
-- **Freeze all agents.** A confirm-guarded button (Settings -> AI Agents) revokes
+- **Freeze all agents.** A confirm-guarded button (Settings -> MCP) revokes
   every grant and blocks every token at once. Restore agents individually afterwards.
 - **Audit trail.** Every spend attempt (allowed, denied, error, blocked) is recorded
   and shown in the dashboard, and is persisted append-only to
@@ -194,7 +218,7 @@ caps.
 
 ### Activity log (optional)
 
-Settings -> AI Agents -> "Agent activity log" (off by default) writes agent
+Settings -> MCP -> "Agent activity log" (off by default) writes agent
 activity to the dashboard's own log file, viewable under Settings -> Logs ->
 dcrpulse (`/dashboard-data/logs/dcrpulse.log`, 10 MB rotation, 3 gzipped rolls).
 Recorded per request: the agent, the method, the tool name, the duration, and
@@ -207,7 +231,7 @@ session; changing the toggle requires the app password.
 
 ### Bison Relay approvals (optional)
 
-When enabled (Settings -> AI Agents -> Bison Relay oversight: toggle on and pick a
+When enabled (Settings -> MCP -> Bison Relay oversight: toggle on and pick a
 contact), every fund move must be approved by you over a Bison Relay direct message
 before it executes. The same applies to the three actions that arm a component which
 then spends on its own: `dex_set_bond_options` (DEX bond auto-renewal), enabling
@@ -238,8 +262,8 @@ refused.
 
 ## Connecting an agent
 
-- **Endpoint:** `http://127.0.0.1:8090/` (streamable HTTP; the whole listener is the
-  root path).
+- **Endpoint:** `http://127.0.0.1:8090/`, or `https://` with TLS on (streamable
+  HTTP; the whole listener is the root path).
 - **Auth:** send `Authorization: Bearer mcp_<token>` on every request.
 - **Protocol:** both MCP generations are served per request - 2026-07-28
   (`server/discover`, per-request `_meta`) and the legacy revisions through
@@ -425,7 +449,7 @@ automating):
   or a proxy the observed address is the bridge or proxy IP - allow the address
   shown next to **Connected**, or clear the list.
 - **HTTP 403, "agent blocked"** - the agent tripped a cap or was frozen. Unblock it in
-  Settings -> AI Agents and grant a fresh spend capability.
+  Settings -> MCP and grant a fresh spend capability.
 - **A tool returns "no spend grant" or "no write grant"** - the agent has no grant.
   Fund tools say "no spend grant" (grant an account + caps); scoped actions say
   "no write grant" and name the write scope to enable. A grant that exists but

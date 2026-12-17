@@ -6,14 +6,19 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The settings decoder converts atoms to DCR, turns absent lists into empty
 // ones so they marshal as [], and passes the reply-only last_denied through.
 func TestDecodeBRMCPSettings(t *testing.T) {
-	raw := json.RawMessage(`{
+	now := time.Now().UTC()
+	deniedAt := now.Add(-time.Hour).Format(time.RFC3339)
+	notAfter := now.Add(3650 * 24 * time.Hour).Format(time.RFC3339)
+	raw := json.RawMessage(fmt.Sprintf(`{
 		"enabled": true,
 		"token": "secret",
 		"mode": "approval",
@@ -23,8 +28,11 @@ func TestDecodeBRMCPSettings(t *testing.T) {
 		"allowed_ips": ["10.0.0.7"],
 		"approval_timeout_secs": 120,
 		"tip_wait_secs": 30,
-		"last_denied": {"ip": "9.9.9.9", "at": "2026-09-01T10:00:00Z"}
-	}`)
+		"last_denied": {"ip": "9.9.9.9", "at": %q},
+		"tls": true,
+		"tls_hosts": ["pulse.example"],
+		"cert": {"pem": "-----BEGIN CERTIFICATE-----", "fingerprint": "AA:BB", "not_after": %q, "dns_names": ["localhost", "pulse.example"], "ips": ["127.0.0.1"]}
+	}`, deniedAt, notAfter))
 	got, err := DecodeBRMCPSettings(raw)
 	if err != nil {
 		t.Fatalf("decode: %v", err)
@@ -47,8 +55,18 @@ func TestDecodeBRMCPSettings(t *testing.T) {
 	if got.ApprovalTimeoutSecs != 120 || got.TipWaitSecs != 30 {
 		t.Errorf("timeouts = %d/%d", got.ApprovalTimeoutSecs, got.TipWaitSecs)
 	}
-	if got.LastDenied == nil || got.LastDenied.IP != "9.9.9.9" || got.LastDenied.At != "2026-09-01T10:00:00Z" {
+	if got.LastDenied == nil || got.LastDenied.IP != "9.9.9.9" || got.LastDenied.At != deniedAt {
 		t.Errorf("LastDenied = %+v", got.LastDenied)
+	}
+	if !got.TLS || len(got.TLSHosts) != 1 || got.TLSHosts[0] != "pulse.example" {
+		t.Errorf("TLS = %v %v", got.TLS, got.TLSHosts)
+	}
+	c := got.Cert
+	if c == nil || c.Fingerprint != "AA:BB" || c.NotAfter != notAfter || len(c.DNSNames) != 2 || len(c.IPs) != 1 {
+		t.Errorf("Cert = %+v", c)
+	}
+	if off, err := DecodeBRMCPSettings(json.RawMessage(`{"enabled": false}`)); err != nil || off.Cert != nil || off.TLSHosts == nil {
+		t.Errorf("TLS off: Cert = %+v, TLSHosts = %#v, err = %v; want no cert and empty non-nil hosts", off.Cert, off.TLSHosts, err)
 	}
 
 	if _, err := DecodeBRMCPSettings(json.RawMessage(`not json`)); err == nil || !strings.HasPrefix(err.Error(), "parse settings: ") {

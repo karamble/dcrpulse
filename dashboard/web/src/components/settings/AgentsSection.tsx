@@ -44,6 +44,7 @@ import { PlaintextTokenWarning } from './PlaintextTokenWarning';
 import { useClipboard } from '../../hooks/useClipboard';
 import { Alert } from '../common/Alert';
 import { shorten } from '../../utils/text';
+import { apiError } from '../../utils/apiError';
 
 const fmtDate = (iso: string) => {
   const t = Date.parse(iso);
@@ -112,12 +113,10 @@ export const AgentsSection = () => {
     try {
       await setMCPEnabled(next);
       await refresh();
-    } catch {
+    } catch (e) {
       setFeedback({
         kind: 'error',
-        text: next
-          ? 'Failed to start the MCP server (is the port already in use?).'
-          : 'Failed to stop the MCP server.',
+        text: apiError(e, next ? 'Failed to start the MCP server.' : 'Failed to stop the MCP server.'),
       });
     } finally {
       setBusy(false);
@@ -269,6 +268,7 @@ export const AgentsSection = () => {
   }
 
   const sessionByAgent = new Map(settings.sessions.map((s) => [s.agentId, s]));
+  const connectUrl = `${settings.tls.enabled ? 'https' : 'http'}://<ip address>:${settings.port}`;
   const grantable = settings.domains.filter((d) => d !== 'node');
 
   return (
@@ -301,13 +301,15 @@ export const AgentsSection = () => {
             </span>
             <span className="text-sm text-muted-foreground block">
               {settings.enabled
-                ? `Accepting agent connections on <ip address>:${settings.port}`
-                : `Off. When on, agents connect on <ip address>:${settings.port}.`}
+                ? `Accepting agent connections on ${connectUrl}`
+                : `Off. When on, agents connect on ${connectUrl}.`}
             </span>
           </div>
           <button
             type="button"
-            onClick={() => (settings.enabled ? toggleEnabled(false) : setConfirmOn(true))}
+            onClick={() =>
+              settings.enabled ? toggleEnabled(false) : settings.tls.enabled ? toggleEnabled(true) : setConfirmOn(true)
+            }
             disabled={busy}
             className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               settings.enabled
@@ -438,7 +440,8 @@ export const AgentsSection = () => {
           <McpHelpModal
             title="Connect an AI agent to dcrpulse"
             agentName="dcrpulse"
-            connectUrl={`http://<ip address>:${settings.port}`}
+            connectUrl={connectUrl}
+            certFile={settings.tls.enabled ? 'dcrpulse-mcp.pem' : undefined}
             tokenHint="Create an agent below to get its bearer token (shown once)."
             onClose={() => setShowHelp(false)}
           />

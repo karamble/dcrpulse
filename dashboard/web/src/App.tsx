@@ -94,6 +94,8 @@ const ThemesSection = lazyRoute(() => import('./components/settings/themes/Theme
 const SecuritySection = lazyRoute(() => import('./components/settings/SecuritySection'), (m) => m.SecuritySection);
 const TorSection = lazyRoute(() => import('./components/settings/TorSection'), (m) => m.TorSection);
 const AgentsSection = lazyRoute(() => import('./components/settings/AgentsSection'), (m) => m.AgentsSection);
+const McpSettingsLayout = lazyRoute(() => import('./components/settings/McpSettingsLayout'), (m) => m.McpSettingsLayout);
+const McpCertificates = lazyRoute(() => import('./components/settings/McpCertificates'), (m) => m.McpCertificates);
 const OnChainTransactions = lazyRoute(() => import('./pages/OnChainTransactions'), (m) => m.OnChainTransactions);
 const OnChainTransactionsIndex = lazyRoute(() => import('./pages/OnChainTransactions'), (m) => m.OnChainTransactionsIndex);
 const SendTab = lazyRoute(() => import('./components/onchain/SendTab'), (m) => m.SendTab);
@@ -228,7 +230,10 @@ function AppContent() {
                   <Route path="security" element={<SecuritySection />} />
                   <Route path="tor" element={<TorSection />} />
                   <Route path="alerts" element={<AlertsSection />} />
-                  <Route path="agents" element={<AgentsSection />} />
+                  <Route path="mcp" element={<McpSettingsLayout />}>
+                    <Route index element={<AgentsSection />} />
+                    <Route path="certificates" element={<McpCertificates surface="agents" />} />
+                  </Route>
                 </Route>
                 <Route path="transactions" element={<OnChainTransactions />}>
                   <Route index element={<OnChainTransactionsIndex />} />

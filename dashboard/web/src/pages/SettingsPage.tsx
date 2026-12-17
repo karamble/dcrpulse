@@ -13,13 +13,15 @@ const tabs = [
   { path: 'themes', label: 'Themes' },
   { path: 'security', label: 'Security' },
   { path: 'alerts', label: 'Alerts' },
-  { path: 'agents', label: 'AI Agents' },
+  { path: 'mcp', label: 'MCP' },
   { path: 'about', label: 'About' },
 ];
 
 export const SettingsPage = () => {
   const location = useLocation();
-  const active = location.pathname.split('/').pop() || 'wallet';
+  // The segment after /settings/, so a sub-tab such as mcp/certificates keeps
+  // its parent tab active.
+  const active = location.pathname.split('/settings/')[1]?.split('/')[0] || 'wallet';
 
   return (
     <div className="space-y-6">

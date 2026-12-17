@@ -4,7 +4,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BisonrelaySettingsTab } from './BisonrelaySettingsTab';
+import { BisonrelaySettingsTab, readHashSection, readMcpSub } from './BisonrelaySettingsTab';
 import * as api from '../../services/bisonrelayApi';
 import { getBrNotifPrefs } from './brNotifPrefs';
 
@@ -83,5 +83,26 @@ describe('call switches', () => {
     render(<BisonrelaySettingsTab />);
     await screen.findByText('Desktop notification for incoming calls');
     expect(toggle('Desktop notification for incoming calls').disabled).toBe(true);
+  });
+});
+
+describe('settings hash', () => {
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('opens the MCP section on both of its sub-tabs', () => {
+    window.location.hash = '#settings/mcp';
+    expect(readHashSection()).toBe('mcp');
+    expect(readMcpSub()).toBe('bridge');
+
+    window.location.hash = '#settings/mcp/certificates';
+    expect(readHashSection()).toBe('mcp');
+    expect(readMcpSub()).toBe('certificates');
+  });
+
+  it('no longer knows the old AI agents hash', () => {
+    window.location.hash = '#settings/aiagents';
+    expect(readHashSection()).toBe('account');
   });
 });
