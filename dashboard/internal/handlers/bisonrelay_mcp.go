@@ -15,8 +15,8 @@ import (
 	"dcrpulse/internal/types"
 )
 
-// Proxies for brclientd's BR-MCP client engine (Settings > AI Agents >
-// BR-MCP). brclientd speaks atoms; the frontend speaks DCR, converted by the
+// Proxies for brclientd's BR-MCP client engine (Bison Relay > Settings >
+// MCP). brclientd speaks atoms; the frontend speaks DCR, converted by the
 // services decoders that the agent-facing MCP resource shares.
 
 // brMCPSettingsWire is the daemon-side settings shape the save path posts.
@@ -24,13 +24,14 @@ type brMCPSettingsWire = services.BRMCPSettingsWire
 
 // mergeOwnedMCPSettings overlays the dashboard-owned settings keys onto the
 // daemon's current settings JSON, so a field a newer brclientd stores
-// survives the save; last_denied is reply-only and never posted back.
+// survives the save; last_denied and cert are reply-only and never posted back.
 func mergeOwnedMCPSettings(current json.RawMessage, wire brMCPSettingsWire) (map[string]json.RawMessage, error) {
 	merged := make(map[string]json.RawMessage)
 	if err := json.Unmarshal(current, &merged); err != nil {
 		return nil, err
 	}
 	delete(merged, "last_denied")
+	delete(merged, "cert")
 	ownedJSON, err := json.Marshal(wire)
 	if err != nil {
 		return nil, err
@@ -56,6 +57,7 @@ func redactBridgeToken(s types.BRMCPSettings) types.BRMCPSettings {
 	s.TokenSet = s.TokenSet || s.Token != ""
 	s.Token = ""
 	s.RecycleToken = false
+	s.RenewCert = false
 	return s
 }
 
@@ -101,6 +103,9 @@ func BisonrelayMCPSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			AllowedIPs:          view.AllowedIPs,
 			ApprovalTimeoutSecs: view.ApprovalTimeoutSecs,
 			TipWaitSecs:         view.TipWaitSecs,
+			TLS:                 view.TLS,
+			TLSHosts:            view.TLSHosts,
+			RenewCert:           view.RenewCert,
 		}
 		// Merge over the daemon's current settings rather than replacing them,
 		// so a field a newer brclientd stores survives the save.

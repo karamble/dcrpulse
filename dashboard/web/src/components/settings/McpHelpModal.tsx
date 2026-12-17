@@ -15,6 +15,8 @@ interface McpHelpModalProps {
   // explains how to obtain one and the command shows a placeholder.
   token?: string;
   tokenHint?: string;
+  // certFile names the listener's certificate download while TLS is on.
+  certFile?: string;
   onClose: () => void;
 }
 
@@ -32,6 +34,7 @@ export const McpHelpModal = ({
   connectUrl,
   token,
   tokenHint,
+  certFile,
   onClose,
 }: McpHelpModalProps) => {
   const { copy, isCopied } = useClipboard();
@@ -121,6 +124,13 @@ export const McpHelpModal = ({
           </div>
         </div>
 
+        {certFile && (
+          <p className="text-xs text-muted-foreground">
+            This listener uses TLS. Download <code className="font-mono">{certFile}</code> under MCP &gt;
+            Certificates and start the agent trusting it:{' '}
+            <code className="font-mono">NODE_EXTRA_CA_CERTS=/path/to/{certFile} claude</code>
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           The port is published on 127.0.0.1. To connect from another machine, forward it over
           SSH (<code className="font-mono">ssh -L {port}:127.0.0.1:{port} user@host</code>) or

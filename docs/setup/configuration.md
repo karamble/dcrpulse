@@ -381,7 +381,7 @@ An unknown level or subsystem is reported at startup rather than ignored.
 **Example**: `MCP_ENABLE=true`
 
 **Notes**:
-- The toggle under Settings -> AI Agents is the normal way to turn it on. Once used it is remembered and overrides this variable, which then only seeds installs where the toggle has never been touched.
+- The toggle under Settings -> MCP is the normal way to turn it on. Once used it is remembered and overrides this variable, which then only seeds installs where the toggle has never been touched.
 - The server does not start without an app password set, whatever this is set to, because the routes that mint tokens and widen an agent's authority are otherwise ungated.
 
 ---

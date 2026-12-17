@@ -24,7 +24,7 @@ your Lightning node - under caps and an approval mode you control.
 
 ## Enabling it
 
-Settings -> Bison Relay -> AI Agent Access:
+Settings -> Bison Relay -> MCP -> Bridge:
 
 1. Toggle it on. A bearer token is minted, but the plaintext reaches you only
    in the reply to a recycle, so press the recycle button beside the token to
@@ -62,9 +62,31 @@ denied from ...") with an **Allow this IP** button - the one-click fix when
 you don't know which address the listener sees. The notice is in-memory
 only and clears on the agent's next successful request.
 
+## TLS
+
+The bridge speaks plain HTTP until you turn on TLS under **Settings -> Bison
+Relay -> MCP -> Certificates**. With TLS on it serves a self-signed P-521
+certificate, valid for ten years, and the endpoint becomes
+`https://<address>:8891/mcp/<BOT_UID>`.
+
+- The certificate covers localhost and every name listed under **Names agents
+  dial**. Add the address agents use to reach this machine (a LAN or VPN
+  address, `umbrel.local`, a DNS name). A name it does not cover yet gets a new
+  certificate; names it already covers never do, so restarts keep it.
+- Download it there (`dcrpulse-brmcp-bridge.pem`) and start the agent trusting
+  it: `NODE_EXTRA_CA_CERTS=/path/to/dcrpulse-brmcp-bridge.pem claude`. The
+  SHA-256 fingerprint is shown beside it for clients that pin instead.
+- **New certificate** replaces it at once; every agent installs the new file.
+- Switching TLS on or off changes the URL scheme, so every configured agent has
+  to be updated. The bearer token stays the credential either way.
+- brclientd keeps the pair beside the bridge settings (`mcpclient.cert`,
+  `mcpclient.key`). When it cannot write them the listener stays down rather
+  than serving plain HTTP.
+
 ## Connecting an agent
 
-Point the agent at the per-bot endpoint with the bearer token:
+Point the agent at the per-bot endpoint with the bearer token (`https://` with
+TLS on):
 
     claude mcp add --transport http mybot http://127.0.0.1:8891/mcp/<BOT_UID> \
         --header "Authorization: Bearer <TOKEN>"

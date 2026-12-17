@@ -163,7 +163,7 @@ services:
     ports:
       # The agents MCP server, beside the app proxy: MCP clients present a
       # bearer token, not an Umbrel session. No listener binds until the
-      # server is switched on in Settings > AI Agents.
+      # server is switched on in Settings > MCP.
       - "${APP_DCRPULSE_MCP_AGENTS_PORT}:8090"
     environment:
       PORT: 8735

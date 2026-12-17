@@ -60,7 +60,7 @@ var capabilityTools = []toolDef{
 			if !ok {
 				rep.Spend = spendCapability{
 					Granted: false,
-					Note:    "No spend grant. Ask the user to grant spend access (account and caps) in the dashboard under Settings -> AI Agents.",
+					Note:    "No spend grant. Ask the user to grant spend access (account and caps) in the dashboard under Settings -> MCP.",
 				}
 				return rep, nil
 			}

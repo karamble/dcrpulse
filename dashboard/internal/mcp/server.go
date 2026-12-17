@@ -6,6 +6,7 @@ package mcp
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -143,6 +144,10 @@ var (
 	httpSrv *http.Server // non-nil while the listener is running
 	runBind = "127.0.0.1"
 	runPort = "8090"
+	// runTLS and runTLSHosts are the persisted TLS switch and the names the
+	// certificate must cover.
+	runTLS      bool
+	runTLSHosts []string
 )
 
 // surface is the toggle as the request path sees it. Open listen streams
@@ -312,8 +317,18 @@ func Start(cfg Config) {
 	if ok {
 		enabled = v
 	}
+	tlsOn, tlsHosts, err := persistedTLS()
+	if err != nil {
+		// Fail closed: a listener that should speak TLS must not come up
+		// plain because its setting could not be read.
+		mcpLog.Errorf("MCP server not started: the persisted TLS setting could not be read: %v", err)
+		return
+	}
+	srvMu.Lock()
+	runTLS, runTLSHosts = tlsOn, tlsHosts
+	srvMu.Unlock()
 	if !enabled {
-		mcpLog.Infof("MCP server not started: disabled. Turn it on under Settings > AI Agents.")
+		mcpLog.Infof("MCP server not started: disabled. Turn it on under Settings > MCP.")
 		return
 	}
 	// The same precondition the settings route enforces: without a dashboard
@@ -364,22 +379,92 @@ func Status() (running bool, bind, port string) {
 	return httpSrv != nil, runBind, runPort
 }
 
-// startListenerLocked binds the port and serves in the background. The caller
-// holds srvMu and has checked that httpSrv is nil.
+// TLSInfo is the listener's TLS switch, the names its certificate must cover,
+// and the certificate itself while TLS is on.
+type TLSInfo struct {
+	Enabled bool      `json:"enabled"`
+	Hosts   []string  `json:"hosts"`
+	Cert    *CertInfo `json:"cert,omitempty"`
+}
+
+// TLSStatus reports the TLS settings and the certificate the listener serves.
+func TLSStatus() TLSInfo {
+	srvMu.Lock()
+	info := TLSInfo{Enabled: runTLS, Hosts: append([]string{}, runTLSHosts...)}
+	srvMu.Unlock()
+	if info.Enabled {
+		info.Cert = readCertInfo(certPath())
+	}
+	return info
+}
+
+// SetTLS switches TLS, sets the names the certificate must cover, and persists
+// both. With TLS on the certificate is checked and, when it no longer holds or
+// renew asks, replaced; it is written even while the listener is off, so it
+// can be installed first. A running listener restarts when TLS was switched or
+// the certificate replaced. When no certificate can be written the listener is
+// taken down rather than left serving plain HTTP.
+func SetTLS(enabled bool, hosts []string, renew bool) error {
+	hosts, err := parseTLSHosts(hosts)
+	if err != nil {
+		return err
+	}
+	srvMu.Lock()
+	defer srvMu.Unlock()
+	if err := persistTLS(enabled, hosts); err != nil {
+		return err
+	}
+	wasOn := runTLS
+	runTLS, runTLSHosts = enabled, hosts
+	issued := false
+	if enabled {
+		if _, issued, err = ensureCert(certPath(), keyPath(), hosts, renew, time.Now()); err != nil {
+			if httpSrv != nil {
+				shutdownServer(detachListenerLocked())
+			}
+			return fmt.Errorf("TLS certificate: %w", err)
+		}
+	}
+	if httpSrv != nil && (wasOn != enabled || issued) {
+		// Synchronous, so the port is free before it is bound again.
+		shutdownServer(detachListenerLocked())
+		return startListenerLocked()
+	}
+	return nil
+}
+
+// startListenerLocked binds the port and serves in the background, over TLS
+// when it is on. The caller holds srvMu and has checked that httpSrv is nil.
 func startListenerLocked() error {
+	var tlsCfg *tls.Config
+	if runTLS {
+		kp, _, err := ensureCert(certPath(), keyPath(), runTLSHosts, false, time.Now())
+		if err != nil {
+			return fmt.Errorf("TLS certificate: %w", err)
+		}
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{kp}, MinVersion: tls.VersionTLS12}
+	}
 	ln, err := listen(net.JoinHostPort(runBind, runPort))
 	if err != nil {
 		return err
 	}
 	httpSrv = newListenerServer(listenerHandler())
+	httpSrv.TLSConfig = tlsCfg
 	surface.setUp()
 	// Bridge the live event buses into MCP resource notifications (once).
 	startResourceFeeds()
 	// The BR-MCP bridge has no event bus; poll it while the listener is up.
 	brmcpFeed.start()
 	go func(s *http.Server) {
-		mcpLog.Infof("MCP server listening on http://%s (streamable HTTP, bearer-auth, default domain=%q)", ln.Addr(), defaultDomain)
-		if err := s.Serve(ln); err != nil && err != http.ErrServerClosed {
+		var err error
+		if s.TLSConfig != nil {
+			mcpLog.Infof("MCP server listening on https://%s (streamable HTTP, bearer-auth, default domain=%q)", ln.Addr(), defaultDomain)
+			err = s.ServeTLS(ln, "", "")
+		} else {
+			mcpLog.Infof("MCP server listening on http://%s (streamable HTTP, bearer-auth, default domain=%q)", ln.Addr(), defaultDomain)
+			err = s.Serve(ln)
+		}
+		if err != nil && err != http.ErrServerClosed {
 			mcpLog.Errorf("MCP server error: %v", err)
 		}
 	}(httpSrv)
@@ -519,6 +604,42 @@ func persistEnabled(enabled bool) error {
 		return err
 	}
 	return gc.Save()
+}
+
+// persistTLS / persistedTLS store the TLS switch and its host names beside the
+// on/off toggle.
+func persistTLS(enabled bool, hosts []string) error {
+	gc, err := config.LoadGlobalCfgAt(cfgPath())
+	if err != nil {
+		return err
+	}
+	if err := gc.Set(config.KeyMCPTLSEnabled, enabled); err != nil {
+		return err
+	}
+	if err := gc.Set(config.KeyMCPTLSHosts, hosts); err != nil {
+		return err
+	}
+	return gc.Save()
+}
+
+func persistedTLS() (bool, []string, error) {
+	gc, err := config.LoadGlobalCfgAt(cfgPath())
+	if err != nil {
+		return false, nil, err
+	}
+	var on bool
+	if _, err := gc.Get(config.KeyMCPTLSEnabled, &on); err != nil {
+		return false, nil, err
+	}
+	var raw []string
+	if _, err := gc.Get(config.KeyMCPTLSHosts, &raw); err != nil {
+		return false, nil, err
+	}
+	hosts, err := parseTLSHosts(raw)
+	if err != nil {
+		return false, nil, err
+	}
+	return on, hosts, nil
 }
 
 // A config that exists but cannot be read or parsed is NOT "never toggled": the

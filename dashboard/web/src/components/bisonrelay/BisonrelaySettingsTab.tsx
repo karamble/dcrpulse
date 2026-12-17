@@ -18,9 +18,11 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Radio,
   RefreshCw,
   RotateCw,
   Rss,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   User,
@@ -75,6 +77,8 @@ import { ChannelList } from '../lightning/channels/ChannelList';
 import { RequestLiquidityModal } from '../lightning/channels/RequestLiquidityModal';
 import { getBrNotifPrefs, setBrNotifPrefs, useBrNotifPrefs } from './brNotifPrefs';
 import { BrMcpSection } from '../settings/BrMcpSection';
+import { McpCertificates } from '../settings/McpCertificates';
+import { TabBar } from '../common/TabBar';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { contactByUid, displayNick } from './bisonrelayNick';
@@ -92,11 +96,11 @@ type SettingsSection =
   | 'behavior'
   | 'advanced'
   | 'filters'
-  | 'aiagents'
+  | 'mcp'
   | 'backup'
   | 'about';
 
-const readHashSection = (): SettingsSection => {
+export const readHashSection = (): SettingsSection => {
   const h = window.location.hash.replace(/^#/, '');
   if (!h.startsWith('settings')) return 'account';
   const rest = h.slice('settings'.length);
@@ -107,7 +111,7 @@ const readHashSection = (): SettingsSection => {
   if (rest === '/behavior') return 'behavior';
   if (rest === '/advanced') return 'advanced';
   if (rest === '/filters') return 'filters';
-  if (rest === '/aiagents') return 'aiagents';
+  if (rest === '/mcp' || rest === '/mcp/certificates') return 'mcp';
   if (rest === '/backup') return 'backup';
   if (rest === '/about') return 'about';
   return 'account';
@@ -1829,10 +1833,43 @@ const sidebarItems: {
   { id: 'behavior', label: 'Behavior', hash: 'settings/behavior', icon: SlidersHorizontal },
   { id: 'advanced', label: 'Advanced', hash: 'settings/advanced', icon: Gauge },
   { id: 'filters', label: 'Filters', hash: 'settings/filters', icon: Filter },
-  { id: 'aiagents', label: 'AI Agent Access', hash: 'settings/aiagents', icon: Bot },
+  { id: 'mcp', label: 'MCP', hash: 'settings/mcp', icon: Bot },
   { id: 'backup', label: 'Backup', hash: 'settings/backup', icon: Download },
   { id: 'about', label: 'About', hash: 'settings/about', icon: Info },
 ];
+
+type McpSub = 'bridge' | 'certificates';
+
+export const readMcpSub = (): McpSub =>
+  window.location.hash.replace(/^#/, '') === 'settings/mcp/certificates' ? 'certificates' : 'bridge';
+
+// BrMcpTabs splits the MCP section into the bridge settings and its TLS
+// certificate, each with its own hash. The section stays 'mcp' for both, so
+// the sub-tab follows the hash itself.
+const BrMcpTabs = () => {
+  const [sub, setSub] = useState<McpSub>(readMcpSub);
+  useEffect(() => {
+    const onHashChange = () => setSub(readMcpSub());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  return (
+    <>
+      <TabBar
+        size="section"
+        active={sub}
+        onSelect={(k) => {
+          window.location.hash = k === 'certificates' ? 'settings/mcp/certificates' : 'settings/mcp';
+        }}
+        tabs={[
+          { key: 'bridge', label: 'Bridge', icon: Radio },
+          { key: 'certificates', label: 'Certificates', icon: ShieldCheck },
+        ]}
+      />
+      {sub === 'certificates' ? <McpCertificates surface="bridge" /> : <BrMcpSection />}
+    </>
+  );
+};
 
 const SettingsSidebar = ({ active }: { active: SettingsSection }) => (
   <BrSidebar items={sidebarItems} active={active} />
@@ -1868,7 +1905,7 @@ export const BisonrelaySettingsTab = () => {
     if (section === 'behavior') return <BehaviorCard />;
     if (section === 'advanced') return <AdvancedCard />;
     if (section === 'filters') return <FiltersCard />;
-    if (section === 'aiagents') return <BrMcpSection />;
+    if (section === 'mcp') return <BrMcpTabs />;
     if (section === 'backup') return <BackupCard />;
     if (section === 'about') return <AboutCard />;
     return <AccountCard />;

@@ -5,7 +5,9 @@
 package log
 
 import (
+	"errors"
 	stdlog "log"
+	"net"
 	"strings"
 
 	"github.com/decred/slog"
@@ -17,13 +19,24 @@ import (
 type stdWriter struct {
 	log   slog.Logger
 	isErr bool
+	// handshakes keeps a client that keeps failing the TLS handshake, such as
+	// one still dialling plain HTTP, to one warning.
+	handshakes *Repeats
 }
 
 func (w stdWriter) Write(p []byte) (int, error) {
 	// The stdlib logger terminates every line itself; slog adds its own.
 	line := strings.TrimRight(string(p), "\n")
 	if line != "" {
-		if w.isErr {
+		if rest, ok := strings.CutPrefix(line, "http: TLS handshake error from "); ok && w.handshakes != nil {
+			// The client's fault, not the server's: keyed by its address
+			// without the port, which changes on every attempt.
+			addr, reason, _ := strings.Cut(rest, ": ")
+			if host, _, err := net.SplitHostPort(addr); err == nil {
+				addr = host
+			}
+			w.handshakes.Failed(w.log, errors.New(addr+": "+reason), "%s", line)
+		} else if w.isErr {
 			// Non-formatting variant: a percent sign in a request path must
 			// never be read as a verb.
 			w.log.Error(line)
@@ -37,7 +50,7 @@ func (w stdWriter) Write(p []byte) (int, error) {
 // StdErrorLogger adapts a subsystem logger to a standard-library logger that
 // emits at error level, for net/http's Server.ErrorLog.
 func StdErrorLogger(l slog.Logger) *stdlog.Logger {
-	return stdlog.New(stdWriter{log: l, isErr: true}, "", 0)
+	return stdlog.New(stdWriter{log: l, isErr: true, handshakes: &Repeats{}}, "", 0)
 }
 
 // RedirectStdLog points the standard-library default logger at a subsystem

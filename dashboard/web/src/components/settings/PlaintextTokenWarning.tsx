@@ -5,9 +5,8 @@
 import { ShieldAlert, X } from 'lucide-react';
 import { Modal } from '../common/Modal';
 
-// Shown every time one of the agent listeners is switched on. The bearer token
-// travels in a plain HTTP header, and encrypting that hop is the operator's to
-// arrange; the listener itself cannot.
+// Shown every time one of the agent listeners is switched on while its TLS is
+// off. The bearer token then travels in a plain HTTP header.
 export const PlaintextTokenWarning = ({
   surface,
   onCancel,
@@ -34,14 +33,14 @@ export const PlaintextTokenWarning = ({
           {bridge
             ? 'Agents reach the Bison Relay bridge with a bearer token sent in a plain HTTP header.'
             : 'Agents authenticate to this listener with a bearer token sent in a plain HTTP header.'}{' '}
-          dcrpulse does not encrypt that connection. Anyone who can read the traffic between an agent and
-          this machine can read the token and use it as that agent.
+          TLS is off, so that connection is not encrypted. Anyone who can read the traffic between an agent
+          and this machine can read the token and use it as that agent.
         </p>
         <p>
-          By default the listener answers only on this machine. If you open it to a network, the encryption
-          is yours to provide: put it behind an HTTPS reverse proxy, reach it over a VPN or an overlay network
-          such as Tailscale or WireGuard, or keep it on a network you trust end to end. Never expose it
-          directly to the internet.
+          By default the listener answers only on this machine. If you open it to a network, encrypt the
+          connection: turn on TLS under MCP &gt; Certificates, put it behind an HTTPS reverse proxy, reach it
+          over a VPN or an overlay network such as Tailscale or WireGuard, or keep it on a network you trust
+          end to end. Never expose it directly to the internet.
         </p>
         {bridge && (
           <p>

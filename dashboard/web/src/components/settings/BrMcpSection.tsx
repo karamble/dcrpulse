@@ -29,7 +29,6 @@ const UID_RE = /^[0-9a-f]{64}$/i;
 // for the container). The host cannot be known from the dashboard on a headless
 // appliance (behind an app proxy), so the connect command carries a placeholder
 // the user fills in with their box's address (127.0.0.1 on the same machine).
-const BR_MCP_CONNECT_URL = 'http://<ip address>:8891/mcp/<bot-uid>';
 
 const fmtDcr = (v: number) =>
   `${v.toLocaleString(undefined, { maximumFractionDigits: 8 })} DCR`;
@@ -172,6 +171,8 @@ export const BrMcpSection = () => {
     return null;
   }
 
+  const connectUrl = `${settings.tls ? 'https' : 'http'}://<ip address>:8891/mcp/<bot-uid>`;
+
   const addBot = () => {
     const uid = newBot.trim().toLowerCase();
     if (!UID_RE.test(uid) || draft.allowedBots.includes(uid)) return;
@@ -226,13 +227,19 @@ export const BrMcpSection = () => {
           </span>
           <span className="text-sm text-muted-foreground block">
             {settings.enabled
-              ? `Agents connect to ${BR_MCP_CONNECT_URL}`
-              : `Off. When on, agents connect to ${BR_MCP_CONNECT_URL}.`}
+              ? `Agents connect to ${connectUrl}`
+              : `Off. When on, agents connect to ${connectUrl}.`}
           </span>
         </div>
         <button
           type="button"
-          onClick={() => (settings.enabled ? apply({ ...draft, enabled: false }) : setConfirmOn(true))}
+          onClick={() =>
+            settings.enabled
+              ? apply({ ...draft, enabled: false })
+              : settings.tls
+                ? apply({ ...draft, enabled: true })
+                : setConfirmOn(true)
+          }
           disabled={busy}
           className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
             settings.enabled
@@ -258,7 +265,8 @@ export const BrMcpSection = () => {
         <McpHelpModal
           title="Connect an AI agent to BR-MCP"
           agentName="braibot"
-          connectUrl={BR_MCP_CONNECT_URL}
+          connectUrl={connectUrl}
+          certFile={settings.tls ? 'dcrpulse-brmcp-bridge.pem' : undefined}
           token={mintedToken || undefined}
           tokenHint={
             settings.tokenSet
