@@ -5,12 +5,16 @@
 package rpc
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"sync"
 
 	"dcrpulse/pkg/bisonw"
 )
+
+// ErrDcrdexNotConfigured reports a stack without a DEX to talk to.
+var ErrDcrdexNotConfigured = errors.New("dcrdex: not configured")
 
 // DcrdexConfig holds the connection settings for the bisonw container: the RPC
 // server (HTTP calls) and the webserver (the /ws live feed, which carries both
@@ -72,7 +76,7 @@ func DcrdexClient() (*bisonw.Client, error) {
 		return dcrdexClient, nil
 	}
 	if DcrdexCfg.Host == "" || DcrdexCfg.Port == "" {
-		return nil, fmt.Errorf("dcrdex: not configured")
+		return nil, ErrDcrdexNotConfigured
 	}
 	c, err := bisonw.New(bisonw.Config{
 		Addr:     net.JoinHostPort(DcrdexCfg.Host, DcrdexCfg.Port),

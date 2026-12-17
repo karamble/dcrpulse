@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
@@ -309,5 +310,45 @@ func TestSPVWithoutAKeptNetworkSaysSo(t *testing.T) {
 	}
 	if got, err := CurrentNetwork(context.Background()); err == nil {
 		t.Errorf("network %q without a kept copy, want an error", got)
+	}
+}
+
+func TestSwitchingToSPVWaitsForTheDex(t *testing.T) {
+	useChainModeFile(t, true)
+	useNetwork(t, "mainnet", "")
+	withDexOrders(t, 2, nil)
+	if err := SetChainMode(context.Background(), ChainModeSPV); !errors.Is(err, ErrModeWhileTrading) {
+		t.Fatalf("err = %v, want ErrModeWhileTrading", err)
+	}
+	if got := ReadChainMode(); got.Mode != ChainModeFull || got.Rev != 0 {
+		t.Errorf("mode %+v after a refusal, want full at rev 0 untouched", got)
+	}
+}
+
+func TestSwitchingToSPVRefusedWhenTheDexCannotBeAsked(t *testing.T) {
+	useChainModeFile(t, true)
+	useNetwork(t, "mainnet", "")
+	withDexOrders(t, 0, errors.New("bisonw: myorders: context deadline exceeded"))
+	err := SetChainMode(context.Background(), ChainModeSPV)
+	if err == nil || errors.Is(err, ErrModeWhileTrading) || !strings.Contains(err.Error(), "check DCRDEX for active orders") {
+		t.Fatalf("err = %v, want the failed order check", err)
+	}
+	if got := ReadChainMode(); got.Mode != ChainModeFull {
+		t.Errorf("mode %q after a refusal, want full untouched", got.Mode)
+	}
+}
+
+// To full, bisonw and dcrwallet keep running, so DEX orders do not hold it up.
+func TestSwitchingToFullIgnoresDexOrders(t *testing.T) {
+	useChainModeFile(t, true)
+	if err := writeChainMode(types.ChainMode{Mode: ChainModeSPV, Rev: 4}); err != nil {
+		t.Fatal(err)
+	}
+	withDexOrders(t, 2, errors.New("not asked"))
+	if err := SetChainMode(context.Background(), ChainModeFull); err != nil {
+		t.Fatalf("switch to full with DEX orders: %v", err)
+	}
+	if got := ReadChainMode(); got.Mode != ChainModeFull || got.Rev != 4 {
+		t.Errorf("mode %+v, want full at rev 4", got)
 	}
 }

@@ -190,3 +190,71 @@ func TestRelockAccountForSkipsAnotherWallet(t *testing.T) {
 		t.Fatalf("locked = %v, want exactly [2] on the worker's own wallet", f.locked)
 	}
 }
+
+// withDexOrders stands in for bisonw's order count for one test.
+func withDexOrders(t *testing.T, n int, err error) {
+	t.Helper()
+	prev := dexOrderCount
+	dexOrderCount = func(context.Context) (int, error) { return n, err }
+	t.Cleanup(func() { dexOrderCount = prev })
+}
+
+// A switch restarts bisonw, which comes back locked, so a matched trade would
+// stall until the DEX is unlocked again.
+func TestSwitchWalletRefusedWhileTheDexTrades(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 2, nil)
+
+	if err := SwitchWallet(context.Background(), "beta", ""); !errors.Is(err, ErrSwitchWhileTrading) {
+		t.Fatalf("SwitchWallet = %v, want ErrSwitchWhileTrading", err)
+	}
+	if ActiveWalletName() != "alpha" {
+		t.Fatalf("the active wallet moved to %q despite the refusal", ActiveWalletName())
+	}
+}
+
+func TestSwitchWalletRefusedWhenTheDexCannotBeAsked(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 0, errors.New("bisonw: myorders: http 500"))
+
+	err := SwitchWallet(context.Background(), "beta", "")
+	if err == nil || !strings.Contains(err.Error(), "check DCRDEX for active orders") {
+		t.Fatalf("SwitchWallet = %v, want the failed order check", err)
+	}
+	if ActiveWalletName() != "alpha" {
+		t.Fatalf("the active wallet moved to %q despite the refusal", ActiveWalletName())
+	}
+}
+
+func TestSwitchToSameWalletIgnoresDexOrders(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 2, nil)
+
+	if err := SwitchWallet(context.Background(), "alpha", ""); errors.Is(err, ErrSwitchWhileTrading) {
+		t.Fatalf("re-selecting the active wallet was refused for DEX orders: %v", err)
+	}
+}
+
+func TestCloseActiveWalletRefusedWhileTheDexTrades(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 1, nil)
+
+	if err := CloseActiveWallet(context.Background()); !errors.Is(err, ErrSwitchWhileTrading) {
+		t.Fatalf("CloseActiveWallet = %v, want ErrSwitchWhileTrading", err)
+	}
+	if ActiveWalletName() != "alpha" {
+		t.Fatalf("the wallet was deselected despite the refusal: %q", ActiveWalletName())
+	}
+}
+
+func TestCreatePathRefusedWhileTheDexTrades(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 1, nil)
+
+	if err := switchDaemonToNewWallet(context.Background(), "beta", "mainnet"); !errors.Is(err, ErrSwitchWhileTrading) {
+		t.Fatalf("switchDaemonToNewWallet = %v, want ErrSwitchWhileTrading", err)
+	}
+	if ActiveWalletName() != "alpha" {
+		t.Fatalf("the active wallet moved to %q despite the refusal", ActiveWalletName())
+	}
+}

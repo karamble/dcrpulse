@@ -23,6 +23,7 @@ func TestWalletSwitchStatus(t *testing.T) {
 	}{
 		{"mixer running", services.ErrSwitchWhileMixing, http.StatusConflict},
 		{"purchase running", services.ErrSwitchWhilePurchasing, http.StatusConflict},
+		{"DEX trading", services.ErrSwitchWhileTrading, http.StatusConflict},
 		{"wrapped refusal", fmt.Errorf("select wallet: %w", services.ErrSwitchWhileMixing), http.StatusConflict},
 		{"wrong public passphrase", fmt.Errorf("open wallet: invalid passphrase"), http.StatusUnauthorized},
 		{"anything else", fmt.Errorf("wallet \"beta\" not found"), http.StatusInternalServerError},
