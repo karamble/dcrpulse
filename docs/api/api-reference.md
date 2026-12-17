@@ -997,8 +997,9 @@ The agent surface: the dashboard's own MCP listener and its agent roster under `
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/settings/mcp` | Live listener state, agent roster, and open sessions |
+| `GET` | `/api/settings/mcp` | Live listener state, TLS settings and certificate, agent roster, and open sessions |
 | `POST` | `/api/settings/mcp/enable` | Start or stop the MCP listener |
+| `POST` | `/api/settings/mcp/tls` | Switch the listener's TLS, set the names its certificate covers, or issue a new one |
 | `POST` | `/api/settings/mcp/tokens` | Mint a named agent token (the plaintext is returned exactly once) |
 | `DELETE` | `/api/settings/mcp/tokens/{id}` | Delete an agent identity |
 | `POST` | `/api/settings/mcp/agents/{id}/domains` | Replace an agent's capability domains |
@@ -1010,10 +1011,12 @@ The agent surface: the dashboard's own MCP listener and its agent roster under `
 | `GET` | `/api/settings/mcp/audit/export` | Download the persisted spend-audit trail as JSON |
 | `POST` | `/api/settings/mcp/notify` | Save the Bison Relay oversight contact and on/off state |
 | `POST` | `/api/settings/mcp/logging` | Turn agent-activity logging on or off |
-| `GET`/`POST` | `/api/br/mcp/settings` | Read / save the Bison Relay MCP client settings |
+| `GET`/`POST` | `/api/br/mcp/settings` | Read / save the Bison Relay MCP client settings, including its TLS switch and certificate |
 | `GET` | `/api/br/mcp/pending` | Payments awaiting approval |
 | `POST` | `/api/br/mcp/pending/resolve` | Approve or deny one pending payment |
 | `GET` | `/api/br/mcp/spend` | The spend log and the rolling-day total |
+
+`POST /api/settings/mcp/tls` takes `{"enabled": bool, "hosts": [string], "renew": bool}`. `hosts` are the DNS names or IP addresses the certificate must cover besides localhost, at most 16; anything else is `400`. It answers with the same `tls` object `GET /api/settings/mcp` carries: `{"enabled", "hosts", "cert"}`, where `cert` (present while TLS is on) holds the public `pem`, its SHA-256 `fingerprint`, `notAfter`, `dnsNames` and `ips`. The Bison Relay settings carry the same switch as `tls`, `tlsHosts` and the request-only `renewCert`, and the reply adds `cert`. A certificate that cannot be written is an error and leaves the listener down.
 
 See [AI Agents (MCP)](../features/ai-agents-mcp.md) and [Bison Relay MCP](../features/bison-relay-mcp.md).
 

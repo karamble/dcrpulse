@@ -1832,6 +1832,25 @@ export interface MCPSettings {
   audit: MCPAuditEntry[];
   notify: MCPOversight;
   logging: MCPLogging;
+  tls: MCPTLS;
+}
+
+// MCPCert is a listener's public TLS certificate. The fingerprint is the
+// SHA-256 in openssl's colon-separated form.
+export interface MCPCert {
+  pem: string;
+  fingerprint: string;
+  notAfter: string;
+  dnsNames: string[];
+  ips: string[];
+}
+
+// MCPTLS is a listener's TLS switch, the names its certificate must cover
+// besides localhost, and the certificate while TLS is on.
+export interface MCPTLS {
+  enabled: boolean;
+  hosts: string[];
+  cert?: MCPCert;
 }
 
 export interface MCPOversight {
@@ -1863,6 +1882,13 @@ export const setMCPEnabled = async (
   enabled: boolean,
 ): Promise<{ enabled: boolean; bind: string; port: string }> => {
   const response = await api.post('/settings/mcp/enable', { enabled });
+  return response.data;
+};
+
+// setMCPTLS switches the MCP listener's TLS and sets the names its certificate
+// covers; renew asks for a new certificate.
+export const setMCPTLS = async (enabled: boolean, hosts: string[], renew = false): Promise<MCPTLS> => {
+  const response = await api.post<MCPTLS>('/settings/mcp/tls', { enabled, hosts, renew });
   return response.data;
 };
 

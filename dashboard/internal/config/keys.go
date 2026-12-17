@@ -77,9 +77,15 @@ const (
 	KeyMCPAgents = "mcp_agents"
 
 	// KeyMCPEnabled is the persisted on/off state of the MCP listener, toggled
-	// from Settings -> AI Agents. When set it overrides the MCP_ENABLE env var,
+	// from Settings -> MCP. When set it overrides the MCP_ENABLE env var,
 	// which only seeds the first run.
 	KeyMCPEnabled = "mcp_enabled"
+
+	// KeyMCPTLSEnabled / KeyMCPTLSHosts are the MCP listener's TLS switch and
+	// the DNS names or IP addresses its certificate must cover besides
+	// localhost.
+	KeyMCPTLSEnabled = "mcp_tls_enabled"
+	KeyMCPTLSHosts   = "mcp_tls_hosts"
 
 	// KeyMCPNotifyEnabled / KeyMCPNotifyContact configure the Bison Relay
 	// oversight loop: when enabled, every fund-moving agent action requires the

@@ -13,7 +13,7 @@ import (
 
 // A save must not erase settings fields the daemon knows and this build does
 // not: unknown keys survive, every owned key is overwritten, and the
-// reply-only last_denied never rides back.
+// reply-only last_denied and cert never ride back.
 func TestMergeOwnedMCPSettingsPreservesUnknownFields(t *testing.T) {
 	current := json.RawMessage(`{
 		"enabled": true,
@@ -27,7 +27,9 @@ func TestMergeOwnedMCPSettingsPreservesUnknownFields(t *testing.T) {
 		"tip_wait_secs": 6,
 		"per_week_cap_atoms": 777,
 		"future_flag": {"nested": true},
-		"last_denied": {"ip": "9.9.9.9", "at": "then"}
+		"last_denied": {"ip": "9.9.9.9", "at": "then"},
+		"tls": false,
+		"cert": {"pem": "-----BEGIN CERTIFICATE-----", "fingerprint": "AA:BB"}
 	}`)
 	wire := brMCPSettingsWire{
 		Enabled:             false,
@@ -39,6 +41,9 @@ func TestMergeOwnedMCPSettingsPreservesUnknownFields(t *testing.T) {
 		AllowedIPs:          []string{},
 		ApprovalTimeoutSecs: 50,
 		TipWaitSecs:         60,
+		TLS:                 true,
+		TLSHosts:            []string{"pulse.example"},
+		RenewCert:           true,
 	}
 
 	merged, err := mergeOwnedMCPSettings(current, wire)
@@ -48,6 +53,9 @@ func TestMergeOwnedMCPSettingsPreservesUnknownFields(t *testing.T) {
 
 	if _, ok := merged["last_denied"]; ok {
 		t.Error("reply-only last_denied was posted back")
+	}
+	if _, ok := merged["cert"]; ok {
+		t.Error("reply-only cert was posted back")
 	}
 	for key, want := range map[string]string{
 		"per_week_cap_atoms":    `777`,
@@ -61,6 +69,9 @@ func TestMergeOwnedMCPSettingsPreservesUnknownFields(t *testing.T) {
 		"allowed_ips":           `[]`,
 		"approval_timeout_secs": `50`,
 		"tip_wait_secs":         `60`,
+		"tls":                   `true`,
+		"tls_hosts":             `["pulse.example"]`,
+		"renew_cert":            `true`,
 	} {
 		got, ok := merged[key]
 		if !ok {
@@ -109,5 +120,17 @@ func TestRedactBridgeTokenKeepsTheDaemonsTokenSet(t *testing.T) {
 func TestRedactBridgeTokenReportsNoTokenSet(t *testing.T) {
 	if got := redactBridgeToken(types.BRMCPSettings{Enabled: true}); got.TokenSet {
 		t.Error("TokenSet is true with no token configured")
+	}
+}
+
+// RenewCert is a request flag like RecycleToken: a reply never carries it, so
+// a later save of the same view cannot renew the certificate again.
+func TestRedactBridgeTokenClearsRenewCert(t *testing.T) {
+	got := redactBridgeToken(types.BRMCPSettings{TLS: true, RenewCert: true, TLSHosts: []string{"pulse.example"}})
+	if got.RenewCert {
+		t.Error("RenewCert survived into the reply")
+	}
+	if !got.TLS || len(got.TLSHosts) != 1 {
+		t.Errorf("redaction disturbed the TLS fields: %+v", got)
 	}
 }

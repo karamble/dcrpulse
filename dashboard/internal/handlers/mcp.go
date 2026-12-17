@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,9 +27,10 @@ const maxAgentNameLen = 64
 // computing how much of the daily cap is still available for display.
 const grantDailyWindow = 24 * time.Hour
 
-// mcpSettingsResponse describes the MCP server state for the Settings -> Agents
-// panel: whether the listener is enabled and where, the capability domains that
-// can be granted, the saved agent roster, and the live sessions.
+// mcpSettingsResponse describes the MCP server state for the Settings -> MCP
+// panel: whether the listener is enabled and where, its TLS settings, the
+// capability domains that can be granted, the saved agent roster, and the live
+// sessions.
 type mcpSettingsResponse struct {
 	Enabled     bool                 `json:"enabled"`
 	Bind        string               `json:"bind"`
@@ -41,6 +43,7 @@ type mcpSettingsResponse struct {
 	Audit       []mcp.AuditEntry     `json:"audit"`
 	Notify      mcp.OversightConfig  `json:"notify"`
 	Logging     mcp.LoggingConfig    `json:"logging"`
+	TLS         mcp.TLSInfo          `json:"tls"`
 }
 
 // grantView is the dashboard-facing spend grant (DCR amounts, no passphrase).
@@ -102,8 +105,32 @@ func MCPSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		Audit:       mcp.AuditLog(50),
 		Notify:      mcp.Oversight(),
 		Logging:     mcp.Logging(),
+		TLS:         mcp.TLSStatus(),
 	}
 	writeJSON(w, resp)
+}
+
+// SetMCPTLSHandler switches the MCP listener's TLS, sets the names its
+// certificate must cover, and on request issues a new certificate. It returns
+// the resulting TLS settings and certificate.
+func SetMCPTLSHandler(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool     `json:"enabled"`
+		Hosts   []string `json:"hosts"`
+		Renew   bool     `json:"renew"`
+	}
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	if err := mcp.SetTLS(req.Enabled, req.Hosts, req.Renew); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, mcp.ErrInvalidTLSHosts) {
+			status = http.StatusBadRequest
+		}
+		http.Error(w, fmt.Sprintf("failed to update MCP TLS: %v", err), status)
+		return
+	}
+	writeJSON(w, mcp.TLSStatus())
 }
 
 // SetMCPEnabledHandler starts or stops the MCP listener and persists the new

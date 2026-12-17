@@ -37,6 +37,23 @@ type BRMCPSettings struct {
 	ApprovalTimeoutSecs int          `json:"approvalTimeoutSecs"`
 	TipWaitSecs         int          `json:"tipWaitSecs"`
 	LastDenied          *BRMCPDenied `json:"lastDenied,omitempty"`
+	// TLS serves the bridge listener over TLS; TLSHosts are the names its
+	// certificate must cover besides localhost. RenewCert asks for a new
+	// certificate and is request-only; Cert is the public certificate, only
+	// ever present on replies while TLS is on.
+	TLS       bool       `json:"tls"`
+	TLSHosts  []string   `json:"tlsHosts"`
+	RenewCert bool       `json:"renewCert,omitempty"`
+	Cert      *BRMCPCert `json:"cert,omitempty"`
+}
+
+// BRMCPCert is the bridge listener's public TLS certificate.
+type BRMCPCert struct {
+	PEM         string   `json:"pem"`
+	Fingerprint string   `json:"fingerprint"`
+	NotAfter    string   `json:"notAfter"`
+	DNSNames    []string `json:"dnsNames"`
+	IPs         []string `json:"ips"`
 }
 
 // BRMCPPending is one bot tool payment parked for the operator's approval.

@@ -40,6 +40,17 @@ type BRMCPSettingsWire struct {
 	ApprovalTimeoutSecs int                `json:"approval_timeout_secs"`
 	TipWaitSecs         int                `json:"tip_wait_secs"`
 	LastDenied          *types.BRMCPDenied `json:"last_denied,omitempty"`
+	TLS                 bool               `json:"tls"`
+	TLSHosts            []string           `json:"tls_hosts"`
+	RenewCert           bool               `json:"renew_cert,omitempty"`
+	// Cert is reply-only: the listener's public certificate while TLS is on.
+	Cert *struct {
+		PEM         string   `json:"pem"`
+		Fingerprint string   `json:"fingerprint"`
+		NotAfter    string   `json:"not_after"`
+		DNSNames    []string `json:"dns_names"`
+		IPs         []string `json:"ips"`
+	} `json:"cert,omitempty"`
 }
 
 // BRMCPSettingsToView converts the daemon's settings to the DCR-denominated
@@ -50,6 +61,13 @@ func BRMCPSettingsToView(w BRMCPSettingsWire) types.BRMCPSettings {
 	}
 	if w.AllowedIPs == nil {
 		w.AllowedIPs = []string{}
+	}
+	if w.TLSHosts == nil {
+		w.TLSHosts = []string{}
+	}
+	var cert *types.BRMCPCert
+	if c := w.Cert; c != nil {
+		cert = &types.BRMCPCert{PEM: c.PEM, Fingerprint: c.Fingerprint, NotAfter: c.NotAfter, DNSNames: c.DNSNames, IPs: c.IPs}
 	}
 	return types.BRMCPSettings{
 		Enabled:             w.Enabled,
@@ -63,6 +81,9 @@ func BRMCPSettingsToView(w BRMCPSettingsWire) types.BRMCPSettings {
 		ApprovalTimeoutSecs: w.ApprovalTimeoutSecs,
 		TipWaitSecs:         w.TipWaitSecs,
 		LastDenied:          w.LastDenied,
+		TLS:                 w.TLS,
+		TLSHosts:            w.TLSHosts,
+		Cert:                cert,
 	}
 }
 

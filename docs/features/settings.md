@@ -27,8 +27,8 @@ is open.
 - **Security** - the optional app password that gates the whole dashboard
 - **Alerts** - which categories the alert center raises (node, wallet, staking,
   Lightning, DEX, Bison Relay, system)
-- **AI Agents** - the MCP server and per-agent access, covered in
-  [AI Agents (MCP)](ai-agents-mcp.md)
+- **MCP** - the MCP server and per-agent access (Access), and its TLS
+  certificate (Certificates), covered in [AI Agents (MCP)](ai-agents-mcp.md)
 - **About** - dcrpulse and daemon version information, plus reference links
 
 ---
@@ -208,7 +208,7 @@ logs; it tails the file written by the selected container under
 `/app-data/<component>/logs/`. The exceptions are `tor`, which writes straight
 to `/app-data/tor/tor.log`, and `dcrpulse`, the dashboard's own log at
 `/dashboard-data/logs/dcrpulse.log` (10 MB rotation, 3 compressed rolls). It carries the MCP agent-activity log when that is enabled under
-Settings -> AI Agents.
+Settings -> MCP.
 
 ### Controls
 
@@ -340,9 +340,12 @@ any other transport.
 
 ---
 
-## AI Agents Tab
+## MCP Tab
 
-The MCP server toggle, the Bison Relay bridge, and per-agent tokens and scopes.
+Two sub-tabs. **Access** holds the MCP server toggle and per-agent tokens and
+scopes; **Certificates** switches TLS for the listener and hands out its
+certificate. The Bison Relay bridge has the same pair under Bison Relay ->
+Settings -> MCP.
 Both listeners ship off. See [AI Agents (MCP)](ai-agents-mcp.md) for the whole
 surface.
 
