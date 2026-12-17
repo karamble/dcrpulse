@@ -37,6 +37,7 @@ var ErrUnknownChainMode = errors.New(`mode must be "full" or "spv"`)
 var (
 	ErrModeWhileMixing     = errors.New("stop the privacy mixer or ticket autobuyer before changing the sync mode")
 	ErrModeWhilePurchasing = errors.New("wait for the ticket purchase to finish before changing the sync mode")
+	ErrModeWhileTrading    = errors.New("cancel your DCRDEX orders, stop its bots and let matched trades settle before switching to SPV")
 )
 
 // chainModePath is a var so tests can point the pointer at a temp file.
@@ -161,6 +162,15 @@ func SetChainMode(ctx context.Context, mode string) error {
 		return ErrModeWhilePurchasing
 	case err != nil:
 		return err
+	}
+	// Only the switch to SPV restarts bisonw; to full it keeps running.
+	if mode == ChainModeSPV {
+		switch err := dexTradeGuard(ctx); {
+		case errors.Is(err, ErrSwitchWhileTrading):
+			return ErrModeWhileTrading
+		case err != nil:
+			return err
+		}
 	}
 	if mode == ChainModeFull {
 		next := types.ChainMode{Mode: ChainModeFull, Rev: cur.Rev, Handover: !dcrdSynced()}

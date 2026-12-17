@@ -40,7 +40,8 @@ func SetChainModeHandler(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, services.ErrUnknownChainMode):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, services.ErrModeWhileMixing),
-			errors.Is(err, services.ErrModeWhilePurchasing):
+			errors.Is(err, services.ErrModeWhilePurchasing),
+			errors.Is(err, services.ErrModeWhileTrading):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
 			wlltLog.Errorf("Sync mode change to %q: %v", req.Mode, err)

@@ -73,6 +73,8 @@ Because the daemons restart, a switch is not instant. The button shows **Switchi
 
 A switch returns **409 Conflict** while the **privacy mixer**, the **ticket autobuyer**, or a **ticket purchase** is running, because those workers carry the current wallet's account numbers and would act on the next wallet. Stop the mixer or the autobuyer, or wait for the purchase to finish, then retry. Re-selecting the wallet that is already active is exempt, since the workers already belong to it.
 
+A switch, closing the wallet and creating a new one are also refused with **409 Conflict** while **DCRDEX has active orders**, and so is switching the sync mode to SPV. Each restarts the DEX, which comes back locked, and a matched trade would stall until you unlock it again. Stop any DCRDEX bots, cancel your open orders and let matched trades settle, then retry. When the DEX cannot be asked, the switch is refused too; a DEX that is not set up or not running counts as having no orders.
+
 #### Public passphrase prompt
 
 If a wallet was created with a public passphrase, opening it fails until the passphrase is supplied. The picker detects this and prompts for the **public passphrase**, then retries the open. Wallets without a public passphrase open directly.

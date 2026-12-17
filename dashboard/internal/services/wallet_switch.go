@@ -48,6 +48,9 @@ func SwitchWallet(ctx context.Context, name, publicPass string) error {
 		if err := walletSwitchGuard(); err != nil {
 			return err
 		}
+		if err := dexTradeGuard(ctx); err != nil {
+			return err
+		}
 	}
 	network, err := CurrentNetwork(ctx)
 	if err != nil {
@@ -126,6 +129,9 @@ func reconnectStackServices(ctx context.Context, name string) {
 // returns to the wallet list.
 func CloseActiveWallet(ctx context.Context) error {
 	if err := walletSwitchGuard(); err != nil {
+		return err
+	}
+	if err := dexTradeGuard(ctx); err != nil {
 		return err
 	}
 
@@ -314,6 +320,9 @@ func removeWalletServiceData(name string) error {
 // clients, and wait for the loader to answer. Caller must hold PauseSync.
 func switchDaemonToNewWallet(ctx context.Context, name, network string) error {
 	if err := walletSwitchGuard(); err != nil {
+		return err
+	}
+	if err := dexTradeGuard(ctx); err != nil {
 		return err
 	}
 

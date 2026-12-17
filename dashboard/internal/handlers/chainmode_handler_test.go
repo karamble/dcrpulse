@@ -51,6 +51,7 @@ func TestSetChainModeAnswersEachRefusal(t *testing.T) {
 		{"unknown mode", services.ErrUnknownChainMode, http.StatusBadRequest},
 		{"mixer running", services.ErrModeWhileMixing, http.StatusConflict},
 		{"purchase running", services.ErrModeWhilePurchasing, http.StatusConflict},
+		{"DEX trading", services.ErrModeWhileTrading, http.StatusConflict},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
