@@ -12,6 +12,10 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      brclientd_base:
+        description: brclientd image tag the dcrpulse-brclientd wrapper builds from
+        default: latest
 
 env:
   REGISTRY: ghcr.io
@@ -104,4 +108,4 @@ jobs:
             ${{ matrix.component.name == 'dcrwallet' && 'DCRWALLET_VERSION=release-v2.1.7' || '' }}
             ${{ matrix.component.name == 'dcrlnd' && 'DCRLND_VERSION=v0.8.1' || '' }}
             ${{ matrix.component.name == 'dcrdex' && 'BISONW_VERSION=v1.0.6' || '' }}
-            ${{ matrix.component.name == 'brclientd' && 'BRCLIENTD_BASE=latest' || '' }}
+            ${{ matrix.component.name == 'brclientd' && format('BRCLIENTD_BASE={0}', inputs.brclientd_base || 'latest') || '' }}
