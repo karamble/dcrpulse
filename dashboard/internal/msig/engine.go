@@ -309,29 +309,40 @@ func pruneDeadInvites(s *Store, now time.Time) {
 	}
 }
 
+// SetupDeadline reports when a record still in setup fails by clock, and
+// whether it can fail by clock at all. The sweep expires on exactly this.
+func SetupDeadline(rec *WalletRecord) (time.Time, bool) {
+	switch rec.Status {
+	// Activating is deliberately absent: at that point the ladder
+	// is imported, the address is real and cosigners may already
+	// hold funds - a record for an on-chain wallet must never fail
+	// by clock. Lost readies are recovered by re-announcing the
+	// roster, which active cosigners answer with a fresh ready.
+	// Attested is absent too: this member signed, and its ready may
+	// already have made the wallet live for everyone else; the
+	// attestation set, from any member, completes it here.
+	// Reviewing and confirming are safe to expire: nothing is
+	// imported and nobody has this member's signature yet.
+	case StatusInviting, StatusInvited, StatusAccepted,
+		StatusReviewing, StatusConfirming:
+	default:
+		return time.Time{}, false
+	}
+	if rec.CreatedAt <= 0 {
+		return time.Time{}, false
+	}
+	ttl := roundExpiry
+	if rec.ManualTransport() {
+		ttl = manualRoundExpiry
+	}
+	return time.Unix(rec.CreatedAt, 0).Add(ttl), true
+}
+
 func expireStaleRounds(s *Store) {
 	now := time.Now()
 	for _, rec := range s.Wallets() {
-		cutoff := now.Add(-roundExpiry).Unix()
-		if rec.ManualTransport() {
-			cutoff = now.Add(-manualRoundExpiry).Unix()
-		}
-		switch rec.Status {
-		// Activating is deliberately absent: at that point the ladder
-		// is imported, the address is real and cosigners may already
-		// hold funds - a record for an on-chain wallet must never fail
-		// by clock. Lost readies are recovered by re-announcing the
-		// roster, which active cosigners answer with a fresh ready.
-		// Attested is absent too: this member signed, and its ready may
-		// already have made the wallet live for everyone else; the
-		// attestation set, from any member, completes it here.
-		// Reviewing and confirming are safe to expire: nothing is
-		// imported and nobody has this member's signature yet.
-		case StatusInviting, StatusInvited, StatusAccepted,
-			StatusReviewing, StatusConfirming:
-			if rec.CreatedAt > 0 && rec.CreatedAt < cutoff {
-				failRound(s, rec.TempID, "invite round expired")
-			}
+		if deadline, ok := SetupDeadline(rec); ok && now.Unix() > deadline.Unix() {
+			failRound(s, rec.TempID, "invite round expired")
 		}
 	}
 }

@@ -378,6 +378,26 @@ func recreateAccountTo(ctx context.Context, own *OwnHDKey, passphrase []byte) (u
 	return own.Account, nil
 }
 
+// SetHidden clears an ended setup from the shared wallet list, or brings it
+// back. A record that has not ended stays in view and is refused.
+func SetHidden(ctx context.Context, id string, hidden bool) error {
+	network, err := networkSeam(ctx)
+	if err != nil {
+		return err
+	}
+	store, rec := manager(network).Route(id, nil)
+	if rec == nil {
+		return fmt.Errorf("unknown shared wallet %s", id)
+	}
+	return store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
+		if !r.Terminal() {
+			return fmt.Errorf("only a setup that ended can be cleared from the list")
+		}
+		r.Hidden = hidden
+		return nil
+	})
+}
+
 // PendingItem is one action waiting on the user, across every local
 // wallet: an invite to answer or a verified roster waiting for its
 // wallet to become active.
@@ -391,6 +411,8 @@ type PendingItem struct {
 	InitiatorNick string `json:"initiatorNick,omitempty"`
 	NeedsSwitch   bool   `json:"needsSwitch"`
 	Kind          string `json:"kind"`
+	// Transport is "manual" when the wallet's messages are handed over by hand.
+	Transport string `json:"transport,omitempty"`
 
 	// ProposedPeers is who the initiator says the other cosigners are, so
 	// an invitee sees the membership before it accepts. Initiator-asserted
@@ -463,6 +485,7 @@ func Pending(ctx context.Context) ([]PendingItem, error) {
 				Status:      rec.Status,
 				NeedsSwitch: s.WalletName() != active,
 				Kind:        kind,
+				Transport:   rec.Transport,
 			}
 			if len(rec.Peers) > 0 {
 				item.InitiatorNick = rec.Peers[0].Nick

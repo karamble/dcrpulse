@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { Info, Loader2, Mail, Plus, RefreshCw, Upload, Users, X } from 'lucide-react';
 import {
   MsigWallet,
+  hideMsigWallet,
   importMsigFrame,
   listMsigWallets,
   msigFailReason,
@@ -30,10 +31,92 @@ import { StatusBadge } from '../../common/StatusBadge';
 const hasPendingApproval = (wlt: MsigWallet): boolean =>
   Object.values(wlt.proposals ?? {}).some((p) => p.status === 'incoming');
 
+const isEnded = (wlt: MsigWallet) => wlt.status === 'failed' || wlt.status === 'declined';
+
+// A setup step only this member can take, or a payment waiting for its approval.
+const needsYou = (wlt: MsigWallet) =>
+  ['invited', 'reviewing', 'confirming'].includes(wlt.status) || hasPendingApproval(wlt);
+
+const scheme = (wlt: MsigWallet) => (
+  <p className="text-sm text-muted-foreground">
+    {wlt.m} of {wlt.n} signatures
+    {wlt.role === 'cosigner' && ' - you are a cosigner'}
+  </p>
+);
+
+// WalletCard opens a live shared wallet; the whole card is the link.
+const WalletCard = ({ wlt }: { wlt: MsigWallet }) => (
+  <Link
+    to={`/wallet/shared/${encodeURIComponent(wlt.tempId)}`}
+    className="relative p-6 rounded-xl bg-gradient-card border border-border/50 hover:border-primary/40 transition-colors"
+  >
+    {hasPendingApproval(wlt) && (
+      <span
+        className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background"
+        aria-label="A payment needs your approval"
+      />
+    )}
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="font-semibold truncate">{wlt.label}</p>
+        {scheme(wlt)}
+        {wlt.balanceAtoms !== undefined && (
+          <p className="mt-1 text-sm font-medium">{formatAtomsDcr(wlt.balanceAtoms)}</p>
+        )}
+      </div>
+      <StatusBadge tone={msigTone(wlt.status)}>{msigStatusLabel(wlt.status)}</StatusBadge>
+    </div>
+    {wlt.status !== 'active' && (
+      <p className="mt-3 text-xs text-muted-foreground">Address appears once every cosigner confirms.</p>
+    )}
+  </Link>
+);
+
+// EndedCard shows a setup that ended, with a button to clear it from the list or bring it back.
+const EndedCard = ({ wlt, onHide }: { wlt: MsigWallet; onHide: (wlt: MsigWallet, hidden: boolean) => void }) => (
+  <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-3">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <Link
+          to={`/wallet/shared/${encodeURIComponent(wlt.tempId)}`}
+          className="block font-semibold truncate hover:text-primary"
+        >
+          {wlt.label}
+        </Link>
+        {scheme(wlt)}
+      </div>
+      <StatusBadge tone={msigTone(wlt.status)}>{msigStatusLabel(wlt.status)}</StatusBadge>
+    </div>
+    {wlt.failReason && <p className="text-xs text-destructive">{msigFailReason(wlt.failReason)}</p>}
+    <button
+      type="button"
+      onClick={() => onHide(wlt, !wlt.hidden)}
+      aria-label={wlt.hidden ? `Restore ${wlt.label} to the list` : `Clear ${wlt.label} from the list`}
+      className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted/30 text-sm"
+    >
+      {wlt.hidden ? 'Restore to list' : 'Clear'}
+    </button>
+  </div>
+);
+
+const WalletSection = ({ title, wallets }: { title: string; wallets: MsigWallet[] }) =>
+  wallets.length === 0 ? null : (
+    <section className="space-y-3">
+      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {wallets.map((wlt) => (
+          <WalletCard key={wlt.tempId} wlt={wlt} />
+        ))}
+      </div>
+    </section>
+  );
+
 // SharedWalletsPage lists this wallet's multisig wallets and hosts the
 // create wizard plus the incoming-invitation banners.
 export const SharedWalletsPage = () => {
   const [wallets, setWallets] = useState<MsigWallet[] | null>(null);
+  const [walletName, setWalletName] = useState('');
+  const [showCleared, setShowCleared] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -52,8 +135,9 @@ export const SharedWalletsPage = () => {
 
   const load = useCallback(async () => {
     try {
-      const { wallets: list } = await listMsigWallets();
+      const { walletName: name, wallets: list } = await listMsigWallets();
       setWallets(list);
+      setWalletName(name ?? '');
       setErr(null);
     } catch (e: any) {
       setErr(apiError(e, 'Could not load shared wallets'));
@@ -62,6 +146,24 @@ export const SharedWalletsPage = () => {
   }, []);
 
   useMsigEvents(load, { pollMs: 30_000 });
+
+  const all = wallets ?? [];
+  const needsYouList = all.filter((w) => !isEnded(w) && needsYou(w));
+  const activeList = all.filter((w) => w.status === 'active' && !needsYou(w));
+  const setupList = all.filter((w) => !isEnded(w) && w.status !== 'active' && !needsYou(w));
+  const endedAll = all.filter(isEnded);
+  const clearedCount = endedAll.filter((w) => w.hidden).length;
+  const endedShown = showCleared ? endedAll : endedAll.filter((w) => !w.hidden);
+
+  const setHidden = async (wlt: MsigWallet, hidden: boolean) => {
+    setErr(null);
+    try {
+      await hideMsigWallet(wlt.tempId, hidden);
+      await load();
+    } catch (e: any) {
+      setErr(apiError(e, 'Could not update the list'));
+    }
+  };
 
   // Restoring re-imports the ladder and rescans from the recorded
   // creation height. When the card's dedicated account no longer exists
@@ -148,6 +250,11 @@ export const SharedWalletsPage = () => {
               <Info className="h-4 w-4" />
             </button>
           </div>
+          {walletName && (
+            <p className="text-sm text-muted-foreground mt-1">
+              Shared wallets of wallet <span className="font-medium text-foreground">{walletName}</span>.
+            </p>
+          )}
           <p className="text-sm text-muted-foreground mt-1">
             Multisig wallets you run together with Bison Relay contacts. Each payment needs
             approval from enough cosigners before it can be broadcast.
@@ -223,45 +330,39 @@ export const SharedWalletsPage = () => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {wallets.map((wlt) => (
-            <Link
-              key={wlt.tempId}
-              to={`/wallet/shared/${encodeURIComponent(wlt.tempId)}`}
-              className="relative p-6 rounded-xl bg-gradient-card border border-border/50 hover:border-primary/40 transition-colors"
-            >
-              {hasPendingApproval(wlt) && (
-                <span
-                  className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background"
-                  aria-label="A payment needs your approval"
-                />
-              )}
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold truncate">{wlt.label}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {wlt.m} of {wlt.n} signatures
-                    {wlt.role === 'cosigner' && ' - you are a cosigner'}
-                  </p>
-                  {wlt.balanceAtoms !== undefined && (
-                    <p className="mt-1 text-sm font-medium">{formatAtomsDcr(wlt.balanceAtoms)}</p>
-                  )}
-                </div>
-                <StatusBadge tone={msigTone(wlt.status)}>{msigStatusLabel(wlt.status)}</StatusBadge>
+        <div className="space-y-6">
+          <WalletSection title="Needs you" wallets={needsYouList} />
+          <WalletSection title="Active" wallets={activeList} />
+          <WalletSection title="Setting up" wallets={setupList} />
+          {endedAll.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-muted-foreground hover:text-foreground">
+                Ended ({endedShown.length})
+              </summary>
+              <div className="mt-3 space-y-3">
+                {clearedCount > 0 && (
+                  <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={showCleared}
+                      onChange={(e) => setShowCleared(e.target.checked)}
+                      className="accent-primary"
+                    />
+                    Show cleared ({clearedCount})
+                  </label>
+                )}
+                {endedShown.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Every ended setup is cleared from the list.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {endedShown.map((wlt) => (
+                      <EndedCard key={wlt.tempId} wlt={wlt} onHide={setHidden} />
+                    ))}
+                  </div>
+                )}
               </div>
-              {/* An address is only safe to pay once every cosigner confirmed it. */}
-              {wlt.status === 'active' && wlt.address ? (
-                <p className="mt-3 text-xs font-mono text-muted-foreground break-all">{wlt.address}</p>
-              ) : wlt.status !== 'failed' && wlt.status !== 'declined' ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Address appears once every cosigner confirms.
-                </p>
-              ) : null}
-              {wlt.failReason && (
-                <p className="mt-2 text-xs text-destructive">{msigFailReason(wlt.failReason)}</p>
-              )}
-            </Link>
-          ))}
+            </details>
+          )}
         </div>
       )}
 

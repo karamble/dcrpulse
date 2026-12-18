@@ -38,6 +38,7 @@ import { SharedWalletDetailPage } from './SharedWalletDetailPage';
 import { useMsigEvents } from './useMsigEvents';
 import { getMsigDetail, getMsigOutbox, refreshMsig } from '../../../services/msigApi';
 import { getBisonrelayStatus } from '../../../services/bisonrelayApi';
+import { toYMDTime } from '../../../utils/date';
 
 afterEach(() => {
   cleanup();
@@ -64,10 +65,10 @@ const record = (status: string): MsigWallet => ({
   },
 });
 
-const show = (status: string, isActiveWallet: boolean, transport: '' | 'manual' = '') => {
+const show = (status: string, isActiveWallet: boolean, transport: '' | 'manual' = '', extra: Partial<MsigDetail> = {}) => {
   detail = {
     record: { ...record(status), transport }, walletName: 'savings', isActiveWallet, balanceAtoms: 0,
-    keySetFingerprint: words,
+    keySetFingerprint: words, ...extra,
   };
   render(
     <MemoryRouter initialEntries={['/wallet/shared/round-1']}>
@@ -169,5 +170,32 @@ describe('SharedWalletDetailPage live data', () => {
     const polling = vi.mocked(useMsigEvents).mock.calls.filter(([, opts]) => opts?.pollMs === 30_000);
     const loads = new Set(polling.map(([load]) => load));
     expect(loads.size).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('SharedWalletDetailPage setup', () => {
+  it('shows the steps, the deadline and the answer to an invitation', async () => {
+    const expires = Math.floor(Date.now() / 1000) + 3 * 86400;
+    show('invited', true, '', { setupExpiresAt: expires });
+    expect(await screen.findByRole('heading', { name: 'Setup' })).toBeTruthy();
+    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toContain('You join');
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+    expect(screen.getByText(`Setup must finish by ${toYMDTime(expires * 1000)}.`)).toBeTruthy();
+    expect(screen.getByText(/Do not\s+send funds before then\./)).toBeTruthy();
+  });
+
+  it('offers no answer to an invitation while another wallet is active', async () => {
+    show('invited', false);
+    expect(await screen.findByRole('heading', { name: 'Setup' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+  });
+
+  it('says how far each member is', async () => {
+    show('attested', true);
+    const card = (await screen.findByRole('heading', { name: 'Cosigners' })).closest('.rounded-xl') as HTMLElement;
+    expect(card.textContent).toContain('alice');
+    expect(card.textContent).toContain('Joined');
+    expect(card.textContent).toContain('Invited');
   });
 });

@@ -292,6 +292,9 @@ type WalletRecord struct {
 	CreatedAt     int64   `json:"createdAt"`
 	UpdatedAt     int64   `json:"updatedAt"`
 
+	// Hidden keeps an ended setup out of the list until the user brings it back.
+	Hidden bool `json:"hidden,omitempty"`
+
 	// OwnUID is this node's Bison Relay identity, signed into its proofs and
 	// the roster. Empty on the manual transport, which has no shared ids.
 	OwnUID string `json:"ownUid,omitempty"`

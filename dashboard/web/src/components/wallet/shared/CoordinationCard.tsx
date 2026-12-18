@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, Loader2, QrCode } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, Hourglass, Loader2, QrCode } from 'lucide-react';
 import { Alert } from '../../common/Alert';
 import { CardHeader } from '../../common/CardHeader';
 import { CopyButton } from '../../common/CopyButton';
@@ -18,6 +18,7 @@ import {
   markMsigDelivered,
   msigFrameTypeLabel,
   msigMemberName,
+  msigWaitingFor,
 } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
@@ -117,6 +118,7 @@ export const CoordinationCard = ({
     setImportText((await file.text()).trim());
   };
 
+  const waiting = msigWaitingFor(wallet);
   const byPeer = new Map<string, MsigManualFrame[]>();
   for (const f of frames) {
     byPeer.set(f.toUid, [...(byPeer.get(f.toUid) ?? []), f]);
@@ -168,7 +170,7 @@ export const CoordinationCard = ({
                       className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2 text-muted-foreground"
                     >
                       <Check className="h-4 w-4" />
-                      Handed over
+                      Mark as handed over
                     </button>
                   </div>
                   {qrFor === `${f.mid}:${f.toUid}` && (
@@ -184,6 +186,22 @@ export const CoordinationCard = ({
       )}
       {byPeer.size === 0 && (
         <p className="text-sm text-muted-foreground">Nothing waiting to be handed over.</p>
+      )}
+
+      {waiting.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium flex items-center gap-2">
+            <Hourglass className="h-4 w-4 text-primary" aria-hidden="true" />
+            Waiting for
+          </p>
+          <ul className="text-sm text-muted-foreground space-y-1">
+            {waiting.map((w, i) => (
+              <li key={`${w.uid}:${i}`}>
+                <span className="text-foreground">{w.name}</span>: {w.what}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="space-y-2">

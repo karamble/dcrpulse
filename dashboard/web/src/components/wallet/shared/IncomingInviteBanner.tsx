@@ -2,29 +2,30 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useState } from 'react';
-import { Loader2, UserPlus } from 'lucide-react';
-import { PassphraseModal } from '../PassphraseModal';
+import { useCallback, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowDownToLine, ShieldCheck, UserPlus, type LucideIcon } from 'lucide-react';
 import { useMsigEvents } from './useMsigEvents';
-import {
-  MsigPendingItem,
-  acceptMsigInvite,
-  declineMsigInvite,
-  getMsigPending,
-} from '../../../services/msigApi';
-import { apiError } from '../../../utils/apiError';
-import { Alert } from '../../common/Alert';
+import { InviteActions } from './InviteActions';
+import { MsigPendingItem, getMsigPending } from '../../../services/msigApi';
 import { IconTile } from '../../common/IconTile';
 
-// IncomingInviteBanner surfaces shared-wallet invitations waiting for an
-// answer, plus rosters that need a wallet switch to finish importing.
-// Accepting creates the wallet's dedicated account, so it asks for the
-// wallet passphrase; declining never does.
+const kindIcon: Record<MsigPendingItem['kind'], LucideIcon> = {
+  invite: UserPlus,
+  activate: ShieldCheck,
+  confirm: ShieldCheck,
+  resume: ArrowDownToLine,
+};
+
+const secondaryButton =
+  'px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2 whitespace-nowrap';
+const primaryButton =
+  'px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm inline-flex items-center gap-2 whitespace-nowrap';
+
+// IncomingInviteBanner surfaces what waits on this user across every local
+// wallet: invitations to answer, key sets to check, and setups to finish.
 export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) => {
   const [items, setItems] = useState<MsigPendingItem[]>([]);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [askPassFor, setAskPassFor] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -36,121 +37,111 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
 
   useMsigEvents(load);
 
-  const decline = async (item: MsigPendingItem) => {
-    if (busyId) return;
-    setBusyId(item.tempId);
-    setErr(null);
-    try {
-      await declineMsigInvite(item.tempId);
-      await load();
-      onChanged();
-    } catch (e: any) {
-      setErr(apiError(e, 'Could not answer the invitation'));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const accept = async (tempId: string, passphrase: string) => {
-    setErr(null);
-    try {
-      await acceptMsigInvite(tempId, passphrase);
-      setAskPassFor(null);
-      await load();
-      onChanged();
-    } catch (e: any) {
-      setErr(apiError(e, 'Could not accept the invitation'));
-      throw e;
-    }
+  const changed = () => {
+    load();
+    onChanged();
   };
 
   if (items.length === 0) return null;
 
   return (
     <div className="space-y-3">
-      {err && <Alert tone="error">{err}</Alert>}
-      {items.map((item) => (
-        <div
-          key={`${item.walletName}:${item.tempId}`}
-          className="p-4 rounded-xl bg-gradient-card border border-primary/30"
-        >
-          <div className="flex items-start gap-3 flex-wrap">
-            <IconTile icon={UserPlus} size="sm" />
-            <div className="flex-1 min-w-0">
-              {item.kind === 'invite' ? (
-                <>
-                  <p className="font-medium">
-                    {item.initiatorNick || 'A contact'} invited you to the shared wallet
-                    {' '}
-                    <span className="font-semibold">{item.label}</span>
+      {items.map((item) => {
+        const label = <span className="font-semibold">{item.label}</span>;
+        const detail = `/wallet/shared/${encodeURIComponent(item.tempId)}`;
+        const switchWallet = (
+          <Link to="/wallet/select" className={secondaryButton}>
+            Switch wallet
+          </Link>
+        );
+        let title: ReactNode;
+        let body: ReactNode;
+        let action: ReactNode = null;
+        switch (item.kind) {
+          case 'invite':
+            title = (
+              <>
+                {item.initiatorNick || 'A contact'} invited you to {label}
+              </>
+            );
+            body = (
+              <>
+                Any {item.m} of {item.n} members can spend.{' '}
+                {item.needsSwitch
+                  ? `This invitation belongs to wallet ${item.walletName}. Switch to it to answer.`
+                  : 'Accepting creates a dedicated account in this wallet and shares only its extended public key.'}
+              </>
+            );
+            action = item.needsSwitch ? (
+              switchWallet
+            ) : (
+              <InviteActions tempId={item.tempId} manual={item.transport === 'manual'} onChanged={changed} />
+            );
+            break;
+          case 'activate':
+            title = <>Everyone joined {label}</>;
+            body = item.needsSwitch
+              ? `Switch to wallet ${item.walletName} to check the cosigners' keys and sign the key set.`
+              : "Check the cosigners' keys and sign the key set to continue.";
+            action = item.needsSwitch ? (
+              switchWallet
+            ) : (
+              <Link to={detail} className={primaryButton}>
+                Review and sign
+              </Link>
+            );
+            break;
+          case 'confirm':
+            title = <>{label} is ready for your check</>;
+            body = item.needsSwitch
+              ? `Switch to wallet ${item.walletName} to compare the 16-word fingerprint and confirm.`
+              : 'Compare the 16-word fingerprint with your cosigners, then confirm.';
+            action = item.needsSwitch ? (
+              switchWallet
+            ) : (
+              <Link to={detail} className={primaryButton}>
+                Compare and confirm
+              </Link>
+            );
+            break;
+          default:
+            title = item.needsSwitch ? <>{label} is verified</> : <>Finishing {label}</>;
+            body = item.needsSwitch
+              ? `Switch to wallet ${item.walletName} to finish setting it up.`
+              : 'Importing its addresses. No action needed.';
+            action = item.needsSwitch ? switchWallet : null;
+        }
+        return (
+          <div
+            key={`${item.walletName}:${item.tempId}`}
+            className="p-4 rounded-xl bg-gradient-card border border-primary/30"
+          >
+            <div className="flex items-start gap-3 flex-wrap">
+              <IconTile icon={kindIcon[item.kind] ?? UserPlus} size="sm" />
+              <div className="flex-1 min-w-0">
+                <p className="font-medium">{title}</p>
+                <p className="text-sm text-muted-foreground">{body}</p>
+                {/* Who the sender says the other cosigners are. The sender
+                    supplies these names, so they are a claim and nothing
+                    more; the real check comes before the wallet can be
+                    funded. Showing them here at least lets an invitee spot a
+                    participant they never agreed to. */}
+                {item.kind === 'invite' && (item.proposedPeers?.length ?? 0) > 0 && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Says the cosigners are:{' '}
+                    <span className="text-foreground">
+                      {item.proposedPeers?.map((p) => p.nick || 'unnamed').join(', ')}
+                    </span>
+                    . You will check every cosigner's key before this wallet can receive
+                    funds.
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {item.m} of {item.n} signatures.
-                    {item.needsSwitch
-                      ? ` Belongs to wallet ${item.walletName}; switch to it to accept.`
-                      : ' Accepting creates a dedicated account and shares only its extended public key.'}
-                  </p>
-                  {/* Who the sender says the other cosigners are. The sender
-                      supplies these names, so they are a claim and nothing
-                      more; the real check comes before the wallet can be
-                      funded. Showing them here at least lets an invitee spot a
-                      participant they never agreed to. */}
-                  {(item.proposedPeers?.length ?? 0) > 0 && (
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Says the cosigners are:{' '}
-                      <span className="text-foreground">
-                        {item.proposedPeers?.map((p) => p.nick || 'unnamed').join(', ')}
-                      </span>
-                      . You will check every cosigner's key before this wallet can receive
-                      funds.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p className="font-medium">
-                    <span className="font-semibold">{item.label}</span> is verified and waiting
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Switch to wallet {item.walletName} to finish setting it up.
-                  </p>
-                </>
-              )}
-            </div>
-            {item.kind === 'invite' && !item.needsSwitch && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => decline(item)}
-                  disabled={busyId === item.tempId}
-                  className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm disabled:opacity-50"
-                >
-                  Decline
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAskPassFor(item.tempId)}
-                  disabled={busyId === item.tempId}
-                  className="px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 inline-flex items-center gap-2"
-                >
-                  {busyId === item.tempId && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Accept
-                </button>
+                )}
               </div>
-            )}
+              {action}
+            </div>
           </div>
-        </div>
-      ))}
-
-      <PassphraseModal
-        isOpen={askPassFor !== null}
-        title="Join the shared wallet"
-        description="Your wallet passphrase creates this wallet's dedicated account. Only the account's extended public key is shared with cosigners."
-        submitLabel="Accept invitation"
-        busyLabel="Joining..."
-        onSubmit={(pass) => accept(askPassFor!, pass)}
-        onClose={() => setAskPassFor(null)}
-      />
+        );
+      })}
     </div>
   );
 };

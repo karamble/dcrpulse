@@ -121,6 +121,10 @@ export interface MsigWallet {
   pendingRescan?: MsigRescanRequest;
   // Who the initiator says it invited: a claim, never a verified roster.
   proposedPeers?: MsigRosterPeer[];
+  // When a setup still in progress fails by clock, in unix seconds.
+  setupExpiresAt?: number;
+  // An ended setup the user cleared from the list.
+  hidden?: boolean;
 }
 
 export interface MsigUTXO {
@@ -148,6 +152,7 @@ export interface MsigDetail {
   receive?: MsigReceive;
   // The key set's 16 words, present once the key set is settled.
   keySetFingerprint?: string[];
+  setupExpiresAt?: number;
 }
 
 export interface MsigPendingItem {
@@ -161,6 +166,7 @@ export interface MsigPendingItem {
   needsSwitch: boolean;
   kind: 'invite' | 'resume' | 'activate' | 'confirm';
   proposedPeers?: MsigRosterPeer[];
+  transport?: 'manual' | '';
 }
 
 export interface MsigInvitee {
@@ -229,19 +235,23 @@ export const msigFrameTypeLabel = (type: string): string => {
     case 'decline':
       return 'Decline';
     case 'roster':
-      return 'Key roster';
+      return 'Key set';
     case 'ready':
-      return 'Ready confirmation';
+      return 'Key set confirmation';
+    case 'attest_set':
+      return "Everyone's confirmations";
     case 'invite_cancel':
       return 'Cancellation';
     case 'sign_req':
-      return 'Signing request';
+      return 'Payment request';
     case 'sig':
       return 'Signature';
     case 'sig_decline':
-      return 'Signing refusal';
+      return 'Payment refusal';
     case 'broadcast':
-      return 'Broadcast notice';
+      return 'Payment sent notice';
+    case 'abort':
+      return 'Payment withdrawal';
     default:
       return type;
   }
@@ -266,6 +276,11 @@ export const confirmMsigRoster = async (id: string, passphrase: string): Promise
 export const freshMsigAddress = async (id: string): Promise<MsigReceive> => {
   const { data } = await api.post<MsigReceive>('/msig/receive', { id });
   return { ...data, gapExhausted: false };
+};
+
+// hideMsigWallet clears an ended setup from the list, or brings it back.
+export const hideMsigWallet = async (id: string, hidden: boolean): Promise<void> => {
+  await api.post('/msig/hide', { id, hidden });
 };
 
 export const declineMsigInvite = async (id: string, reason?: string): Promise<void> => {
@@ -383,58 +398,83 @@ export const msigHopLabel = (state: string): string => {
       return 'Declined';
     case 'timeout':
       return 'No answer';
-    case 'skipped':
-      return 'Skipped';
     default:
       return state;
   }
 };
 
-// Status labels shared by the list, banner and detail screens.
-export const msigStatusLabel = (status: string): string => {
+// Status labels shared by the list, banner and detail screens. needsSwitch
+// marks a record whose wallet is not the active one.
+export const msigStatusLabel = (status: string, { needsSwitch = false } = {}): string => {
   switch (status) {
     case 'inviting':
-      return 'Waiting for cosigners';
+      return 'Waiting for cosigners to join';
     case 'reviewing':
-      return 'Review the cosigners';
+      return 'Review and sign';
     case 'activating':
-      return 'Activating';
+      return 'Waiting for cosigners to confirm';
     case 'active':
       return 'Active';
     case 'invited':
       return 'Invitation received';
     case 'accepted':
-      return 'Waiting for the roster';
+      return 'Waiting for the key set';
     case 'confirming':
-      return 'Confirm the cosigners';
+      return 'Compare and confirm';
     case 'attested':
       return 'Waiting for the other cosigners';
     case 'pending_import':
-      return 'Switch wallet to finish';
+      return needsSwitch ? 'Switch wallet to finish' : 'Finishing setup';
     case 'declined':
       return 'Declined';
     case 'failed':
-      return 'Failed';
+      return 'Ended';
     default:
       return status;
   }
 };
 
-export const msigPeerLabel = (state: string): string => {
-  switch (state) {
-    case 'invited':
-      return 'Invited';
-    case 'accepted':
-      return 'Key received';
-    case 'roster_sent':
-      return 'Roster sent';
-    case 'ready':
-      return 'Key confirmed';
-    case 'declined':
-      return 'Declined';
-    default:
-      return state;
+// msigMemberState says how far a member is: it declined, signed the key set,
+// gave its key, or has only been invited.
+export const msigMemberState = (member: { state?: string; xpub?: string; attestSig?: string }): string => {
+  if (member.state === 'declined') return 'Declined';
+  if (member.attestSig) return 'Confirmed';
+  if (member.xpub) return 'Joined';
+  return 'Invited';
+};
+
+// msigWaitingFor lists the messages this member expects back and from whom,
+// read from the setup status, each cosigner's progress and payment requests.
+export const msigWaitingFor = (wallet: MsigWallet): { uid: string; name: string; what: string }[] => {
+  const out: { uid: string; name: string; what: string }[] = [];
+  const peers = wallet.peers ?? [];
+  if (wallet.role === 'initiator') {
+    if (wallet.status === 'inviting') {
+      for (const p of peers.filter((q) => !q.xpub && q.state !== 'declined')) {
+        out.push({ uid: p.uid, name: msigMemberName(p), what: 'their acceptance' });
+      }
+    }
+    if (wallet.status === 'activating') {
+      for (const p of peers.filter((q) => !q.attestSig)) {
+        out.push({ uid: p.uid, name: msigMemberName(p), what: 'their key set confirmation' });
+      }
+    }
+  } else {
+    const initiator = peers.find((p) => p.uid === wallet.initiatorUid) ?? peers[0];
+    if (initiator && wallet.status === 'accepted') {
+      out.push({ uid: initiator.uid, name: msigMemberName(initiator), what: 'the key set' });
+    }
+    if (initiator && wallet.status === 'attested') {
+      out.push({ uid: initiator.uid, name: msigMemberName(initiator), what: "everyone's confirmations" });
+    }
   }
+  for (const p of Object.values(wallet.proposals ?? {})) {
+    if (p.role !== 'initiator' || p.status !== 'collecting') continue;
+    for (const h of (p.queue ?? []).filter((q) => q.state === 'sent')) {
+      out.push({ uid: h.uid, name: msigMemberName(h), what: 'their answer to a payment request' });
+    }
+  }
+  return out;
 };
 
 // msigTone picks the badge tone for a shared wallet or payment status.

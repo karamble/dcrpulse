@@ -2,14 +2,16 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, QrCode, RefreshCw, Users, Wallet, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ArrowLeft, Download, ListChecks, QrCode, RefreshCw, Users, Wallet, XCircle } from 'lucide-react';
 import { KeyEnds } from '../../AddressGroups';
 import { ConfirmRosterCard } from './ConfirmRosterCard';
 import { CoordinationCard } from './CoordinationCard';
+import { InviteActions } from './InviteActions';
 import { KeySetFingerprint } from './KeySetFingerprint';
 import { ReceiveCard } from './ReceiveCard';
+import { SetupProgress } from './SetupProgress';
 import { useMsigEvents } from './useMsigEvents';
 import {
   MsigDetail,
@@ -18,7 +20,7 @@ import {
   getMsigDetail,
   msigFailReason,
   msigMemberName,
-  msigPeerLabel,
+  msigMemberState,
   msigStatusLabel,
   refreshMsig,
 } from '../../../services/msigApi';
@@ -29,6 +31,7 @@ import { ProposalList } from './ProposalList';
 import { formatAtoms, formatAtomsDcr, toDcr } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
+import { toYMDTime } from '../../../utils/date';
 import { Alert } from '../../common/Alert';
 import { BigAmount } from '../../common/BigAmount';
 import { CardHeader } from '../../common/CardHeader';
@@ -48,6 +51,7 @@ export const SharedWalletDetailPage = () => {
   // Bumped by Refresh so the Coordination card reloads its hand-over list too.
   const [refreshKey, setRefreshKey] = useState(0);
   const [brReady, setBrReady] = useState(true);
+  const { hash } = useLocation();
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +63,13 @@ export const SharedWalletDetailPage = () => {
   }, [id]);
 
   useMsigEvents(load, { pollMs: 30_000 });
+
+  // A link to a card on this page, such as #coordination, scrolls to it once loaded.
+  const loaded = detail !== null;
+  useEffect(() => {
+    if (!loaded || !hash) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
+  }, [hash, loaded]);
 
   // Only the active wallet's Bison Relay identity is online, so the relay is
   // checked for a relay-coordinated wallet of the active wallet that is still live.
@@ -133,6 +144,7 @@ export const SharedWalletDetailPage = () => {
   // Signing, receiving and paying all need this record's own wallet to be the active one.
   const canAct = detail.isActiveWallet;
   const checkpoint = rec.status === 'reviewing' || rec.status === 'confirming';
+  const ended = rec.status === 'failed' || rec.status === 'declined';
   const fingerprint = detail.keySetFingerprint ?? [];
   const proposals = Object.values(rec.proposals ?? {}).sort((a, b) => b.createdAt - a.createdAt);
 
@@ -149,7 +161,7 @@ export const SharedWalletDetailPage = () => {
         <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold truncate">{rec.label}</h1>
           <p className="text-sm text-muted-foreground">
-            {rec.m} of {rec.n} signatures - {msigStatusLabel(rec.status)}
+            {rec.m} of {rec.n} signatures - {msigStatusLabel(rec.status, { needsSwitch: !canAct })}
           </p>
         </div>
         <button
@@ -296,17 +308,27 @@ export const SharedWalletDetailPage = () => {
         </div>
       )}
 
-      {checkpoint && (
-        <ConfirmRosterCard rec={rec} fingerprint={fingerprint} canAct={canAct} onDone={load} />
-      )}
-
-      {!active && !checkpoint && (
-        <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
+      {!active && !ended && (
+        <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
+          <CardHeader icon={ListChecks} title="Setup" as="h2" />
+          <SetupProgress rec={rec} canAct={canAct} />
+          {rec.status === 'invited' && canAct && (
+            <InviteActions tempId={rec.tempId} manual={rec.transport === 'manual'} onChanged={load} />
+          )}
+          {detail.setupExpiresAt ? (
+            <p className="text-xs text-muted-foreground">
+              Setup must finish by {toYMDTime(detail.setupExpiresAt * 1000)}.
+            </p>
+          ) : null}
           <p className="text-sm text-muted-foreground">
             Receive addresses appear once every cosigner has confirmed their key. Do not
             send funds before then.
           </p>
         </div>
+      )}
+
+      {checkpoint && (
+        <ConfirmRosterCard rec={rec} fingerprint={fingerprint} canAct={canAct} onDone={load} />
       )}
 
       {active && canAct && (
@@ -320,8 +342,10 @@ export const SharedWalletDetailPage = () => {
         </div>
       )}
 
-      {rec.transport === 'manual' && !['declined', 'failed', 'cancelled'].includes(rec.status) && (
-        <CoordinationCard wallet={rec} refreshKey={refreshKey} onChanged={load} />
+      {rec.transport === 'manual' && !ended && (
+        <div id="coordination" className="scroll-mt-4">
+          <CoordinationCard wallet={rec} refreshKey={refreshKey} onChanged={load} />
+        </div>
       )}
 
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
@@ -329,7 +353,10 @@ export const SharedWalletDetailPage = () => {
         <ul className="space-y-2 text-sm">
           <li className="flex items-center justify-between gap-3 py-2 border-b border-border/50">
             <span className="min-w-0">
-              <span className="block truncate">You</span>
+              <span className="block truncate">
+                You
+                {rec.role === 'initiator' && <span className="text-muted-foreground"> (initiator)</span>}
+              </span>
               {rec.ownHd && (
                 <span className="block text-xs text-muted-foreground truncate">
                   <KeyEnds value={rec.ownHd.xpub} />
@@ -337,13 +364,16 @@ export const SharedWalletDetailPage = () => {
               )}
             </span>
             <span className="text-xs text-muted-foreground whitespace-nowrap">
-              {rec.role === 'initiator' ? 'Initiator' : 'Cosigner'}
+              {msigMemberState({ xpub: rec.ownHd?.xpub, attestSig: rec.ownAttest })}
             </span>
           </li>
           {rec.peers.map((p) => (
             <li key={p.uid} className="flex items-center justify-between gap-3 py-2 border-b border-border/50 last:border-0">
               <span className="min-w-0">
-                <span className="block truncate">{msigMemberName(p)}</span>
+                <span className="block truncate">
+                  {msigMemberName(p)}
+                  {p.uid === rec.initiatorUid && <span className="text-muted-foreground"> (initiator)</span>}
+                </span>
                 {p.xpub ? (
                   <span className="block text-xs text-muted-foreground truncate">
                     <KeyEnds value={p.xpub} />
@@ -355,7 +385,7 @@ export const SharedWalletDetailPage = () => {
                 )}
               </span>
               <span className="text-xs text-muted-foreground whitespace-nowrap">
-                {msigPeerLabel(p.state)}
+                {msigMemberState(p)}
                 {p.reason ? ` - ${p.reason}` : ''}
               </span>
             </li>

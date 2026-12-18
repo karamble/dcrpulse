@@ -17,12 +17,27 @@ import (
 	"dcrpulse/internal/utils"
 )
 
+// Shared wallet lookups and the list flag; tests stand in for them.
+var (
+	msigListWallets = msig.ListForActiveWallet
+	msigSetHidden   = msig.SetHidden
+)
+
+// msigSetupExpiresAt is when a record still in setup fails by clock, in unix
+// seconds, or 0 when it never will.
+func msigSetupExpiresAt(rec *msig.WalletRecord) int64 {
+	if deadline, ok := msig.SetupDeadline(rec); ok {
+		return deadline.Unix()
+	}
+	return 0
+}
+
 // MsigWalletsHandler lists the active wallet's shared-wallet records
 // with a best-effort balance for each active one.
 func MsigWalletsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	walletName, wallets, err := msig.ListForActiveWallet(ctx)
+	walletName, wallets, err := msigListWallets(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
@@ -33,10 +48,11 @@ func MsigWalletsHandler(w http.ResponseWriter, r *http.Request) {
 		// KeySetFingerprint hashes the signed roster digest, so every
 		// node of the same wallet renders the same words.
 		KeySetFingerprint []string `json:"keySetFingerprint,omitempty"`
+		SetupExpiresAt    int64    `json:"setupExpiresAt,omitempty"`
 	}
 	entries := make([]walletEntry, 0, len(wallets))
 	for _, rec := range wallets {
-		entry := walletEntry{WalletRecord: rec}
+		entry := walletEntry{WalletRecord: rec, SetupExpiresAt: msigSetupExpiresAt(rec)}
 		if rec.RosterDigest != "" {
 			entry.KeySetFingerprint = msig.KeySetFingerprint(rec.RosterDigest)
 		}
@@ -176,6 +192,26 @@ func MsigCancelHandler(w http.ResponseWriter, r *http.Request) {
 // msigDetail looks up one shared wallet record; tests stand in for it.
 var msigDetail = msig.Detail
 
+// MsigHideHandler clears an ended setup from the shared wallet list, or
+// brings it back.
+func MsigHideHandler(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID     string `json:"id"`
+		Hidden bool   `json:"hidden"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := msigSetHidden(ctx, req.ID, req.Hidden); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // MsigDetailHandler returns one record with live balance data when the
 // owning wallet is active and the shared address is watched.
 func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +242,8 @@ func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
 		// KeySetFingerprint is the same 16 words the list shows, so the
 		// confirm step can be compared on every member's screen.
 		KeySetFingerprint []string `json:"keySetFingerprint,omitempty"`
-	}{Record: rec, WalletName: walletName, IsActiveWallet: isActive}
+		SetupExpiresAt    int64    `json:"setupExpiresAt,omitempty"`
+	}{Record: rec, WalletName: walletName, IsActiveWallet: isActive, SetupExpiresAt: msigSetupExpiresAt(rec)}
 	if rec.RosterDigest != "" {
 		resp.KeySetFingerprint = msig.KeySetFingerprint(rec.RosterDigest)
 	}

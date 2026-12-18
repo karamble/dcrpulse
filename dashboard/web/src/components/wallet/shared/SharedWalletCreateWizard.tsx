@@ -2,8 +2,8 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Users } from 'lucide-react';
 import {
   BisonrelayContact,
@@ -22,6 +22,13 @@ import { shorten } from '../../../utils/text';
 
 type Step = 'scheme' | 'cosigners' | 'review';
 
+const stepTitles: Record<Step, string> = {
+  scheme: 'Name and coordination',
+  cosigners: 'Cosigners',
+  review: 'Signatures and review',
+};
+const stepOrder: Step[] = ['scheme', 'cosigners', 'review'];
+
 // SharedWalletCreateWizard collects the scheme and the cosigners, then
 // sends the invites. The wallet passphrase creates a dedicated account
 // whose extended public key is this wallet's contribution.
@@ -33,7 +40,10 @@ export const SharedWalletCreateWizard = ({
   onCreated: () => void;
 }) => {
   const ids = { title: useId(), name: useId(), required: useId(), transport: useId() };
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>('scheme');
+  const stepHeading = useRef<HTMLHeadingElement | null>(null);
+  const firstStep = useRef(true);
   const [label, setLabel] = useState('');
   const [required, setRequired] = useState(2);
   const [transport, setTransport] = useState<'' | 'manual'>('');
@@ -88,10 +98,21 @@ export const SharedWalletCreateWizard = ({
   const cleanLabels = labels.map((l) => l.trim()).filter((l) => l.length > 0);
   const labelsUnique = new Set(cleanLabels.map((l) => l.toLowerCase())).size === cleanLabels.length;
   const total = (manual ? cleanLabels.length : selected.size) + 1;
-  const schemeValid = label.trim().length > 0 && label.length <= 64 && required >= 1;
+  // The threshold never exceeds the members picked, however many are removed later.
+  const m = Math.min(Math.max(required, 1), total);
+  const schemeValid = label.trim().length > 0 && label.length <= 64;
   const cosignersValid = manual
-    ? cleanLabels.length >= 1 && labelsUnique && total <= 8 && required <= total
-    : selected.size >= 1 && total <= 8 && required <= total;
+    ? cleanLabels.length >= 1 && labelsUnique && total <= 8
+    : selected.size >= 1 && total <= 8;
+
+  // Each step change moves focus to its heading, so a screen reader announces it.
+  useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    stepHeading.current?.focus();
+  }, [step]);
 
   const invitees: MsigInvitee[] = useMemo(
     () =>
@@ -115,10 +136,11 @@ export const SharedWalletCreateWizard = ({
   const submit = async (passphrase: string) => {
     setErr(null);
     try {
-      await createMsigWallet(label.trim(), required, invitees, transport, passphrase);
+      const rec = await createMsigWallet(label.trim(), m, invitees, transport, passphrase);
       setAskPass(false);
       onCreated();
       onClose();
+      navigate(`/wallet/shared/${encodeURIComponent(rec.tempId)}${manual ? '#coordination' : ''}`);
     } catch (e: any) {
       setErr(apiError(e, 'Could not send the invitations'));
       throw e;
@@ -141,6 +163,9 @@ export const SharedWalletCreateWizard = ({
         />
 
         <div className="p-6 space-y-5">
+          <h3 ref={stepHeading} tabIndex={-1} className="text-base font-semibold focus:outline-none">
+            Step {stepOrder.indexOf(step) + 1} of 3: {stepTitles[step]}
+          </h3>
           {step === 'scheme' && (
             <>
               <div>
@@ -156,23 +181,6 @@ export const SharedWalletCreateWizard = ({
                   placeholder="Team treasury"
                   className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
                 />
-              </div>
-              <div>
-                <label htmlFor={ids.required} className="block text-sm font-medium mb-1">
-                  Signatures required
-                </label>
-                <input
-                  id={ids.required}
-                  type="number"
-                  min={1}
-                  max={8}
-                  value={required}
-                  onChange={(e) => setRequired(Math.max(1, Math.min(8, Number(e.target.value) || 1)))}
-                  className="w-32 px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  How many cosigners must approve each payment. You pick the participants next.
-                </p>
               </div>
               <div>
                 <p id={ids.transport} className="block text-sm font-medium mb-1">
@@ -277,10 +285,8 @@ export const SharedWalletCreateWizard = ({
                 <p className="text-xs text-destructive">Every cosigner needs a distinct name.</p>
               )}
               <p className="text-sm">
-                Scheme: <span className="font-semibold">{required} of {total}</span> keys
-                {required > total && (
-                  <span className="text-destructive"> (add more cosigners)</span>
-                )}
+                <span className="font-semibold">{total} members</span>: you and {total - 1} cosigner
+                {total - 1 === 1 ? '' : 's'}. You choose how many must sign in the next step.
               </p>
             </>
           )}
@@ -340,36 +346,80 @@ export const SharedWalletCreateWizard = ({
                 </div>
               )}
               <p className="text-sm">
-                Scheme: <span className="font-semibold">{required} of {total}</span> keys
-                {required > total && (
-                  <span className="text-destructive"> (pick more cosigners)</span>
-                )}
-                {total >= 8 && (
-                  <span className="text-muted-foreground"> (8 participants is the maximum)</span>
-                )}
+                <span className="font-semibold">{total} members</span>: you and {total - 1} cosigner
+                {total - 1 === 1 ? '' : 's'}. You choose how many must sign in the next step.
+                {total >= 8 && <span className="text-muted-foreground"> (8 members is the maximum)</span>}
               </p>
             </>
           )}
 
           {step === 'review' && (
             <>
-              <div className="p-4 rounded-lg bg-background border border-border/50 space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Name</span>
-                  <span className="font-medium">{label}</span>
+              <div>
+                <p id={ids.required} className="text-sm font-medium mb-2">
+                  Signatures required
+                </p>
+                <div role="radiogroup" aria-labelledby={ids.required} className="flex flex-wrap gap-2">
+                  {Array.from({ length: total }, (_, i) => i + 1).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={m === k}
+                      onClick={() => setRequired(k)}
+                      className={`h-9 min-w-9 px-3 rounded-lg border text-sm font-semibold ${
+                        m === k ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-muted/30'
+                      }`}
+                    >
+                      {k}
+                    </button>
+                  ))}
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Scheme</span>
-                  <span className="font-medium">{required} of {total}</span>
+                <p className="text-sm mt-2">
+                  Any {m} of {total} members can spend.
+                </p>
+              </div>
+              {m === 1 && (
+                <Alert tone="warning">
+                  Any one member can spend alone. Pick at least 2 to require agreement.
+                </Alert>
+              )}
+              {m === total && (
+                <Alert tone="warning">
+                  Every member must sign. If one member loses their key or stops answering, the funds
+                  cannot be spent.
+                </Alert>
+              )}
+              <div className="p-4 rounded-lg bg-background border border-border/50 space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Name</span>
+                  <span className="font-medium truncate">{label}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Coordination</span>
+                  <span className="font-medium">{manual ? 'Manual exchange' : 'Bison Relay'}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Cosigners</span>
+                  <span className="text-muted-foreground">Members</span>
                   <ul className="mt-1 space-y-1">
+                    <li>You</li>
                     {invitees.map((p) => (
                       <li key={p.uid || p.nick} className="truncate">{p.nick}</li>
                     ))}
                   </ul>
                 </div>
+              </div>
+              <div className="text-sm space-y-1">
+                <p className="font-medium">What happens next</p>
+                <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+                  <li>
+                    {manual
+                      ? 'You hand each cosigner their invitation, and they accept.'
+                      : 'Each cosigner accepts.'}
+                  </li>
+                  <li>You check their keys and sign.</li>
+                  <li>Everyone compares the 16-word fingerprint and confirms.</li>
+                </ol>
               </div>
               <p className="text-xs text-muted-foreground">
                 {manual
