@@ -10,6 +10,10 @@ decred:
   gap_limit: 20
   txindex_enabled: true
   ln_testnet: false
+  allowed_hosts: truenas.lan
+  additional_envs:
+    - name: DCRPULSE_LOG_LEVEL
+      value: debug
 
 network:
   web_port:

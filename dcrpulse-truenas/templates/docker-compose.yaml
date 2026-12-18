@@ -135,6 +135,9 @@
 {% do dashboard.set_grace_period(90) %}
 {% do dashboard.healthcheck.disable() %}
 {% do dashboard.environment.add_env("PORT", values.consts.dashboard_port) %}
+{% if values.decred.allowed_hosts %}
+  {% do dashboard.environment.add_env("DASHBOARD_ALLOWED_HOSTS", values.decred.allowed_hosts) %}
+{% endif %}
 {% do dashboard.environment.add_env("MCP_ENABLE", "false") %}
 {% do dashboard.environment.add_env("MCP_BIND", "0.0.0.0") %}
 {% do dashboard.environment.add_env("MCP_PORT", values.consts.mcp_agents_port) %}
@@ -163,6 +166,7 @@
 {% do dashboard.environment.add_env("DCRDEX_RPC_USER", values.decred.rpc_user) %}
 {% do dashboard.environment.add_env("DCRDEX_RPC_PASS", values.decred.rpc_password) %}
 {% do dashboard.environment.add_env("DCRDEX_WS_PORT", values.consts.dcrdex_ws_port) %}
+{% do dashboard.environment.add_user_envs(values.decred.additional_envs) %}
 {% do dashboard.add_storage(values.consts.app_data_dir, values.storage.data) %}
 {% do dashboard.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
 {% do dashboard.add_storage(values.consts.brclientd_dir, brclientd_ro) %}
