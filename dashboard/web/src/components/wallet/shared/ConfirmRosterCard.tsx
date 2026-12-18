@@ -53,12 +53,14 @@ export const ConfirmRosterCard = ({
     })),
   ];
 
+  // Cosigners compare the words; the initiator signs first, before anyone has them.
+  const compares = !isInitiator;
   const copy = isInitiator
     ? {
-        title: "Check the cosigners' keys",
-        body: 'Everyone has joined. Ask each cosigner to read out the start and end of their key from their own screen, and check it matches their line below.',
-        note: 'After you sign, each cosigner sees these same 16 words and compares them with the others. Keep this page open so you can read them out.',
-        check: "I checked each cosigner's key with them.",
+        title: 'Sign the key set',
+        body: 'Everyone has joined. Check the keys below, then sign the key set. Your cosigners get it once you sign, and everyone then compares its 16-word fingerprint before the wallet can receive funds.',
+        note: '',
+        check: '',
         button: 'Sign the key set',
       }
     : {
@@ -104,19 +106,20 @@ export const ConfirmRosterCard = ({
         ))}
       </ul>
 
-      {hasWords ? (
-        <KeySetFingerprint words={words} note={copy.note} />
-      ) : (
-        <Alert tone="warning">
-          The 16-word fingerprint did not load. Refresh the page before you confirm.
-        </Alert>
-      )}
+      {compares &&
+        (hasWords ? (
+          <KeySetFingerprint words={words} note={copy.note} />
+        ) : (
+          <Alert tone="warning">
+            The 16-word fingerprint did not load. Refresh the page before you confirm.
+          </Alert>
+        ))}
 
       {err && <Alert tone="error">{err}</Alert>}
 
       {canAct && (
         <>
-          {hasWords && (
+          {compares && hasWords && (
             <label htmlFor={checkId} className="flex items-start gap-2 text-sm">
               <input
                 id={checkId}
@@ -131,7 +134,7 @@ export const ConfirmRosterCard = ({
           <button
             type="button"
             onClick={() => setOpen(true)}
-            disabled={!hasWords || !checked}
+            disabled={compares && (!hasWords || !checked)}
             className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {copy.button}

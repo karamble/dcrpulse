@@ -126,10 +126,25 @@ describe('SharedWalletDetailPage on its own wallet', () => {
     expect(screen.queryByRole('link', { name: 'Switch wallet' })).toBeNull();
   });
 
-  it('keeps the words on screen once signed, for cosigners still comparing', async () => {
+  it('keeps the words on screen once signed, to compare while the setup finishes', async () => {
     show('attested', true);
-    expect(await screen.findByText('Read these words out when a cosigner asks to compare.')).toBeTruthy();
+    expect(
+      await screen.findByText('Compare these words with every cosigner now. They must match word for word.'),
+    ).toBeTruthy();
     expect(screen.getByText('artist')).toBeTruthy();
+  });
+
+  it('asks the initiator to compare the words right after signing', async () => {
+    show('activating', true);
+    expect(
+      await screen.findByText('Compare these words with every cosigner now. They must match word for word.'),
+    ).toBeTruthy();
+  });
+
+  it('keeps the words to read out once the wallet is active', async () => {
+    show('active', true);
+    expect(await screen.findByText('Read these words out when a cosigner asks to compare.')).toBeTruthy();
+    expect(screen.queryByText(/Compare these words with every cosigner now/)).toBeNull();
   });
 });
 

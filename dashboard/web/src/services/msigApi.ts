@@ -67,8 +67,11 @@ export interface MsigProposal {
   rawTx: string;
   sigCount: number;
   signedBy?: Record<string, boolean>;
-  inputs: MsigProposalInput[];
-  outputs: MsigProposalOutput[];
+  // inputs and outputs are absent on a payment known only from its sent notice.
+  inputs?: MsigProposalInput[] | null;
+  outputs?: MsigProposalOutput[] | null;
+  // noticeOnly marks a payment this member was not asked to approve.
+  noticeOnly?: boolean;
   feeAtoms: number;
   note?: string;
   reason?: string;

@@ -231,3 +231,27 @@ describe('ProposalList order and tracking', () => {
     expect(screen.getByText('You cancelled this payment.')).toBeTruthy();
   });
 });
+
+describe('ProposalList payments this member only heard were sent', () => {
+  const notice = (status: string) =>
+    proposal({
+      status, noticeOnly: true, inputs: null, outputs: null, rawTx: '', sigCount: 0, feeAtoms: 0,
+      fromNick: 'bob', note: undefined,
+    });
+
+  it('shows a sent payment without its details instead of failing', () => {
+    const p = notice('broadcast');
+    renderList(p);
+    expect(screen.getByText('Payment sent by bob')).toBeTruthy();
+    expect(screen.getByText(/You were not asked to approve this payment/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: p.txid }).getAttribute('href')).toBe(`/explorer/tx/${p.txid}`);
+    expect(screen.queryByText(/signatures - fee/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('lists a notice next to a payment this member signed', () => {
+    renderList([notice('confirmed'), proposal({ status: 'broadcast', role: 'cosigner' })]);
+    expect(screen.getByText('Payment sent by bob')).toBeTruthy();
+    expect(screen.getByLabelText(recipient)).toBeTruthy();
+  });
+});

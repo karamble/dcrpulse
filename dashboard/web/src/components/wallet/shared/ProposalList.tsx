@@ -49,8 +49,9 @@ const SummaryRow = ({ label, children }: { label: string; children: ReactNode })
 // ApprovalSummary is everything the approver signs: each output whole, the fee
 // and what the payment takes from the shared funds.
 const ApprovalSummary = ({ p, m }: { p: MsigProposal; m: number }) => {
-  const recipients = p.outputs.filter((o) => !o.isChange);
-  const change = p.outputs.filter((o) => o.isChange);
+  const outputs = p.outputs ?? [];
+  const recipients = outputs.filter((o) => !o.isChange);
+  const change = outputs.filter((o) => o.isChange);
   const spent = (p.inputs ?? []).reduce((sum, i) => sum + i.atoms, 0);
   const signature = p.sigCount + 1;
   return (
@@ -114,6 +115,27 @@ const expiryLine = (p: MsigProposal, chain: MsigChain): string | null => {
   if (left <= 0) return `Expired at block ${p.expiryHeight}.`;
   return `Expires at block ${p.expiryHeight}, in about ${formatDuration(left * chain.blockSeconds)}.`;
 };
+
+// NoticeCard is a payment this member only heard was sent: its amounts and
+// addresses are known to the members who signed, and to the chain.
+const NoticeCard = ({ p }: { p: MsigProposal }) => (
+  <div className="p-5 rounded-xl bg-gradient-card border border-border/50 space-y-3">
+    <div className="flex items-start justify-between gap-3 flex-wrap">
+      <div className="min-w-0">
+        <p className="font-semibold">Payment sent by {p.fromNick || 'a cosigner'}</p>
+        <p className="text-xs text-muted-foreground">
+          You were not asked to approve this payment. Its details are on the chain.
+        </p>
+      </div>
+      <StatusBadge tone={msigTone(p.status)}>{msigProposalLabel(p.status)}</StatusBadge>
+    </div>
+    <p className="text-[10px] font-mono text-muted-foreground break-all">
+      <Link to={`/explorer/tx/${p.txid}`} className="hover:text-primary">
+        {p.txid}
+      </Link>
+    </p>
+  </div>
+);
 
 // ProposalList renders every payment of a shared wallet, with the review
 // and approval controls for requests waiting on this node.
@@ -191,9 +213,11 @@ export const ProposalList = ({
   const nowSecs = Math.floor(Date.now() / 1000);
 
   const card = (p: MsigProposal) => {
-    const payments = p.outputs.filter((o) => !o.isChange);
+    if (p.noticeOnly) return <NoticeCard key={p.txid} p={p} />;
+    const outputs = p.outputs ?? [];
+    const payments = outputs.filter((o) => !o.isChange);
     const total = payments.reduce((sum, o) => sum + o.atoms, 0);
-    const change = p.outputs.filter((o) => o.isChange).reduce((sum, o) => sum + o.atoms, 0);
+    const change = outputs.filter((o) => o.isChange).reduce((sum, o) => sum + o.atoms, 0);
     const spent = (p.inputs ?? []).reduce((sum, i) => sum + i.atoms, 0);
     const note = msigProposalNote(p.status);
     const reason = msigPaymentReason(p);
@@ -230,9 +254,9 @@ export const ProposalList = ({
           </p>
         )}
 
-        {p.outputs.length > 0 && (
+        {outputs.length > 0 && (
           <ul className="text-xs space-y-2">
-            {p.outputs.map((o, i) => (
+            {outputs.map((o, i) => (
               <li key={`${o.address}-${i}`} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0">
                   {o.isChange && <span className="block text-muted-foreground">Change, back to this wallet</span>}

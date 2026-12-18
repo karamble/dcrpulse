@@ -73,15 +73,21 @@ describe('ConfirmRosterCard copy per role', () => {
     expect(note).toContain('The words are not a seed. Never type them anywhere.');
   });
 
-  it('asks the initiator to check keys, since cosigners see the words only after it signs', () => {
+  it('lets the initiator sign at once, since cosigners get the words only after it signs', () => {
     renderCard('reviewing', words);
-    expect(screen.getByText("Check the cosigners' keys")).toBeTruthy();
-    expect(screen.getByText(/After you sign, each cosigner sees these same 16 words/)).toBeTruthy();
-    expect(screen.queryByText(/I compared all 16 words/)).toBeNull();
+    expect(screen.getByText(/Your cosigners get it once you sign, and everyone then compares/)).toBeTruthy();
+    expect(screen.queryByText('aardvark')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
     const button = screen.getByRole('button', { name: 'Sign the key set' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("I checked each cosigner's key with them."));
     expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Sign the key set' })).toBeTruthy();
+  });
+
+  it('does not hold the initiator back when the words are missing', () => {
+    renderCard('reviewing', undefined);
+    expect(screen.queryByText(/fingerprint did not load/)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Sign the key set' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows the words but no way to sign while another wallet is active', () => {

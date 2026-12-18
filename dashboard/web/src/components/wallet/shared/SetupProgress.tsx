@@ -44,7 +44,12 @@ const stepsFor = (rec: MsigWallet, canAct: boolean): { steps: Step[]; current: n
         },
         {
           title: 'Cosigners compare and confirm',
-          detail: current === 3 && unconfirmed.length > 0 ? `Waiting for ${names(unconfirmed)}.` : undefined,
+          detail:
+            current === 3
+              ? `Compare the 16 words below with every cosigner.${
+                  unconfirmed.length > 0 ? ` Waiting for ${names(unconfirmed)}.` : ''
+                }`
+              : undefined,
         },
         { title: 'Ready to receive' },
       ],

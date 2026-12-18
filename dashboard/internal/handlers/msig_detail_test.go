@@ -161,3 +161,27 @@ func TestMsigHidePassesTheFlagAndReportsRefusals(t *testing.T) {
 		t.Errorf("refused hide: status %d, want 400", rec.Code)
 	}
 }
+
+func TestMsigDetailListsNoticeOnlyPaymentsWithEmptyOutputs(t *testing.T) {
+	stubMsigDetail(t, &msig.WalletRecord{
+		TempID: "round", Label: "shared", M: 2, N: 3, Status: msig.StatusActive, Role: msig.RoleCosigner,
+		Proposals: map[string]*msig.Proposal{
+			"notice": {TxID: "notice", Role: msig.RoleCosigner, Status: msig.ProposalBroadcast, NoticeOnly: true},
+			"signed": {TxID: "signed", Role: msig.RoleCosigner, Status: msig.ProposalBroadcast,
+				Outputs: []msig.ProposalOutput{{Address: "DsRecipient", Atoms: 5}}},
+		},
+	})
+	var record struct {
+		Proposals map[string]map[string]json.RawMessage `json:"proposals"`
+	}
+	if err := json.Unmarshal(getMsigDetail(t)["record"], &record); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	notice := record.Proposals["notice"]
+	if string(notice["inputs"]) != "[]" || string(notice["outputs"]) != "[]" {
+		t.Errorf("notice-only payment sends inputs %s and outputs %s, want empty lists", notice["inputs"], notice["outputs"])
+	}
+	if !strings.Contains(string(record.Proposals["signed"]["outputs"]), "DsRecipient") {
+		t.Errorf("a signed payment lost its outputs: %s", record.Proposals["signed"]["outputs"])
+	}
+}

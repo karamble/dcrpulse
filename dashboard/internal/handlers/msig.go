@@ -42,10 +42,13 @@ func msigRecipients(req []types.MsigRecipient) ([]msig.Recipient, error) {
 	return recipients, nil
 }
 
-// msigProposalView adds the block its transaction expires at to a proposal.
+// msigProposalView adds the block its transaction expires at to a proposal,
+// and always lists its inputs and outputs, empty for a notice-only payment.
 type msigProposalView struct {
 	*msig.Proposal
-	ExpiryHeight int64 `json:"expiryHeight,omitempty"`
+	Inputs       []msig.ProposalInput  `json:"inputs"`
+	Outputs      []msig.ProposalOutput `json:"outputs"`
+	ExpiryHeight int64                 `json:"expiryHeight,omitempty"`
 }
 
 // msigRecordView is a record whose proposals carry their expiry heights.
@@ -59,7 +62,13 @@ func msigRecordWithExpiry(rec *msig.WalletRecord) msigRecordView {
 	if len(rec.Proposals) > 0 {
 		view.Proposals = make(map[string]msigProposalView, len(rec.Proposals))
 		for txid, p := range rec.Proposals {
-			pv := msigProposalView{Proposal: p}
+			pv := msigProposalView{Proposal: p, Inputs: p.Inputs, Outputs: p.Outputs}
+			if pv.Inputs == nil {
+				pv.Inputs = []msig.ProposalInput{}
+			}
+			if pv.Outputs == nil {
+				pv.Outputs = []msig.ProposalOutput{}
+			}
 			if h, ok := msig.ProposalExpiryHeight(p); ok {
 				pv.ExpiryHeight = h
 			}

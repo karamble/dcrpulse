@@ -47,6 +47,9 @@ export const backupFileName = (label: string): string => {
   return `shared-wallet-${safe || 'wallet'}-backup-card.json`;
 };
 
+// SETTLING are the setup states after this member signed, while the words are compared.
+const SETTLING = new Set(['activating', 'attested', 'pending_import']);
+
 // SharedWalletDetailPage shows one shared wallet: its setup, funds,
 // payments, cosigners and backup card.
 export const SharedWalletDetailPage = () => {
@@ -470,7 +473,16 @@ export const SharedWalletDetailPage = () => {
         </ul>
         {!checkpoint && fingerprint.length > 0 && (
           <div className="mt-4">
-            <KeySetFingerprint words={fingerprint} note="Read these words out when a cosigner asks to compare." />
+            <KeySetFingerprint
+              words={fingerprint}
+              note={
+                active
+                  ? 'Read these words out when a cosigner asks to compare.'
+                  : SETTLING.has(rec.status)
+                    ? 'Compare these words with every cosigner now. They must match word for word.'
+                    : undefined
+              }
+            />
           </div>
         )}
       </div>

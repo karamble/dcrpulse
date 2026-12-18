@@ -50,6 +50,7 @@ describe('SetupProgress for the initiator', () => {
       />,
     );
     expect(current().textContent).toContain('Cosigners compare and confirm');
+    expect(current().textContent).toContain('Compare the 16 words below with every cosigner.');
     expect(current().textContent).toContain('Waiting for carol.');
   });
 });
