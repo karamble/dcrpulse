@@ -145,6 +145,11 @@ func Parse(text string, now time.Time) (*Frame, error) {
 	if now.After(expT.Add(ClockSkewGrace)) {
 		return nil, ErrExpired
 	}
+	// No frame stays valid longer than the longest lifetime a sender gives
+	// one, so the mid journal can forget an id once that has passed.
+	if expT.After(now.Add(ManualTTL + ClockSkewGrace)) {
+		return nil, fmt.Errorf("envelope expiry lies too far ahead")
+	}
 	b64 := strings.Map(func(r rune) rune {
 		switch r {
 		case ' ', '\n', '\r', '\t':

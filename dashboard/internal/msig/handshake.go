@@ -86,6 +86,12 @@ func sendFrame(store *Store, toUID string, msg *Message, fixedMID string) error 
 		}
 		return nil
 	}
+	// Only the active wallet's Bison Relay identity is online; anything
+	// else would go out under the wrong identity, so it waits queued.
+	if store.WalletName() != activeWalletSeam() {
+		msigLog.Infof("%s to %s waits until wallet %q is active", msg.Type, shortUID(toUID), store.WalletName())
+		return nil
+	}
 	deliverOutbox(store, mid, toUID, body)
 	return nil
 }
@@ -203,6 +209,12 @@ func dispatchInbound(msg *Message, frame *Frame, fromUID, fromNick string, now t
 	}
 }
 
+// Open invites this wallet keeps: per sender, and from everyone together.
+const (
+	maxOpenInvitesPerSender = 3
+	maxOpenInvites          = 20
+)
+
 func inboundInvite(ctx context.Context, m *Manager, msg *Message, frame *Frame, fromUID, fromNick, network string, now time.Time, imported bool) {
 	store, err := m.StoreFor(activeWalletSeam())
 	if err != nil {
@@ -246,6 +258,22 @@ func inboundInvite(ctx context.Context, m *Manager, msg *Message, frame *Frame, 
 		msigLog.Warnf("duplicate invite round %s from %s", msg.TempID, fromNick)
 		return
 	}
+	// Open invites are capped per sender and in total, so no contact can
+	// grow this wallet's registry without limit.
+	fromSender, total := 0, 0
+	for _, r := range store.Wallets() {
+		if r.Role != RoleCosigner || r.Status != StatusInvited {
+			continue
+		}
+		total++
+		if r.InitiatorUID == fromUID {
+			fromSender++
+		}
+	}
+	if fromSender >= maxOpenInvitesPerSender || total >= maxOpenInvites {
+		msigLog.Warnf("dropping invite from %s: %d open invites from them, %d in total", fromNick, fromSender, total)
+		return
+	}
 	transport := ""
 	if imported {
 		transport = TransportManual
@@ -275,9 +303,15 @@ func inboundHandshake(ctx context.Context, m *Manager, msg *Message, frame *Fram
 	switch msg.Type {
 	case TypeAccept, TypeDecline, TypeReady:
 		match = func(r *WalletRecord) bool { return r.Role == RoleInitiator }
-	case TypeRoster, TypeInviteCancel, TypeAttestSet:
+	case TypeRoster, TypeInviteCancel:
 		match = func(r *WalletRecord) bool {
 			return r.Role == RoleCosigner && r.InitiatorUID == fromUID
+		}
+	case TypeAttestSet:
+		// The set verifies itself against this node's own roster, so any
+		// member may deliver it, not only an initiator that withholds it.
+		match = func(r *WalletRecord) bool {
+			return r.Role == RoleCosigner && r.peerByUID(fromUID) != nil
 		}
 	}
 	store, rec := m.Route(msg.TempID, match)
@@ -479,11 +513,14 @@ func inboundCancel(store *Store, rec *WalletRecord, fromUID string) {
 	if rec.Role != RoleCosigner || fromUID != rec.InitiatorUID {
 		return
 	}
-	if rec.Terminal() || rec.Status == StatusActive {
+	// A round is only cancelled before its roster: past that, this member
+	// may have signed, and the wallet may be live for everyone else.
+	open := func(r *WalletRecord) bool { return r.Status == StatusInvited || r.Status == StatusAccepted }
+	if !open(rec) {
 		return
 	}
 	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
-		if r.Role != RoleCosigner || r.InitiatorUID != fromUID || r.Terminal() || r.Status == StatusActive {
+		if r.Role != RoleCosigner || r.InitiatorUID != fromUID || !open(r) {
 			return fmt.Errorf("stale cancellation")
 		}
 		r.Status = StatusFailed

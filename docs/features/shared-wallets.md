@@ -76,8 +76,11 @@ Rules:
   the repeat. Implementations emit 16 hex characters.
 - `exp` is the unix second after which the frame is void. Receivers drop
   expired frames without journaling them, allowing 300 seconds of clock
-  skew. Bison Relay queues undelivered messages for about seven days, so
-  a frame can legitimately arrive long after it was sent.
+  skew, and refuse a frame whose `exp` lies more than 30 days (plus the
+  same skew) ahead, the longest lifetime a sender gives a frame. That
+  bound lets a receiver forget a processed mid after 30 days. Bison
+  Relay queues undelivered messages for about seven days, so a frame can
+  legitimately arrive long after it was sent.
 - The payload is base64 of a JSON object. The alphabet is restricted to
   base64 characters plus whitespace so a payload can never smuggle a
   second envelope.
@@ -230,7 +233,11 @@ initiator only, not to each other.
 5. When every `ready` has arrived the initiator is active and fans out
    `attest_set`, the collected signatures. A cosigner verifies the set
    against its own roster digest, requiring one valid signature per key,
-   and only then imports its windows and becomes active.
+   and only then imports its windows and becomes active. The set proves
+   itself, so a cosigner takes it from any member of the round, and each
+   cosigner that turns active passes it on to the other cosigners: an
+   initiator that withholds it from one member cannot strand that
+   member.
 
 A cosigner that has verified a roster holds that roster. It accepts a
 byte-identical one again purely to fill in missing peer identities and,
@@ -273,7 +280,10 @@ The words are not a seed and restore nothing. The confirmation step
 shows them to prompt exactly that comparison, and the wallet hands out
 no receive address until it is done.
 
-A decline, a cancel or an expiry fails the round. Restarting means a new
+A decline, a cancel or an expiry fails the round. A cancel counts only
+before the roster arrives, and a round expires after eight days unless
+this member has already confirmed it: a member that signed may have made
+the wallet live for everyone else, so it never fails by clock. Restarting means a new
 round with a new tempId and a new dedicated account; accounts are never
 reused across rounds. dcrwallet accounts are permanent, so a failed
 round leaves an empty account behind, and a wallet can hold at most on
@@ -376,7 +386,14 @@ only signature scripts may differ between hops.
   membership is per wallet. Frames addressed to a record whose wallet is
   not active are persisted and surfaced as "switch to that wallet";
   steps that need wallet keys - activation, ladder imports, window
-  top-ups - resume automatically after the switch.
+  top-ups - resume automatically after the switch. Frames a wallet sends
+  while it is not active wait in its outbox, and the signing deadlines
+  of its payments do not run out, until it is active again: only the
+  active wallet's Bison Relay identity is online.
+- A contact may hold at most 3 open invites to a wallet, and a wallet at
+  most 20 in total; further invites are dropped. An invite that was
+  never accepted is deleted 7 days after it ended, declined, cancelled
+  or expired; it holds no keys and no account.
 
 ## Registry and backup
 

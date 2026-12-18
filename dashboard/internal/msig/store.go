@@ -40,6 +40,10 @@ const TransportManual = "manual"
 // 7 day delivery horizon so a replayed frame can never look new.
 const seenTTL = 30 * 24 * time.Hour
 
+// journalHorizon is how long a processed mid is kept: past the longest an
+// envelope may stay valid (ManualTTL plus ClockSkewGrace, see Parse).
+const journalHorizon = seenTTL + time.Hour
+
 // Path resolution seams; tests point them at temp directories.
 var (
 	walletDirFn  = config.WalletDir
@@ -333,27 +337,43 @@ type Store struct {
 }
 
 func openStore(path, walletName string) (*Store, error) {
-	s := &Store{path: path, walletName: walletName, data: &storeFile{
-		SchemaVersion: storeSchemaVersion,
-		Wallets:       make(map[string]*WalletRecord),
-		ProcessedMids: make(map[string]int64),
-	}}
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
+	f, migrated, err := readStoreFile(path)
 	if err != nil {
 		return nil, err
 	}
+	s := &Store{path: path, walletName: walletName, data: f}
+	if migrated {
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// readStoreFile decodes msig.json, or an empty registry when there is none,
+// and reports whether it came from an older schema.
+func readStoreFile(path string) (*storeFile, bool, error) {
+	empty := &storeFile{
+		SchemaVersion: storeSchemaVersion,
+		Wallets:       make(map[string]*WalletRecord),
+		ProcessedMids: make(map[string]int64),
+	}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return empty, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
 	if len(raw) == 0 {
-		return s, nil
+		return empty, false, nil
 	}
 	var f storeFile
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("parse %s: %v", path, err)
+		return nil, false, fmt.Errorf("parse %s: %v", path, err)
 	}
 	if f.SchemaVersion > storeSchemaVersion {
-		return nil, fmt.Errorf("%s was written by a newer dcrpulse (schema %d, this build reads %d); upgrade instead of downgrading",
+		return nil, false, fmt.Errorf("%s was written by a newer dcrpulse (schema %d, this build reads %d); upgrade instead of downgrading",
 			path, f.SchemaVersion, storeSchemaVersion)
 	}
 	if f.Wallets == nil {
@@ -367,17 +387,26 @@ func openStore(path, walletName string) (*Store, error) {
 		migrateBroadcastHints(&f, time.Now())
 	}
 	f.SchemaVersion = storeSchemaVersion
-	s.data = &f
-	if migrated {
-		if err := s.saveLocked(); err != nil {
-			return nil, err
-		}
-	}
-	return s, nil
+	return &f, migrated, nil
 }
 
+// writeStoreSeam persists the registry; tests make it fail.
+var writeStoreSeam = atomicWriteJSON
+
+// saveLocked persists the registry. When the write fails, memory goes back
+// to what the file holds, the last state that was saved, so no change that
+// did not persist outlives the failure.
 func (s *Store) saveLocked() error {
-	return atomicWriteJSON(s.path, s.data)
+	err := writeStoreSeam(s.path, s.data)
+	if err == nil {
+		return nil
+	}
+	if f, _, rerr := readStoreFile(s.path); rerr == nil {
+		s.data = f
+	} else {
+		msigLog.Errorf("reload %s after a failed save: %v", s.path, rerr)
+	}
+	return err
 }
 
 // notifyChange, when set, is invoked with a record's stable id after a
@@ -491,10 +520,13 @@ func (s *Store) Proposal(walletID, txid string) (*WalletRecord, *Proposal, bool)
 func (s *Store) UpdateProposal(walletID, txid string, create bool, fn func(*WalletRecord, *Proposal) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.lookupLocked(walletID)
-	if r == nil {
+	live := s.lookupLocked(walletID)
+	if live == nil {
 		return fmt.Errorf("unknown shared wallet %s", walletID)
 	}
+	// The callback works on a copy, which replaces the record only once it
+	// succeeded; an error leaves the record exactly as it was.
+	r := cloneRecord(live)
 	if r.Proposals == nil {
 		r.Proposals = make(map[string]*Proposal)
 	}
@@ -513,6 +545,7 @@ func (s *Store) UpdateProposal(walletID, txid string, create bool, fn func(*Wall
 	now := time.Now().Unix()
 	p.UpdatedAt = now
 	r.UpdatedAt = now
+	s.data.Wallets[live.TempID] = r
 	if err := s.saveLocked(); err != nil {
 		return err
 	}
@@ -576,24 +609,60 @@ func (s *Store) PutWallet(r *WalletRecord) error {
 }
 
 // UpdateWallet mutates the record identified by tempId or address under
-// the store lock. The callback sees the live record; returning an error
-// abandons the mutation without saving.
+// the store lock. The callback works on a copy that replaces the record
+// only when it succeeds; returning an error abandons the mutation.
 func (s *Store) UpdateWallet(id string, fn func(*WalletRecord) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.lookupLocked(id)
-	if r == nil {
+	live := s.lookupLocked(id)
+	if live == nil {
 		return fmt.Errorf("unknown shared wallet %s", id)
 	}
+	r := cloneRecord(live)
 	if err := fn(r); err != nil {
 		return err
 	}
 	r.UpdatedAt = time.Now().Unix()
+	s.data.Wallets[live.TempID] = r
 	if err := s.saveLocked(); err != nil {
 		return err
 	}
 	notifyRecordChanged(r)
 	return nil
+}
+
+// DeleteWallet removes a record when ok, checked under the store lock,
+// allows it. Only invites never accepted are deleted: they hold no keys and
+// no account.
+func (s *Store) DeleteWallet(id string, ok func(*WalletRecord) bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.lookupLocked(id)
+	if r == nil || !ok(r) {
+		return nil
+	}
+	delete(s.data.Wallets, r.TempID)
+	return s.saveLocked()
+}
+
+// PruneJournal drops processed-frame ids older than the replay horizon. No
+// envelope stays valid longer than that (Parse caps its expiry), so a
+// pruned id can never be replayed.
+func (s *Store) PruneJournal(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cutoff := now.Add(-journalHorizon).Unix()
+	pruned := false
+	for k, ts := range s.data.ProcessedMids {
+		if ts < cutoff {
+			delete(s.data.ProcessedMids, k)
+			pruned = true
+		}
+	}
+	if !pruned {
+		return nil
+	}
+	return s.saveLocked()
 }
 
 // MarkProcessed journals a frame mid and reports whether it was new.

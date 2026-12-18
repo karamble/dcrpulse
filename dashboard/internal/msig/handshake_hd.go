@@ -757,12 +757,12 @@ func maybeCompleteAttested(ctx context.Context, store *Store, tempID string) {
 	completeCosignerImportHD(ctx, store, tempID)
 }
 
-// inboundAttestSet accepts the initiator's collected attestations. Every
+// inboundAttestSet accepts the collected attestations from any member. Every
 // signature is checked against this node's OWN roster digest, so a set gathered
 // over a different key set cannot satisfy it, and every key must be covered, so
 // a slot nobody signed for cannot slip through.
 func inboundAttestSet(ctx context.Context, store *Store, rec *WalletRecord, msg *Message, fromUID string) {
-	if rec.Role != RoleCosigner || fromUID != rec.InitiatorUID || rec.Terminal() {
+	if rec.Role != RoleCosigner || rec.peerByUID(fromUID) == nil || rec.Terminal() {
 		return
 	}
 	if rec.Status != StatusConfirming && rec.Status != StatusAttested {
@@ -890,4 +890,28 @@ func completeCosignerImportHD(ctx context.Context, store *Store, tempID string) 
 	// ready is recovered by the roster re-announce, which answers with the
 	// stored signature rather than a bare frame.
 	msigLog.Infof("HD shared wallet %q active at %s", rec.Label, rec.Address)
+	// The set completes every member, and every member checks it against
+	// its own roster, so passing it on lets a member the initiator never
+	// sent it to finish too.
+	shareAttestSet(store, rec)
+}
+
+// shareAttestSet sends this node's verified attestation set to every other
+// member but the initiator, which sends its own.
+func shareAttestSet(store *Store, rec *WalletRecord) {
+	if len(rec.Attests) == 0 {
+		return
+	}
+	msg := &Message{
+		Type: TypeAttestSet, TempID: rec.TempID, WalletID: rec.Address,
+		Attests: rec.Attests,
+	}
+	for _, p := range rec.Peers {
+		if p.UID == rec.InitiatorUID {
+			continue
+		}
+		if err := sendFrame(store, p.UID, msg, ""); err != nil {
+			msigLog.Warnf("attestation set to %s: %v", p.Nick, err)
+		}
+	}
 }

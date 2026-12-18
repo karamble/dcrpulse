@@ -328,9 +328,12 @@ func inboundSigDecline(store *Store, rec *WalletRecord, msg *Message, fromUID, f
 func sweepProposals(ctx context.Context, store *Store) {
 	sweepBroadcastHints(ctx, store, time.Now())
 	now := time.Now().Unix()
+	// Hops of another wallet's payments neither time out nor move on: the
+	// next cosigner could only be asked under the wrong identity.
+	active := store.WalletName() == activeWalletSeam()
 	for _, rec := range store.Wallets() {
 		for txid, prop := range rec.Proposals {
-			if prop.Role == RoleInitiator && prop.Status == ProposalCollecting {
+			if active && prop.Role == RoleInitiator && prop.Status == ProposalCollecting {
 				timedOut := false
 				if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 					for _, h := range p.Queue {

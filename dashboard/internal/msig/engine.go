@@ -189,10 +189,15 @@ func runSweep(ctx context.Context) {
 	}
 	m := manager(network)
 	m.OpenExisting()
+	now := time.Now()
 	for _, s := range m.Stores() {
 		resendOutbox(s)
 		sweepManualOutbox(s)
 		expireStaleRounds(s)
+		pruneDeadInvites(s, now)
+		if err := s.PruneJournal(now); err != nil {
+			msigLog.Warnf("prune journal: %v", err)
+		}
 		sweepProposals(sctx, s)
 	}
 	ResumePending(sctx)
@@ -258,6 +263,11 @@ func reannounceRosters(ctx context.Context) {
 }
 
 func resendOutbox(s *Store) {
+	// Only the active wallet's identity can send; another wallet's frames
+	// wait until it is active again.
+	if s.WalletName() != activeWalletSeam() {
+		return
+	}
 	now := time.Now()
 	for _, it := range s.PendingOutbox() {
 		// Manual items wait for the user; sending them would hand a
@@ -277,6 +287,27 @@ func resendOutbox(s *Store) {
 	}
 }
 
+// deadInviteAge is how long an invite that was never accepted is kept after
+// it ended: the Bison Relay delivery horizon, so late frames still find it.
+const deadInviteAge = 7 * 24 * time.Hour
+
+// pruneDeadInvites deletes invites that were never accepted and ended at
+// least deadInviteAge ago.
+func pruneDeadInvites(s *Store, now time.Time) {
+	cutoff := now.Add(-deadInviteAge).Unix()
+	dead := func(r *WalletRecord) bool {
+		return r.Role == RoleCosigner && r.OwnHD == nil && r.Terminal() && r.UpdatedAt < cutoff
+	}
+	for _, rec := range s.Wallets() {
+		if !dead(rec) {
+			continue
+		}
+		if err := s.DeleteWallet(rec.TempID, dead); err != nil {
+			msigLog.Warnf("delete ended invite %s: %v", rec.TempID, err)
+		}
+	}
+}
+
 func expireStaleRounds(s *Store) {
 	now := time.Now()
 	for _, rec := range s.Wallets() {
@@ -290,11 +321,13 @@ func expireStaleRounds(s *Store) {
 		// hold funds - a record for an on-chain wallet must never fail
 		// by clock. Lost readies are recovered by re-announcing the
 		// roster, which active cosigners answer with a fresh ready.
-		// Reviewing, confirming and attested are safe to expire for the
-		// same reason: nothing is imported until the attestations land,
-		// so no address has been handed out yet.
+		// Attested is absent too: this member signed, and its ready may
+		// already have made the wallet live for everyone else; the
+		// attestation set, from any member, completes it here.
+		// Reviewing and confirming are safe to expire: nothing is
+		// imported and nobody has this member's signature yet.
 		case StatusInviting, StatusInvited, StatusAccepted,
-			StatusReviewing, StatusConfirming, StatusAttested:
+			StatusReviewing, StatusConfirming:
 			if rec.CreatedAt > 0 && rec.CreatedAt < cutoff {
 				failRound(s, rec.TempID, "invite round expired")
 			}
