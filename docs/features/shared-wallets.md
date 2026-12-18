@@ -93,8 +93,11 @@ Fill in the destination and amount, or sweep everything not already
 committed to another payment with Send all. Before you sign, the page
 shows the payment's fee and the total it takes from the shared funds.
 Choose which cosigners to ask and in what order, extra ones serving as
-backups, and on Bison Relay how long each has to answer, then sign. The payment request
-goes to each cosigner in turn.
+backups, and on Bison Relay how long each has to answer (15 minutes, 1
+hour or 6 hours; at most 6 hours, so the request can still reach the
+next cosigners before it expires), then sign. The payment request goes
+to one cosigner at a time: the next is asked only when one declines or
+its window closes, which dcrpulse checks every minute.
 
 A cosigner approving a request sees what it signs: who asked, every
 address in full with its amount, the change back to the wallet, the fee,
@@ -111,6 +114,21 @@ A payment request expires 288 blocks after it is created, about a day
 on mainnet; one that has not collected enough signatures by then has to
 be created again. Shared wallets make plain payments to regular Ds and
 Dc addresses only.
+
+### History
+
+Each shared wallet lists its deposits and sent payments, newest first,
+read from your own wallet's records of the shared addresses, so the
+history works on a full node and in SPV mode alike. A payment shows its
+recipients, the change back to the wallet, the fee and its
+confirmations, who proposed it, and who signed it, which is read from
+the transaction's own signatures and checked against the members' keys.
+It also says what you did: proposed it, approved it, or were not asked
+because enough members had already signed. A member who was not asked
+still sees the whole payment here. The Payments list keeps only the
+requests still in progress and those that ended without being sent.
+With a full node the transaction links to the block explorer; in SPV
+mode, which has no explorer, its ID can be copied.
 
 ### Backup and restore
 
@@ -427,8 +445,9 @@ only signature scripts may differ between hops.
 
 ### Timeouts, conflicts and races
 
-- Each hop carries a deadline of 1 to 24 hours. When it passes, the
-  proposer marks the hop and moves to the next candidate. A queue that
+- Each hop carries a deadline of 15 minutes to 6 hours. The proposer
+  checks its open hops every minute; once a deadline passes it marks
+  the hop and moves to the next candidate. A queue that
   runs out fails the payment; the proposer can then re-route to other
   cosigners with a new request.
 - A request lives 288 blocks. Once the chain reaches its expiry height

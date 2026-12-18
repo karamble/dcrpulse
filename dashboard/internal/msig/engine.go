@@ -66,6 +66,7 @@ func StartEngine(ctx context.Context) {
 		}
 	}()
 	go sweepLoop(ctx)
+	go hopLoop(ctx)
 	// One-shot full-contact replay so invites that arrived while the
 	// dashboard was down surface without a manual refresh. Delayed so
 	// brclientd has a chance to come up first.
@@ -161,6 +162,31 @@ func journalUnknownType(msg *Message, frame *Frame, peer string, now time.Time) 
 		}
 	}
 	msigLog.Warnf("ignoring frame %s of unknown type %q from %s", frame.MID, msg.Type, peer)
+}
+
+// hopInterval is how often the answer windows of this node's own payments
+// are checked, so a window closes within a minute of its deadline.
+const hopInterval = time.Minute
+
+func hopLoop(ctx context.Context) {
+	ticker := time.NewTicker(hopInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			nctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			network, err := networkSeam(nctx)
+			cancel()
+			if err != nil {
+				continue
+			}
+			for _, s := range manager(network).Stores() {
+				timeoutHops(s)
+			}
+		}
+	}
 }
 
 func sweepLoop(ctx context.Context) {

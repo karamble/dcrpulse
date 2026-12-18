@@ -11,6 +11,7 @@ import { CoordinationCard } from './CoordinationCard';
 import { InviteActions } from './InviteActions';
 import { KeySetFingerprint } from './KeySetFingerprint';
 import { ReceiveCard } from './ReceiveCard';
+import { SharedWalletHistory } from './SharedWalletHistory';
 import { SetupProgress } from './SetupProgress';
 import { useMsigEvents } from './useMsigEvents';
 import {
@@ -370,6 +371,8 @@ export const SharedWalletDetailPage = () => {
           </div>
         </div>
       )}
+
+      {active && canAct && <SharedWalletHistory walletId={rec.tempId} />}
 
       {!active && !ended && (
         <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">

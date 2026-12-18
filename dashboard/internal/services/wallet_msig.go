@@ -8,12 +8,15 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"decred.org/dcrwallet/v5/rpc/walletrpc"
 	"decred.org/dcrwallet/v5/wallet/udb"
+	"github.com/decred/dcrd/chaincfg/chainhash"
 	"github.com/decred/dcrd/dcrutil/v4"
 
 	"dcrpulse/internal/rpc"
@@ -367,4 +370,69 @@ func AddressesReceived(ctx context.Context, addrs []string) (map[string]bool, er
 		}
 	}
 	return used, nil
+}
+
+// MsigWalletTx is one of the wallet's own transactions as the shared-wallet
+// history reads it: the raw transaction and the inputs that spent outputs
+// the wallet recorded, with their values.
+type MsigWalletTx struct {
+	TxID      string
+	Raw       []byte
+	Height    int32 // -1 while unmined
+	Timestamp int64
+	Debits    []MsigWalletDebit
+}
+
+// MsigWalletDebit is an input spending an output the wallet recorded.
+type MsigWalletDebit struct {
+	Index      uint32
+	PrevAmount int64
+}
+
+// MsigWalletTransactions lists the wallet's transactions from startHeight on,
+// mined and unmined, from its own store; it needs no block explorer, so it
+// works on a full node and in SPV mode alike.
+func MsigWalletTransactions(ctx context.Context, startHeight int32) ([]MsigWalletTx, error) {
+	client := rpc.WalletGrpcClient
+	if client == nil {
+		return nil, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	stream, err := client.GetTransactions(ctx, &walletrpc.GetTransactionsRequest{
+		StartingBlockHeight: startHeight,
+		EndingBlockHeight:   -1,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the wallet's transactions: %w", err)
+	}
+	var out []MsigWalletTx
+	add := func(details []*walletrpc.TransactionDetails, height int32, blockTime int64) {
+		for _, t := range details {
+			h, err := chainhash.NewHash(t.GetHash())
+			if err != nil {
+				continue
+			}
+			tx := MsigWalletTx{TxID: h.String(), Raw: t.GetTransaction(), Height: height, Timestamp: t.GetTimestamp()}
+			if blockTime > 0 {
+				tx.Timestamp = blockTime
+			}
+			for _, d := range t.GetDebits() {
+				tx.Debits = append(tx.Debits, MsigWalletDebit{Index: d.GetIndex(), PrevAmount: d.GetPreviousAmount()})
+			}
+			out = append(out, tx)
+		}
+	}
+	for {
+		resp, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list the wallet's transactions: %w", err)
+		}
+		if mb := resp.GetMinedTransactions(); mb != nil {
+			add(mb.GetTransactions(), mb.GetHeight(), mb.GetTimestamp())
+		}
+		add(resp.GetUnminedTransactions(), -1, 0)
+	}
+	return out, nil
 }

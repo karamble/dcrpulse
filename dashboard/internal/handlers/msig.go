@@ -25,6 +25,7 @@ var (
 	msigTipHeight    = services.WalletTipHeight
 	msigPending      = msig.Pending
 	msigRequests     = msig.IncomingRequests
+	msigHistory      = msig.History
 )
 
 // msigRecipients converts requested recipients, refusing any amount, or
@@ -449,6 +450,30 @@ func MsigBackupHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, card)
+}
+
+// MsigHistoryHandler lists the deposits and payments of one shared wallet,
+// read from the active wallet's own records.
+func MsigHistoryHandler(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "id query param is required", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	entries, tip, err := msigHistory(ctx, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if entries == nil {
+		entries = []msig.HistoryEntry{}
+	}
+	writeJSON(w, struct {
+		Entries   []msig.HistoryEntry `json:"entries"`
+		TipHeight int64               `json:"tipHeight"`
+	}{entries, tip})
 }
 
 // MsigPendingHandler lists open invites and deferred imports across all

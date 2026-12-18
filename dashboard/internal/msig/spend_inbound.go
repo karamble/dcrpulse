@@ -339,32 +339,45 @@ func inboundSigDecline(store *Store, rec *WalletRecord, msg *Message, fromUID, f
 // sweepProposals expires hops whose deadline passed and retires
 // proposals whose inputs were spent elsewhere. Runs for every store on
 // the periodic sweep; chain checks need the active wallet.
-func sweepProposals(ctx context.Context, store *Store) {
-	sweepBroadcastHints(ctx, store, time.Now())
+// timeoutHops moves this node's own payments past every cosigner whose
+// answer window has closed, asking the next one. Hops of another wallet's
+// payments neither time out nor move on: the next cosigner could only be
+// asked under the wrong identity.
+func timeoutHops(store *Store) {
+	if store.WalletName() != activeWalletSeam() {
+		return
+	}
 	now := time.Now().Unix()
-	// Hops of another wallet's payments neither time out nor move on: the
-	// next cosigner could only be asked under the wrong identity.
-	active := store.WalletName() == activeWalletSeam()
 	for _, rec := range store.Wallets() {
 		for txid, prop := range rec.Proposals {
-			if active && prop.Role == RoleInitiator && prop.Status == ProposalCollecting {
-				timedOut := false
-				if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
-					for _, h := range p.Queue {
-						if h.State == HopSent && h.Deadline > 0 && h.Deadline < now {
-							h.State = HopTimeout
-							timedOut = true
-						}
-					}
-					return nil
-				}); err != nil {
-					continue
-				}
-				if timedOut {
-					msigLog.Warnf("payment %s timed out at a cosigner; moving on", txid[:12])
-					advanceProposal(store, rec.TempID, txid)
-				}
+			if prop.Role != RoleInitiator || prop.Status != ProposalCollecting {
+				continue
 			}
+			timedOut := false
+			if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+				for _, h := range p.Queue {
+					if h.State == HopSent && h.Deadline > 0 && h.Deadline < now {
+						h.State = HopTimeout
+						timedOut = true
+					}
+				}
+				return nil
+			}); err != nil {
+				continue
+			}
+			if timedOut {
+				msigLog.Warnf("payment %s timed out at a cosigner; moving on", txid[:12])
+				advanceProposal(store, rec.TempID, txid)
+			}
+		}
+	}
+}
+
+func sweepProposals(ctx context.Context, store *Store) {
+	sweepBroadcastHints(ctx, store, time.Now())
+	timeoutHops(store)
+	for _, rec := range store.Wallets() {
+		for txid, prop := range rec.Proposals {
 			if prop.Status == ProposalReady && store.WalletName() == activeWalletSeam() {
 				broadcastProposal(store, rec.TempID, txid)
 			}

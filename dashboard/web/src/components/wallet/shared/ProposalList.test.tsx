@@ -82,7 +82,7 @@ describe('ProposalList shows the whole spend', () => {
 
   it('labels a request that ran out of time as expired and says what that means', () => {
     renderList(proposal({ status: 'expired' }));
-    fireEvent.click(screen.getByText('Past payments (1)'));
+    fireEvent.click(screen.getByText('Ended requests (1)'));
     expect(screen.getByText('Expired')).toBeTruthy();
     expect(screen.getByText('It can no longer go through. Create it again if it is still needed.')).toBeTruthy();
   });
@@ -181,13 +181,13 @@ describe('ProposalList confirmations', () => {
 
 describe('ProposalList order and tracking', () => {
   it('puts requests waiting for approval first and folds ended ones away', () => {
-    const done = proposal({ role: 'initiator', status: 'confirmed', note: 'old' });
+    const done = proposal({ role: 'initiator', status: 'expired', note: 'old' });
     const mine = proposal({ role: 'initiator', status: 'collecting', note: 'mine' });
     const ask = proposal({ note: 'theirs' });
     renderList([done, mine, ask]);
     const notes = screen.getAllByText(/^(old|mine|theirs)$/).map((n) => n.textContent);
     expect(notes).toEqual(['theirs', 'mine', 'old']);
-    const past = screen.getByText('Past payments (1)').closest('details') as HTMLElement;
+    const past = screen.getByText('Ended requests (1)').closest('details') as HTMLElement;
     expect(past.hasAttribute('open')).toBe(false);
     expect(within(past).getByText('old')).toBeTruthy();
   });
@@ -214,44 +214,43 @@ describe('ProposalList order and tracking', () => {
     expect(screen.getByText('Expires at block 1288, in about 1h 0m.')).toBeTruthy();
   });
 
-  it('links to the explorer only once the payment was sent', () => {
-    const sent = proposal({ role: 'initiator', status: 'broadcast' });
-    const open = proposal({ role: 'initiator', status: 'collecting' });
-    renderList([sent, open]);
-    expect(screen.getByRole('link', { name: sent.txid }).getAttribute('href')).toBe(`/explorer/tx/${sent.txid}`);
-    expect(screen.queryByRole('link', { name: open.txid })).toBeNull();
+  it('leaves sent payments to the history and keeps the requests', () => {
+    const sent = proposal({ role: 'initiator', status: 'broadcast', note: 'sent' });
+    const confirmed = proposal({ role: 'cosigner', status: 'confirmed', note: 'confirmed' });
+    const open = proposal({ role: 'initiator', status: 'collecting', note: 'open' });
+    renderList([sent, confirmed, open]);
+    expect(screen.getByText('open')).toBeTruthy();
+    expect(screen.queryByText('sent')).toBeNull();
+    expect(screen.queryByText('confirmed')).toBeNull();
     expect(screen.getByText('Payment ID')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy payment ID' })).toBeTruthy();
-    expect(screen.getByText('Sent')).toBeTruthy();
+  });
+
+  it('says where sent payments went when no request is in progress', () => {
+    renderList([proposal({ role: 'initiator', status: 'confirmed' })]);
+    expect(screen.getByText(/No payment requests in progress\. Sent payments are listed in the history\./)).toBeTruthy();
   });
 
   it('explains why a payment stopped in plain words', () => {
     renderList(proposal({ role: 'initiator', status: 'aborted', reason: 'cancelled locally' }));
-    fireEvent.click(screen.getByText('Past payments (1)'));
+    fireEvent.click(screen.getByText('Ended requests (1)'));
     expect(screen.getByText('You cancelled this payment.')).toBeTruthy();
   });
 });
 
-describe('ProposalList payments this member only heard were sent', () => {
-  const notice = (status: string) =>
-    proposal({
-      status, noticeOnly: true, inputs: null, outputs: null, rawTx: '', sigCount: 0, feeAtoms: 0,
-      fromNick: 'bob', note: undefined,
+describe('ProposalList payments known only from their sent notice', () => {
+  it('leaves them to the history instead of failing on their missing details', () => {
+    const notice = proposal({
+      status: 'broadcast', noticeOnly: true, inputs: null, outputs: null, rawTx: '', sigCount: 0, feeAtoms: 0,
+      fromNick: 'bob', note: 'from bob',
     });
-
-  it('shows a sent payment without its details instead of failing', () => {
-    const p = notice('broadcast');
-    renderList(p);
-    expect(screen.getByText('Payment sent by bob')).toBeTruthy();
-    expect(screen.getByText(/You were not asked to approve this payment/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: p.txid }).getAttribute('href')).toBe(`/explorer/tx/${p.txid}`);
-    expect(screen.queryByText(/signatures - fee/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    renderList([notice, proposal({ note: 'theirs' })]);
+    expect(screen.queryByText('from bob')).toBeNull();
+    expect(screen.getByText('theirs')).toBeTruthy();
   });
 
-  it('lists a notice next to a payment this member signed', () => {
-    renderList([notice('confirmed'), proposal({ status: 'broadcast', role: 'cosigner' })]);
-    expect(screen.getByText('Payment sent by bob')).toBeTruthy();
-    expect(screen.getByLabelText(recipient)).toBeTruthy();
+  it('renders a request without outputs instead of failing', () => {
+    renderList(proposal({ status: 'collecting', role: 'initiator', outputs: null, inputs: null, note: 'bare' }));
+    expect(screen.getByText('bare')).toBeTruthy();
   });
 });

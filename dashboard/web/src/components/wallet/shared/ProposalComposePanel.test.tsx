@@ -66,13 +66,15 @@ const signWith = (pass: string) => {
 };
 
 describe('ProposalComposePanel request lifetime', () => {
-  it('offers no cosigner window longer than the request lives', () => {
+  it('offers 15 minutes, 1 hour and 6 hours, starting at 6 hours', () => {
     compose();
-    const options = screen.getAllByRole('option').map((o) => Number((o as HTMLOptionElement).value));
-    expect(options.length).toBeGreaterThan(0);
-    for (const secs of options) {
-      expect(secs).toBeLessThanOrEqual(86400);
-    }
+    const options = screen.getAllByRole('option') as HTMLOptionElement[];
+    expect(options.map((o) => [o.textContent, Number(o.value)])).toEqual([
+      ['15 minutes', 900],
+      ['1 hour', 3600],
+      ['6 hours', 21600],
+    ]);
+    expect((options[0].closest('select') as HTMLSelectElement).value).toBe('21600');
   });
 
   it('says how long a request lives, from the network block time', () => {
@@ -117,7 +119,7 @@ describe('ProposalComposePanel form', () => {
     const dialog = await readyToSign();
     expect(dialog.getByLabelText(payee)).toBeTruthy();
     expect(dialog.getByText('bob')).toBeTruthy();
-    expect(dialog.getByText('24 hours to answer')).toBeTruthy();
+    expect(dialog.getByText('6 hours to answer')).toBeTruthy();
     expect(dialog.getByText('0.00004000 DCR')).toBeTruthy();
   });
 });

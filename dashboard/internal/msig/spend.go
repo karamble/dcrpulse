@@ -37,11 +37,11 @@ var (
 const (
 	// DefaultHopTTL bounds how long one cosigner may sit on a request
 	// before the relay moves to the next.
-	DefaultHopTTL = 24 * time.Hour
-	minHopTTL     = time.Hour
-	// maxHopTTL is RequestExpiryBlocks at the 5-minute block target: a
-	// longer window would outlive the request itself.
-	maxHopTTL = 24 * time.Hour
+	DefaultHopTTL = 6 * time.Hour
+	minHopTTL     = 15 * time.Minute
+	// maxHopTTL leaves a request, which lives RequestExpiryBlocks (about 24
+	// hours), time to reach the next cosigners before it expires.
+	maxHopTTL = 6 * time.Hour
 
 	// maxFeeRateMultiple caps how far above the relay floor a proposal's
 	// fee may sit before a cosigner refuses to sign it.
@@ -331,7 +331,7 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 			hopTTL = DefaultHopTTL
 		}
 		if hopTTL < minHopTTL || hopTTL > maxHopTTL {
-			return nil, fmt.Errorf("signing window must be between 1 and 24 hours")
+			return nil, fmt.Errorf("signing window must be between 15 minutes and 6 hours")
 		}
 	}
 	if len(queueUIDs) < rec.M-1 {

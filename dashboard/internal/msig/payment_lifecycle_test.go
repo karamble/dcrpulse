@@ -412,7 +412,7 @@ func TestSpendWindowCannotOutliveTheRequest(t *testing.T) {
 	sh.as("alice")
 	_, err := ProposeSpend(sh.ctx, tempID, []Recipient{{Address: rec.Address, Atoms: 100_000_000}},
 		false, []string{sh.nodeByNick("bob").uid}, "", 25*time.Hour, []byte("pass"))
-	if err == nil || !strings.Contains(err.Error(), "24 hours") {
+	if err == nil || !strings.Contains(err.Error(), "6 hours") {
 		t.Fatalf("a 25-hour window: got %v", err)
 	}
 }

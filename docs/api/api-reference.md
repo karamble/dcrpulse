@@ -717,6 +717,7 @@ Multisig wallets whose setup and signing rounds are coordinated over Bison Relay
 | `POST` | `/api/msig/wallets/cancel` | Withdraw a round this wallet initiated |
 | `GET` | `/api/msig/wallets/detail` | One record, with live balance data |
 | `GET` | `/api/msig/wallets/backup` | Export the backup card for one shared wallet |
+| `GET` | `/api/msig/wallets/history` | Deposits and payments of one shared wallet, from the wallet's own records |
 | `POST` | `/api/msig/wallets/restore` | Import a backup card into the active wallet |
 | `POST` | `/api/msig/hide` | Clear an ended setup from the list, or bring it back |
 | `POST` | `/api/msig/proposals/propose` | Build and dispatch a payment |
@@ -1119,7 +1120,7 @@ gate is on, the session cookie.
 | `POST` | `/api/wallets/delete` | Rate limit 1 per 5s |
 | `POST` | `/api/wallets/select` | Rate limit 1 per 5s |
 
-### Shared (multisig) wallets (23 routes)
+### Shared (multisig) wallets (24 routes)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1144,6 +1145,7 @@ gate is on, the session cookie.
 | `POST` | `/api/msig/wallets/confirm` |  |
 | `POST` | `/api/msig/wallets/decline` |  |
 | `GET` | `/api/msig/wallets/detail` |  |
+| `GET` | `/api/msig/wallets/history` |  |
 | `POST` | `/api/msig/wallets/invite` |  |
 | `POST` | `/api/msig/wallets/restore` |  |
 

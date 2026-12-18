@@ -3,7 +3,6 @@
 // license that can be found in the LICENSE file.
 
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { Check, Loader2, Send, X } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
 import { AddressGroups } from '../../AddressGroups';
@@ -101,7 +100,9 @@ const ApprovalSummary = ({ p, m }: { p: MsigProposal; m: number }) => {
 };
 
 // Statuses of a payment that can still go somewhere.
-const LIVE = new Set(['incoming', 'collecting', 'ready', 'invalid', 'signed', 'broadcast']);
+const LIVE = new Set(['incoming', 'collecting', 'ready', 'invalid', 'signed']);
+// SENT payments are on the chain and listed in the shared wallet's history.
+const SENT = new Set(['broadcast', 'confirmed']);
 
 export interface MsigChain {
   tipHeight?: number;
@@ -115,27 +116,6 @@ const expiryLine = (p: MsigProposal, chain: MsigChain): string | null => {
   if (left <= 0) return `Expired at block ${p.expiryHeight}.`;
   return `Expires at block ${p.expiryHeight}, in about ${formatDuration(left * chain.blockSeconds)}.`;
 };
-
-// NoticeCard is a payment this member only heard was sent: its amounts and
-// addresses are known to the members who signed, and to the chain.
-const NoticeCard = ({ p }: { p: MsigProposal }) => (
-  <div className="p-5 rounded-xl bg-gradient-card border border-border/50 space-y-3">
-    <div className="flex items-start justify-between gap-3 flex-wrap">
-      <div className="min-w-0">
-        <p className="font-semibold">Payment sent by {p.fromNick || 'a cosigner'}</p>
-        <p className="text-xs text-muted-foreground">
-          You were not asked to approve this payment. Its details are on the chain.
-        </p>
-      </div>
-      <StatusBadge tone={msigTone(p.status)}>{msigProposalLabel(p.status)}</StatusBadge>
-    </div>
-    <p className="text-[10px] font-mono text-muted-foreground break-all">
-      <Link to={`/explorer/tx/${p.txid}`} className="hover:text-primary">
-        {p.txid}
-      </Link>
-    </p>
-  </div>
-);
 
 // ProposalList renders every payment of a shared wallet, with the review
 // and approval controls for requests waiting on this node.
@@ -159,10 +139,14 @@ export const ProposalList = ({
   const [err, setErr] = useState<string | null>(null);
   const confirm = useConfirm();
 
-  if (proposals.length === 0) {
+  // Sent payments live in the history; this list keeps the requests.
+  const requests = proposals.filter((p) => !SENT.has(p.status));
+  if (requests.length === 0) {
     return (
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <p className="text-sm text-muted-foreground">No payments yet.</p>
+        <p className="text-sm text-muted-foreground">
+          No payment requests in progress. Sent payments are listed in the history.
+        </p>
       </div>
     );
   }
@@ -213,7 +197,6 @@ export const ProposalList = ({
   const nowSecs = Math.floor(Date.now() / 1000);
 
   const card = (p: MsigProposal) => {
-    if (p.noticeOnly) return <NoticeCard key={p.txid} p={p} />;
     const outputs = p.outputs ?? [];
     const payments = outputs.filter((o) => !o.isChange);
     const total = payments.reduce((sum, o) => sum + o.atoms, 0);
@@ -222,7 +205,6 @@ export const ProposalList = ({
     const note = msigProposalNote(p.status);
     const reason = msigPaymentReason(p);
     const expiry = LIVE.has(p.status) ? expiryLine(p, chain) : null;
-    const sent = p.status === 'broadcast' || p.status === 'confirmed';
     return (
       <div key={p.txid} className="p-5 rounded-xl bg-gradient-card border border-border/50 space-y-3">
         <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -304,19 +286,11 @@ export const ProposalList = ({
           </p>
         )}
 
-        {sent ? (
-          <p className="text-[10px] font-mono text-muted-foreground break-all">
-            <Link to={`/explorer/tx/${p.txid}`} className="hover:text-primary">
-              {p.txid}
-            </Link>
-          </p>
-        ) : (
-          <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <span className="shrink-0">Payment ID</span>
-            <span className="font-mono break-all">{p.txid}</span>
-            <CopyButton text={p.txid} label="Copy payment ID" iconOnly />
-          </p>
-        )}
+        <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+          <span className="shrink-0">Payment ID</span>
+          <span className="font-mono break-all">{p.txid}</span>
+          <CopyButton text={p.txid} label="Copy payment ID" iconOnly />
+        </p>
 
         <div className="flex items-center gap-2 flex-wrap">
           {canAct && p.status === 'incoming' && (
@@ -368,10 +342,10 @@ export const ProposalList = ({
     );
   };
 
-  const current = proposals.filter((p) => p.status === 'incoming').concat(
-    proposals.filter((p) => p.status !== 'incoming' && LIVE.has(p.status)),
+  const current = requests.filter((p) => p.status === 'incoming').concat(
+    requests.filter((p) => p.status !== 'incoming' && LIVE.has(p.status)),
   );
-  const past = proposals.filter((p) => !LIVE.has(p.status));
+  const past = requests.filter((p) => !LIVE.has(p.status));
   const decliningFrom = declining ? declining.fromNick || 'The proposer' : '';
 
   return (
@@ -381,7 +355,7 @@ export const ProposalList = ({
       {past.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold text-muted-foreground hover:text-foreground">
-            Past payments ({past.length})
+            Ended requests ({past.length})
           </summary>
           <div className="mt-3 space-y-3">{past.map(card)}</div>
         </details>

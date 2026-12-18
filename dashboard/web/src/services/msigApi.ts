@@ -329,6 +329,40 @@ export const getMsigDetail = async (id: string): Promise<MsigDetail> => {
   return data;
 };
 
+export interface MsigHistoryMember {
+  uid?: string;
+  nick?: string;
+  you?: boolean;
+}
+
+// MsigHistoryEntry is one transaction into or out of a shared wallet, read
+// from the active wallet's own records.
+export interface MsigHistoryEntry {
+  txid: string;
+  kind: 'received' | 'sent';
+  // height is -1 while the transaction is unmined.
+  height: number;
+  confirmations: number;
+  timestamp: number;
+  amountAtoms: number;
+  feeAtoms?: number;
+  outputs: MsigProposalOutput[] | null;
+  proposer?: MsigHistoryMember;
+  signers?: MsigHistoryMember[];
+  part?: 'proposed' | 'approved' | 'signed' | 'not_asked' | 'not_signed';
+  note?: string;
+}
+
+export interface MsigHistory {
+  entries: MsigHistoryEntry[];
+  tipHeight: number;
+}
+
+export const getMsigHistory = async (id: string): Promise<MsigHistory> => {
+  const { data } = await api.get<MsigHistory>('/msig/wallets/history', { params: { id } });
+  return data;
+};
+
 export const getMsigBackup = async (id: string): Promise<unknown> => {
   const { data } = await api.get('/msig/wallets/backup', { params: { id } });
   return data;

@@ -22,11 +22,12 @@ import { Alert } from '../../common/Alert';
 import { CardHeader } from '../../common/CardHeader';
 import { passphraseRejected } from './passphraseRejected';
 
-// The backend caps one cosigner's window at 24 hours, so no choice is longer.
+// A request lives about 24 hours, so one cosigner's window is at most 6
+// hours, leaving time to ask the next; the backend refuses longer ones.
 const TTL_CHOICES = [
+  { label: '15 minutes', secs: 900 },
   { label: '1 hour', secs: 3600 },
   { label: '6 hours', secs: 21600 },
-  { label: '24 hours', secs: 86400 },
 ];
 
 const VALIDATE_DEBOUNCE_MS = 400;
@@ -65,7 +66,7 @@ export const ProposalComposePanel = ({
   const [amount, setAmount] = useState('');
   const [sendAll, setSendAll] = useState(false);
   const [note, setNote] = useState('');
-  const [ttl, setTtl] = useState(86400);
+  const [ttl, setTtl] = useState(21600);
   const [queue, setQueue] = useState<string[]>(() => wallet.peers.map((p) => p.uid));
   const [addrCheck, setAddrCheck] = useState<AddressCheck>({ state: 'idle' });
   const [preview, setPreview] = useState<Preview>({ state: 'idle' });
