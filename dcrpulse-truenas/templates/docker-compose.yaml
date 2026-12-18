@@ -77,8 +77,13 @@
 {% do dcrlnd.environment.add_env("LN_TESTNET", values.decred.ln_testnet) %}
 {% do dcrlnd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrlnd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
-{% do dcrlnd.healthcheck.set_test("netcat", {"port": values.consts.dcrlnd_grpc_port}) %}
-{% do dcrlnd.healthcheck.set_start_period(300) %}
+{# The supervisor rewrites its state every few seconds, also while no wallet or
+   Lightning is set up and dcrlnd is deliberately not running. #}
+{% do dcrlnd.healthcheck.set_custom_test([
+  "CMD-SHELL",
+  "S=/app-data/dcrlnd/control-state.json; [ -f \"$S\" ] && [ $(( $(date +%s) - $(stat -c %Y \"$S\") )) -lt 60 ]"
+]) %}
+{% do dcrlnd.healthcheck.set_start_period(120) %}
 {% do dcrlnd.set_grace_period(60) %}
 {# Outer /app-data is read-only; the nested mountpoints below are pre-created inside
    the shared volume by the dcrwallet entrypoint (which always starts first). #}

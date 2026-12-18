@@ -103,11 +103,13 @@ services:
       dcrwallet:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "sh", "-c", "nc -z 127.0.0.1 10009 || exit 1"]
-      interval: 30s
-      timeout: 10s
+      # The supervisor rewrites its state every few seconds, also while no wallet
+      # or Lightning is set up and dcrlnd is deliberately not running.
+      test: ["CMD", "sh", "-c", "S=/app-data/dcrlnd/control-state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      interval: 10s
+      timeout: 5s
       retries: 5
-      start_period: 300s
+      start_period: 120s
 
   brclientd:
     image: ghcr.io/karamble/dcrpulse-brclientd:sha-3502abb@sha256:2d4238438afd35503f0514ef1769cd4f72fb4deb5bd5a4061e1f2a48b900baee
