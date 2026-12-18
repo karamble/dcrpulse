@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ConfirmRosterCard } from './ConfirmRosterCard';
 import type { MsigWallet } from '../../../services/msigApi';
@@ -11,26 +11,73 @@ const words = [
   'aimless', 'Algol', 'allow', 'alone', 'ammo', 'ancient', 'apple', 'artist',
 ];
 
-const wallet: MsigWallet = {
+const wallet = (status: 'confirming' | 'reviewing'): MsigWallet => ({
   tempId: 'round-1', label: 'shared', m: 2, n: 3, network: 'mainnet',
-  role: 'cosigner', status: 'confirming', peers: [], createdAt: now, updatedAt: now,
-  keySetFingerprint: words,
-};
+  role: status === 'reviewing' ? 'initiator' : 'cosigner', status, createdAt: now, updatedAt: now,
+  initiatorUid: 'aa'.repeat(32),
+  peers: [{ uid: 'aa'.repeat(32), nick: 'alice', state: 'accepted', xpub: 'dpubAliceKey' }],
+});
+
+const renderCard = (status: 'confirming' | 'reviewing', fingerprint: string[] | undefined, canAct = true) =>
+  render(<ConfirmRosterCard rec={wallet(status)} fingerprint={fingerprint} canAct={canAct} onDone={() => {}} />);
 
 describe('ConfirmRosterCard fingerprint', () => {
-  it('shows all sixteen words in order', () => {
-    render(<ConfirmRosterCard rec={wallet} onDone={() => {}} />);
+  it('shows all sixteen words in order, in four groups of four', () => {
+    const { container } = renderCard('confirming', words);
     for (const w of words) {
       expect(screen.getByText(w)).toBeTruthy();
     }
-    expect(screen.getByText('16')).toBeTruthy();
+    const groups = Array.from(container.querySelectorAll('ol'));
+    expect(groups.map((g) => g.getAttribute('start'))).toEqual(['1', '5', '9', '13']);
+    expect(groups.map((g) => g.textContent?.replace(/\d+/g, ' ').trim().split(/\s+/))).toEqual([
+      words.slice(0, 4), words.slice(4, 8), words.slice(8, 12), words.slice(12, 16),
+    ]);
   });
 
-  it('says the words are not a seed and must match on every screen', () => {
-    render(<ConfirmRosterCard rec={wallet} onDone={() => {}} />);
-    const note = screen.getByText(/They are not a wallet seed/).textContent ?? '';
-    expect(note).toContain('restore nothing');
-    expect(note).toContain('never type them anywhere');
-    expect(note).toContain('if a single word differs, do not');
+  it('refuses to confirm without the words', () => {
+    renderCard('confirming', undefined);
+    expect(screen.getByText(/fingerprint did not load/).textContent).toContain('Refresh the page');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Confirm and sign' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it('keeps the confirm button shut until the comparison is ticked', () => {
+    renderCard('confirming', words);
+    const button = screen.getByRole('button', { name: 'Confirm and sign' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('I compared all 16 words with every cosigner, and they match.'));
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog').textContent).toContain('Confirm the key set');
+  });
+});
+
+describe('ConfirmRosterCard copy per role', () => {
+  it('asks a cosigner to compare the words with everyone but the initiator', () => {
+    renderCard('confirming', words);
+    expect(screen.getByText('Check who holds the keys')).toBeTruthy();
+    const note = screen.getByText(/read these 16 words to each other/).textContent ?? '';
+    expect(note).toContain('not through alice');
+    expect(note).toContain('They must match word for word');
+    expect(note).toContain('The words are not a seed. Never type them anywhere.');
+  });
+
+  it('asks the initiator to check keys, since cosigners see the words only after it signs', () => {
+    renderCard('reviewing', words);
+    expect(screen.getByText("Check the cosigners' keys")).toBeTruthy();
+    expect(screen.getByText(/After you sign, each cosigner sees these same 16 words/)).toBeTruthy();
+    expect(screen.queryByText(/I compared all 16 words/)).toBeNull();
+    const button = screen.getByRole('button', { name: 'Sign the key set' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("I checked each cosigner's key with them."));
+    expect(button.disabled).toBe(false);
+  });
+
+  it('shows the words but no way to sign while another wallet is active', () => {
+    renderCard('confirming', words, false);
+    expect(screen.getByText('aardvark')).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm and sign' })).toBeNull();
   });
 });

@@ -127,6 +127,8 @@ export interface MsigDetail {
   utxos?: MsigUTXO[];
   balanceAtoms: number;
   receive?: MsigReceive;
+  // The key set's 16 words, present once the key set is settled.
+  keySetFingerprint?: string[];
 }
 
 export interface MsigPendingItem {

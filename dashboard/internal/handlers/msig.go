@@ -173,6 +173,9 @@ func MsigCancelHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// msigDetail looks up one shared wallet record; tests stand in for it.
+var msigDetail = msig.Detail
+
 // MsigDetailHandler returns one record with live balance data when the
 // owning wallet is active and the shared address is watched.
 func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +186,7 @@ func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	rec, walletName, isActive, err := msig.Detail(ctx, id)
+	rec, walletName, isActive, err := msigDetail(ctx, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -200,7 +203,13 @@ func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
 		UTXOs          []services.SharedUTXO `json:"utxos,omitempty"`
 		BalanceAtoms   int64                 `json:"balanceAtoms"`
 		Receive        *receiveInfo          `json:"receive,omitempty"`
+		// KeySetFingerprint is the same 16 words the list shows, so the
+		// confirm step can be compared on every member's screen.
+		KeySetFingerprint []string `json:"keySetFingerprint,omitempty"`
 	}{Record: rec, WalletName: walletName, IsActiveWallet: isActive}
+	if rec.RosterDigest != "" {
+		resp.KeySetFingerprint = msig.KeySetFingerprint(rec.RosterDigest)
+	}
 	if isActive && rec.Address != "" && rec.Status == msig.StatusActive {
 		if rec.HD {
 			if utxos, uerr := msig.WindowUTXOs(ctx, rec.TempID); uerr == nil {

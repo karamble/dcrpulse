@@ -18,9 +18,11 @@ interface AddressGroupsProps {
   // change tints the whole address so a change-to-own-wallet output reads
   // differently from a recipient at a glance.
   variant?: 'default' | 'change';
+  // wrap lets whole groups flow onto further lines on narrow screens.
+  wrap?: boolean;
 }
 
-export const AddressGroups = ({ value, className = '', variant = 'default' }: AddressGroupsProps) => {
+export const AddressGroups = ({ value, className = '', variant = 'default', wrap = false }: AddressGroupsProps) => {
   const clean = value.trim();
   const body = variant === 'change' ? 'text-warning/80' : undefined;
   const outerClass =
@@ -29,9 +31,11 @@ export const AddressGroups = ({ value, className = '', variant = 'default' }: Ad
     return <span className={`font-mono ${body ?? ''} ${className}`}>{clean}</span>;
   }
   const groups = chunk5(clean);
+  // A group has no break opportunity, so wrapping only ever falls between groups.
+  const line = wrap ? 'inline-flex flex-wrap gap-x-2 gap-y-1' : 'inline-flex gap-x-2 whitespace-nowrap';
   return (
     <span className={`font-mono ${className}`} aria-label={clean}>
-      <span aria-hidden="true" className="inline-flex gap-x-2 whitespace-nowrap">
+      <span aria-hidden="true" className={line}>
         {groups.map((g, gi) => {
           const outer = gi === 0 || gi === groups.length - 1;
           return (
