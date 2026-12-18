@@ -404,7 +404,7 @@ x-casaos:
   architectures:
     - amd64
     - arm64
-  version: "2.0.0-rc10"
+  version: "2.0.0"
   website: https://github.com/karamble/dcrpulse
   repo: https://github.com/karamble/dcrpulse
   support: https://github.com/karamble/dcrpulse/issues
