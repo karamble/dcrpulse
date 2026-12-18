@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { ComponentType, useCallback, useEffect, useRef, useState } from 'react';
-import { timeAgo, toYMDTime } from '../../utils/date';
+import { formatDuration, timeAgo, toYMDTime } from '../../utils/date';
 import { startVisiblePoll, useVisiblePoll } from '../../hooks/useVisiblePoll';
 import {
   Activity,
@@ -96,15 +96,6 @@ const formatNs = (ns: number): string => {
   if (ns < 1e6) return `${(ns / 1e3).toFixed(1)}µs`;
   if (ns < 1e9) return `${(ns / 1e6).toFixed(1)}ms`;
   return `${(ns / 1e9).toFixed(2)}s`;
-};
-
-const formatDuration = (sec: number): string => {
-  if (sec < 60) return `${Math.floor(sec)}s`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ${Math.floor(sec % 60)}s`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
-  const days = Math.floor(sec / 86400);
-  const hours = Math.floor((sec % 86400) / 3600);
-  return `${days}d ${hours}h`;
 };
 
 // Treat dates within a day of the epoch as zero. BR serialises uninitialized
@@ -479,7 +470,7 @@ const OverviewView = () => {
         <HeroCard
           icon={Wifi}
           label="Uptime"
-          value={uptime > 0 ? formatDuration(uptime) : '-'}
+          value={uptime > 0 ? formatDuration(uptime, { seconds: true }) : '-'}
           hint={
             data.rmq_p50_ns > 0
               ? `p50 RTT ${formatNs(data.rmq_p50_ns)}`

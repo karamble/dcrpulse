@@ -12,6 +12,7 @@ import { PoliteiaArchiveCard } from './PoliteiaArchiveCard';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 import { shorten } from '../../utils/text';
+import { formatDuration } from '../../utils/date';
 
 // Status tabs, mirroring Decrediton. There is no "all" bucket: each tab fetches
 // only its own status from the backend on demand (fetching every status at once
@@ -34,16 +35,6 @@ const statusBadge = (voteStatus: string) => {
     default:
       return 'bg-muted/15 text-muted-foreground border border-border/50';
   }
-};
-
-// formatDuration renders a positive second count as "7h 12m" / "12m" / "<1m".
-const formatDuration = (secs: number) => {
-  const s = Math.max(0, secs);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m`;
-  return '<1m';
 };
 
 // formatAgo renders elapsed seconds as "just now" / "12m ago" / "7h 12m ago".

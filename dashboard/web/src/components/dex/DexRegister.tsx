@@ -30,6 +30,7 @@ import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 import { SecretInput } from '../common/SecretInput';
 import { Spinner } from '../common/Spinner';
+import { StatusBadge } from '../common/StatusBadge';
 import { TabBar } from '../common/TabBar';
 
 interface DexRegisterProps {
@@ -274,14 +275,10 @@ export const DexRegister = ({ host, onRegistered }: DexRegisterProps) => {
             <ShieldCheck className="h-5 w-5 text-primary" />
             <h2 className="text-lg font-semibold">Register with {host}</h2>
           </div>
-          <span
-            className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border ${
-              connected ? 'bg-success/10 border-success/30 text-success' : 'bg-warning/10 border-warning/30 text-warning'
-            }`}
-          >
+          <StatusBadge tone={connected ? 'success' : 'warning'} size="md">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`} />
             {connected ? 'Connected' : 'Connecting'}
-          </span>
+          </StatusBadge>
         </div>
 
         <p className="text-sm text-muted-foreground">

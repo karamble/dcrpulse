@@ -13,8 +13,10 @@ const tones = {
 };
 
 const sizes = {
-  xs: 'px-1.5 py-0.5 text-[10px]',
-  sm: 'px-2 py-0.5 text-xs',
+  xs: 'gap-1 px-1.5 py-0.5 text-[10px] font-semibold',
+  sm: 'gap-1 px-2 py-0.5 text-xs font-semibold',
+  // md is the roomier connection pill beside a heading, in body weight.
+  md: 'gap-1.5 px-2.5 py-1 text-xs',
 };
 
 export type StatusBadgeTone = keyof typeof tones;
@@ -25,15 +27,18 @@ interface StatusBadgeProps {
   size?: StatusBadgeSize;
   // title explains the status on hover.
   title?: string;
+  // role="status" announces a badge whose state changes while it is on screen.
+  role?: 'status';
   className?: string;
   children: ReactNode;
 }
 
 // StatusBadge is the rounded, toned pill that names a status; its tones match IconTile's.
-export const StatusBadge = ({ tone, size = 'sm', title, className, children }: StatusBadgeProps) => (
+export const StatusBadge = ({ tone, size = 'sm', title, role, className, children }: StatusBadgeProps) => (
   <span
     title={title}
-    className={`inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap ${sizes[size]} ${tones[tone]}${className ? ` ${className}` : ''}`}
+    role={role}
+    className={`inline-flex items-center rounded-full border whitespace-nowrap ${sizes[size]} ${tones[tone]}${className ? ` ${className}` : ''}`}
   >
     {children}
   </span>

@@ -20,12 +20,28 @@ const badge = (tone: StatusBadgeTone, size?: StatusBadgeSize, title?: string) =>
 describe('StatusBadge', () => {
   it('is a small rounded pill that never wraps', () => {
     const cls = badge('muted').className;
-    expect(cls).toContain('rounded-full border font-semibold whitespace-nowrap');
-    expect(cls).toContain('px-2 py-0.5 text-xs');
+    expect(cls).toContain('inline-flex items-center rounded-full border whitespace-nowrap');
+    expect(cls).toContain('gap-1 px-2 py-0.5 text-xs font-semibold');
   });
 
   it('shrinks to the extra small size', () => {
-    expect(badge('muted', 'xs').className).toContain('px-1.5 py-0.5 text-[10px]');
+    expect(badge('muted', 'xs').className).toContain('gap-1 px-1.5 py-0.5 text-[10px] font-semibold');
+  });
+
+  it('grows to the connection pill size in body weight', () => {
+    const cls = badge('success', 'md').className;
+    expect(cls).toContain('gap-1.5 px-2.5 py-1 text-xs');
+    expect(cls).not.toContain('font-semibold');
+  });
+
+  it('announces itself only when asked to', () => {
+    render(
+      <StatusBadge tone="warning" size="md" role="status">
+        Connecting
+      </StatusBadge>,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Connecting');
+    expect(badge('muted').getAttribute('role')).toBeNull();
   });
 
   it.each([

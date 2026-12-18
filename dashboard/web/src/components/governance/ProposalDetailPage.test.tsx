@@ -30,11 +30,11 @@ const detail = (verification?: ProposalVerification): ProposalDetail => ({
   verification,
 });
 
-const show = async (d: ProposalDetail) => {
+const show = async (d: ProposalDetail, refreshAvailableAt = 0) => {
   vi.mocked(api.getProposalDetail).mockResolvedValue({
     detail: d,
     fetchedAt: now,
-    refreshAvailableAt: 0,
+    refreshAvailableAt,
   });
   render(
     <MemoryRouter initialEntries={[`/wallet/governance/proposals/${d.token}`]}>
@@ -132,5 +132,19 @@ describe('ProposalDetailPage verification', () => {
       screen.getByText(/did not verify, so it was not archived.*: signatures did not verify: invalid/),
     ).toBeTruthy();
     expect(screen.queryByText('Signatures')).toBeNull();
+  });
+});
+
+// The countdown reads as it did before the shared duration format: whole
+// minutes, "<1m" under one.
+describe('ProposalDetailPage refresh countdown', () => {
+  it.each([
+    [9 * 60 + 30, '9m'],
+    [90, '1m'],
+    [20, '<1m'],
+  ])('shows %i seconds left as %s', async (left, text) => {
+    await show(detail(), Math.floor(Date.now() / 1000) + left);
+    const button = screen.getByRole('button', { name: `Refresh in ${text}` });
+    expect(button.getAttribute('title')).toBe(`Next refresh available in ${text}`);
   });
 });

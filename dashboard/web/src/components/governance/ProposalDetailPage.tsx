@@ -30,19 +30,10 @@ import { useWalletReady } from '../../hooks/useWalletReady';
 import { VoteResultsBar } from './VoteResultsBar';
 import { VoteCheckCard } from './VoteCheckCard';
 import { apiError } from '../../utils/apiError';
+import { formatDuration } from '../../utils/date';
 import { Alert } from '../common/Alert';
 
 const POLITEIA_BASE = 'https://proposals.decred.org/record';
-
-// formatDuration renders a positive second count as "7h 12m" / "12m" / "<1m".
-const formatDuration = (secs: number) => {
-  const s = Math.max(0, secs);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m`;
-  return '<1m';
-};
 
 // formatAgo renders elapsed seconds as "just now" / "12m ago" / "7h 12m ago".
 const formatAgo = (secs: number) => {

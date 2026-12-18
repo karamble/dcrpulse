@@ -159,3 +159,16 @@ describe('camera button', () => {
     expect(within(stage()).queryAllByRole('button', { name: /video from/ })).toHaveLength(0);
   });
 });
+
+describe('InCallView connection badge', () => {
+  it.each([
+    [{ connected: true, reconnecting: null }, 'Connected', 'text-success'],
+    [{ connected: false, reconnecting: { attempt: 2 } }, 'Reconnecting (try 2)…', 'text-destructive'],
+    [{ connected: false, reconnecting: null }, 'Connecting…', 'text-warning'],
+  ] as const)('names the state %#', (state, label, tone) => {
+    render(<InCallView {...props(null, [2])} {...(state as Partial<InCallViewProps>)} />);
+    const badge = screen.getByRole('status');
+    expect(badge.textContent).toBe(label);
+    expect(badge.className).toContain(tone);
+  });
+});

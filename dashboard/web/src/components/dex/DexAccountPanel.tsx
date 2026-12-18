@@ -12,6 +12,7 @@ import { startVisiblePoll } from '../../hooks/useVisiblePoll';
 import { apiError } from '../../utils/apiError';
 import { Alert } from '../common/Alert';
 import { Spinner } from '../common/Spinner';
+import { StatusBadge } from '../common/StatusBadge';
 
 const Card = ({ title, children }: { title: React.ReactNode; children: React.ReactNode }) => (
   <div className="p-4 rounded-xl bg-gradient-card border border-border/50 space-y-2">
@@ -222,14 +223,9 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
           <h2 className="font-semibold">{host}</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border ${
-              status.state === 'active'
-                ? 'bg-success/10 border-success/30 text-success'
-                : status.state === 'confirming'
-                  ? 'bg-warning/10 border-warning/30 text-warning'
-                  : 'bg-muted/20 border-border/50 text-muted-foreground'
-            }`}
+          <StatusBadge
+            tone={status.state === 'active' ? 'success' : status.state === 'confirming' ? 'warning' : 'muted'}
+            size="md"
           >
             <span
               className={`h-2 w-2 rounded-full ${
@@ -237,15 +233,11 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
               }`}
             />
             {stateLabel}
-          </span>
-          <span
-            className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border ${
-              connected ? 'bg-success/10 border-success/30 text-success' : 'bg-warning/10 border-warning/30 text-warning'
-            }`}
-          >
+          </StatusBadge>
+          <StatusBadge tone={connected ? 'success' : 'warning'} size="md">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`} />
             {connected ? 'Connected' : 'Connecting'}
-          </span>
+          </StatusBadge>
         </div>
       </div>
 

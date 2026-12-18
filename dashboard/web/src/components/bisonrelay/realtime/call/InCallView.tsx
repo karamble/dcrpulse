@@ -15,6 +15,7 @@ import { CallStage } from './CallStage';
 import { ParticipantsPanel } from './ParticipantsPanel';
 import { buildParticipants, otherParty, type CallDirectory } from './participants';
 import { Alert } from '../../../common/Alert';
+import { StatusBadge } from '../../../common/StatusBadge';
 
 // usePeerVisibility holds the peers whose video the user switched off here and
 // tells the video call; a new VideoCall gets the same peers switched off.
@@ -163,11 +164,7 @@ export const InCallView = (props: InCallViewProps) => {
     : props.reconnecting
       ? `Reconnecting (try ${props.reconnecting.attempt})…`
       : 'Connecting…';
-  const tone = props.connected
-    ? 'border-success/40 text-success bg-success/10'
-    : props.reconnecting
-      ? 'border-destructive/40 text-destructive bg-destructive/10'
-      : 'border-warning/40 text-warning bg-warning/10';
+  const tone = props.connected ? 'success' : props.reconnecting ? 'destructive' : 'warning';
   const present = participants.filter((p) => !p.departed).length;
   const peer = otherParty(session, directory);
   const subtitle = [
@@ -186,12 +183,9 @@ export const InCallView = (props: InCallViewProps) => {
           </h3>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{subtitle}</p>
         </div>
-        <span
-          role="status"
-          className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${tone}`}
-        >
+        <StatusBadge tone={tone} size="md" role="status" className="shrink-0">
           {connection}
-        </span>
+        </StatusBadge>
       </div>
 
       {props.err && <Alert tone="error" className="break-words">{props.err}</Alert>}

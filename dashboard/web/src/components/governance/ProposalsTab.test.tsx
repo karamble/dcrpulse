@@ -125,3 +125,19 @@ describe('ProposalsTab archive', () => {
     expect(await screen.findByText('archive card')).toBeTruthy();
   });
 });
+
+// The countdown reads as it did before the shared duration format: whole
+// minutes, "<1m" under one.
+describe('ProposalsTab refresh countdown', () => {
+  it.each([
+    [9 * 60 + 30, '9m'],
+    [10 * 60 + 30, '10m'],
+    [45, '<1m'],
+  ])('shows %i seconds left as %s', async (left, text) => {
+    const nowSecs = Math.floor(Date.now() / 1000);
+    vi.mocked(api.getProposals).mockResolvedValue({ ...answer([]), refreshAvailableAt: nowSecs + left });
+    show();
+    const button = await screen.findByRole('button', { name: `Refresh in ${text}` });
+    expect(button.getAttribute('title')).toBe(`Next refresh available in ${text}`);
+  });
+});
