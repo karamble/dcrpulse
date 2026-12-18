@@ -8,7 +8,7 @@ description: A self-hosted dashboard for the full Decred stack - node, wallet, L
   DCRDEX, Bison Relay and a block explorer.
 home: https://github.com/karamble/dcrpulse
 host_mounts: []
-icon: https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/dcrpulse-casaos/icon.png
+icon: https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/icon.png
 keywords:
 - decred
 - cryptocurrency
@@ -29,9 +29,11 @@ run_as_context:
   uid: 1000
   user_name: Host user is [unknown (1000)]
 screenshots:
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/dcrpulse-casaos/screenshot_1.jpg
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/dcrpulse-casaos/screenshot_2.jpg
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/dcrpulse-casaos/screenshot_3.jpg
+- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-1.png
+- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-2.png
+- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-3.png
+- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-4.png
+- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-5.png
 sources:
 - https://apps.truenas.com/catalog/dcrpulse_community/
 - https://github.com/karamble/dcrpulse

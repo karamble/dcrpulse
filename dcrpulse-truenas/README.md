@@ -99,5 +99,5 @@ icon and screenshot URLs only on TrueNAS's own media host.
    `lib_version_hash`, and to validate the render.
 4. Open a PR against `truenas/apps` following its
    [CONTRIBUTIONS.md](https://github.com/truenas/apps/blob/master/CONTRIBUTIONS.md).
-   The icon and screenshots in [`../dcrpulse-casaos/`](../dcrpulse-casaos/) can be
+   The icon and screenshots in [`../store-assets/`](../store-assets/) can be
    provided to the reviewer for upload to the TrueNAS CDN.

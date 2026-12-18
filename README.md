@@ -142,6 +142,7 @@ dcrpulse/
 ├── tor/               # Tor proxy Docker setup
 ├── dcrpulse-umbrel/   # Umbrel app package
 ├── dcrpulse-casaos/   # CasaOS app package
+├── store-assets/      # Icon and screenshots for the TrueNAS and ZimaOS stores
 ├── umbrel-widget/     # Umbrel home-screen widget
 ├── docs/              # Documentation
 └── docker-compose.yml # Orchestration
