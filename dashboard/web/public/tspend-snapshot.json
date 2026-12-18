@@ -1,6 +1,6 @@
 {
-  "flowsSyncHeight": 1118350,
-  "paymentsSyncHeight": 1118350,
+  "flowsSyncHeight": 1142190,
+  "paymentsSyncHeight": 1142190,
   "tadds": [
     {
       "txHash": "7169c4314b5b2bcb33f0066a0a22e315ff48fd7c299865383eee761c58d14806",
@@ -182,7 +182,10 @@
     "2026-06": 462649693456,
     "2026-07": 468763608558,
     "2026-08": 464377869382,
-    "2026-09": 369791495706
+    "2026-09": 445889848642,
+    "2026-10": 442176110852,
+    "2026-11": 433036972828,
+    "2026-12": 247026107700
   },
   "tspends": [
     {
@@ -570,6 +573,15 @@
       "payee": "DskwGjyiirNwx91iRALDudkGBEkq2VMayRg",
       "blockHeight": 1106208,
       "timestamp": "2026-08-14T09:03:07Z",
+      "voteResult": "approved"
+    },
+    {
+      "txHash": "2996f597632ee9634baf61c23dfc6eb449c2bc75f95fc4a3d7077a2c92cbfa35",
+      "amountAtoms": 1355614823036,
+      "feeAtoms": 14760,
+      "payee": "DscdJWucjmjceZpSLAc79dWdvRiAcehtFmm",
+      "blockHeight": 1130112,
+      "timestamp": "2026-11-06T11:52:00Z",
       "voteResult": "approved"
     }
   ],
