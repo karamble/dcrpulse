@@ -171,6 +171,9 @@ export const BisonrelaySetupWizard = ({ onReady }: Props) => {
   // cannot route to the relay server, so creating the identity would only
   // lead to the misleading "insufficient local balance" route error.
   const graphSynced = lnStatus?.syncedToGraph === true;
+  // brclientd waits for the wallet's Lightning node and stays silent until
+  // one exists, so an unreachable brclientd is expected until then.
+  const lnNeedsSetup = lnStatus?.stage === 'needs-setup';
 
   return (
     <div className="space-y-4 w-full max-w-2xl mx-auto overflow-x-clip">
@@ -185,7 +188,16 @@ export const BisonrelaySetupWizard = ({ onReady }: Props) => {
           </p>
         </div>
 
-        {statusErr && !restoreStaged && (
+        {statusErr && !restoreStaged && lnNeedsSetup && (
+          <Alert tone="info" title="Set up Lightning first">
+            <p className="mt-1">
+              Bison Relay pays for its messages over Lightning, so it starts
+              once your wallet has a Lightning node. The wizard continues by
+              itself after that.
+            </p>
+          </Alert>
+        )}
+        {statusErr && !restoreStaged && !lnNeedsSetup && (
           <Alert tone="warning" icon={AlertCircle} title="brclientd is not reachable yet">
             <p className="mt-1">
               It may be starting up after a stack restart, or the container
@@ -256,7 +268,7 @@ export const BisonrelaySetupWizard = ({ onReady }: Props) => {
             to="/wallet/lightning"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm"
           >
-            Unlock Lightning <ArrowRight className="h-4 w-4" />
+            {lnNeedsSetup ? 'Set up Lightning' : 'Unlock Lightning'} <ArrowRight className="h-4 w-4" />
           </Link>
         )}
 
