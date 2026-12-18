@@ -234,6 +234,14 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	if err != nil {
 		return nil, err
 	}
+	// Never send what a cosigner's own check would refuse.
+	var totalIn int64
+	for _, u := range selected {
+		totalIn += u.Atoms
+	}
+	if err := checkPlainPayment(tx, totalIn, rec.M, len(sizeScript)); err != nil {
+		return nil, err
+	}
 	txid := tx.TxHash().String()
 	rawBytes, err := tx.Bytes()
 	if err != nil {
@@ -623,12 +631,18 @@ func RejectIncomingProposal(ctx context.Context, walletID, txid, reason string) 
 	}, "")
 }
 
+// outpointKey names an output by txid, index and tree, so an input matches a
+// wallet UTXO only when all three agree.
+func outpointKey(txid string, vout uint32, tree int8) string {
+	return fmt.Sprintf("%s:%d:%d", txid, vout, tree)
+}
+
 // verifyAgainstWallet checks a proposal against this node's own view of
-// the shared wallet: every input must be a current UTXO of the ladder
-// window, and the fee must be sane. Outputs are CLASSIFIED, not vetoed:
-// an output to a derived internal address is machine-verified change,
-// everything else is a recipient the human reviews in the approval UI.
-// A cosigner never trusts the proposer's summary.
+// the shared wallet: it must be a plain payment (checkPlainPayment), every
+// input a current UTXO of the ladder window, and the fee sane. Recipients
+// are CLASSIFIED, not vetoed: an output to a derived internal address is
+// machine-verified change, everything else a recipient the human reviews
+// in the approval UI. A cosigner never trusts the proposer's summary.
 func verifyAgainstWallet(ctx context.Context, store *Store, rec *WalletRecord, tx *wire.MsgTx, prop *Proposal) error {
 	utxos, err := listWindowUTXOs(ctx, store, rec)
 	if err != nil {
@@ -636,24 +650,16 @@ func verifyAgainstWallet(ctx context.Context, store *Store, rec *WalletRecord, t
 	}
 	byOutpoint := make(map[string]int64, len(utxos))
 	for _, u := range utxos {
-		byOutpoint[fmt.Sprintf("%s:%d", u.TxID, u.Vout)] = u.Atoms
+		byOutpoint[outpointKey(u.TxID, u.Vout, u.Tree)] = u.Atoms
 	}
 	var totalIn int64
 	for _, in := range tx.TxIn {
-		key := fmt.Sprintf("%s:%d", in.PreviousOutPoint.Hash.String(), in.PreviousOutPoint.Index)
-		atoms, ok := byOutpoint[key]
+		op := in.PreviousOutPoint
+		atoms, ok := byOutpoint[outpointKey(op.Hash.String(), op.Index, op.Tree)]
 		if !ok {
-			return fmt.Errorf("this payment spends funds that are no longer available (%s)", key)
+			return fmt.Errorf("this payment spends funds that are no longer available (%s:%d)", op.Hash, op.Index)
 		}
 		totalIn += atoms
-	}
-	var totalOut int64
-	for _, out := range tx.TxOut {
-		totalOut += out.Value
-	}
-	fee := totalIn - totalOut
-	if fee <= 0 {
-		return fmt.Errorf("this payment has no fee and would be rejected by the network")
 	}
 	params, err := paramsForNetwork(rec.Network)
 	if err != nil {
@@ -663,11 +669,5 @@ func verifyAgainstWallet(ctx context.Context, store *Store, rec *WalletRecord, t
 	if err != nil {
 		return err
 	}
-	size := EstimateSize(tx, rec.M, len(sizeScript))
-	ceiling := int64(txrules.FeeForSerializeSize(maxFeeRateMultiple*txrules.DefaultRelayFeePerKb, size))
-	if fee > ceiling {
-		return fmt.Errorf("this payment pays an unusually high fee (%v); refusing to sign",
-			dcrutil.Amount(fee))
-	}
-	return nil
+	return checkPlainPayment(tx, totalIn, rec.M, len(sizeScript))
 }

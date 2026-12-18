@@ -85,6 +85,10 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		autoDecline("the transaction does not match its stated id")
 		return
 	}
+	if err := checkPaymentShape(tx); err != nil {
+		autoDecline(err.Error())
+		return
+	}
 	// A payment this node already knows is never rewritten by a request for
 	// it. The relay asks each cosigner once, so a second request for a txid
 	// already held is either a member replaying the frame or our own request
@@ -163,8 +167,9 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 
 // describeTx renders a transaction into the reviewable shape, resolving
 // input values from this node's own UTXO view across the ladder window.
-// An output is labeled change only when it pays a derived internal-branch
-// address this node can verify; the proposer's word is never taken.
+// An output is labeled change only when it is a plain script-hash output
+// paying a derived internal-branch address this node can verify; the
+// proposer's word is never taken.
 func describeTx(ctx context.Context, store *Store, rec *WalletRecord, tx *wire.MsgTx) ([]ProposalInput, []ProposalOutput, int64, error) {
 	utxos, err := listWindowUTXOs(ctx, store, rec)
 	if err != nil {
@@ -172,13 +177,13 @@ func describeTx(ctx context.Context, store *Store, rec *WalletRecord, tx *wire.M
 	}
 	byOutpoint := make(map[string]UTXO, len(utxos))
 	for _, u := range utxos {
-		byOutpoint[fmt.Sprintf("%s:%d", u.TxID, u.Vout)] = u
+		byOutpoint[outpointKey(u.TxID, u.Vout, u.Tree)] = u
 	}
 	var totalIn int64
 	inputs := make([]ProposalInput, 0, len(tx.TxIn))
 	for _, in := range tx.TxIn {
-		key := fmt.Sprintf("%s:%d", in.PreviousOutPoint.Hash.String(), in.PreviousOutPoint.Index)
-		u, ok := byOutpoint[key]
+		op := in.PreviousOutPoint
+		u, ok := byOutpoint[outpointKey(op.Hash.String(), op.Index, op.Tree)]
 		if !ok {
 			return nil, nil, 0, fmt.Errorf("this payment spends funds that are no longer available")
 		}
@@ -198,10 +203,10 @@ func describeTx(ctx context.Context, store *Store, rec *WalletRecord, tx *wire.M
 	for _, out := range tx.TxOut {
 		totalOut += out.Value
 		entry := ProposalOutput{Atoms: out.Value}
-		_, addrs := stdscript.ExtractAddrs(out.Version, out.PkScript, params)
+		class, addrs := stdscript.ExtractAddrs(out.Version, out.PkScript, params)
 		if len(addrs) > 0 {
 			entry.Address = addrs[0].String()
-			if e, ok := view.byAddr[entry.Address]; ok && e.Branch == BranchInternal {
+			if e, ok := view.byAddr[entry.Address]; ok && class == stdscript.STScriptHash && e.Branch == BranchInternal {
 				entry.IsChange = true
 			}
 		}

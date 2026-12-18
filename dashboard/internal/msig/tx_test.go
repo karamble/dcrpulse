@@ -497,6 +497,12 @@ func TestExactOutputSizing(t *testing.T) {
 		t.Fatalf("p2pk address: %v", err)
 	}
 	pkhAddr := pkAddr.AddressPubKeyHash()
+	// Any other wallet's script-hash address: a throwaway script, unrelated
+	// to the shared wallet being spent.
+	shAddr, err := stdaddr.NewAddressScriptHashV0([]byte{txscript.OP_TRUE}, w.params)
+	if err != nil {
+		t.Fatalf("p2sh address: %v", err)
+	}
 
 	sendAll := func(t *testing.T, addr string) {
 		_, recScript, err := paymentScript(addr, w.params)
@@ -525,17 +531,14 @@ func TestExactOutputSizing(t *testing.T) {
 		}
 	}
 	t.Run("p2pkh", func(t *testing.T) { sendAll(t, pkhAddr.String()) })
-	t.Run("p2pk", func(t *testing.T) { sendAll(t, pkAddr.String()) })
+	t.Run("p2sh", func(t *testing.T) { sendAll(t, shAddr.String()) })
 
 	t.Run("selection", func(t *testing.T) {
-		// One P2PK output plus P2SH change on a 2-of-3: the exact fee for
-		// one input is 4110 atoms, a flat-36 output cost would say 4030.
+		// One P2PK-sized output plus P2SH change on a 2-of-3: the exact fee
+		// for one input is 4110 atoms, a flat-36 output cost would say 4030.
 		// The first UTXO leaves a 4050 margin, so exact sizing must pull
 		// in a second input where the flat cost would stop at one.
-		_, recScript, err := paymentScript(pkAddr.String(), w.params)
-		if err != nil {
-			t.Fatalf("payment script: %v", err)
-		}
+		_, recScript := pkAddr.PaymentScript()
 		utxos := []UTXO{
 			{TxID: "01", Vout: 0, Atoms: 100_004_050},
 			{TxID: "02", Vout: 0, Atoms: 50_000_000},

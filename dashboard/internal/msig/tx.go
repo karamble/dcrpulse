@@ -13,6 +13,7 @@ import (
 
 	"decred.org/dcrwallet/v5/wallet/txrules"
 	"decred.org/dcrwallet/v5/wallet/txsizes"
+	"github.com/decred/dcrd/blockchain/stake/v5"
 	"github.com/decred/dcrd/chaincfg/chainhash"
 	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
@@ -20,6 +21,7 @@ import (
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/txscript/v4"
 	"github.com/decred/dcrd/txscript/v4/stdaddr"
+	"github.com/decred/dcrd/txscript/v4/stdscript"
 	"github.com/decred/dcrd/wire"
 
 	"dcrpulse/internal/services"
@@ -108,13 +110,94 @@ func EstimateSpendSize(numIn int, outputSizes []int, changeScriptSize, m, n int)
 	return txsizes.EstimateSerializeSizeFromScriptSizes(inSizes, outputSizes, changeScriptSize)
 }
 
+// paymentScript returns the output script for addr. Shared wallets pay only
+// standard pubkey-hash (Ds) and script-hash (Dc) addresses.
 func paymentScript(addr string, params *chaincfg.Params) (uint16, []byte, error) {
 	a, err := stdaddr.DecodeAddress(addr, params)
 	if err != nil {
 		return 0, nil, fmt.Errorf("invalid address %q: %v", addr, err)
 	}
+	switch a.(type) {
+	case *stdaddr.AddressPubKeyHashEcdsaSecp256k1V0, *stdaddr.AddressScriptHashV0:
+	default:
+		return 0, nil, fmt.Errorf("address %q is not a standard pubkey-hash (Ds) or script-hash (Dc) address", addr)
+	}
 	vers, script := a.PaymentScript()
 	return vers, script, nil
+}
+
+// checkPaymentShape refuses anything but a plain payment: a version 1
+// regular transaction without a lock time, with distinct inputs and outputs
+// paying Ds or Dc addresses above the dust limit.
+func checkPaymentShape(tx *wire.MsgTx) error {
+	if tx.Version != wire.TxVersion {
+		return fmt.Errorf("this is not a plain payment (transaction version %d)", tx.Version)
+	}
+	if stake.DetermineTxType(tx) != stake.TxTypeRegular {
+		return fmt.Errorf("this is not a plain payment but a stake or treasury transaction")
+	}
+	if tx.LockTime != 0 {
+		return fmt.Errorf("this payment is time-locked")
+	}
+	if len(tx.TxIn) == 0 || len(tx.TxIn) > MaxInputs {
+		return fmt.Errorf("this payment must spend between 1 and %d outputs", MaxInputs)
+	}
+	seen := make(map[wire.OutPoint]bool, len(tx.TxIn))
+	for _, in := range tx.TxIn {
+		if seen[in.PreviousOutPoint] {
+			return fmt.Errorf("this payment spends the same funds twice")
+		}
+		seen[in.PreviousOutPoint] = true
+	}
+	if len(tx.TxOut) == 0 {
+		return fmt.Errorf("this payment has no outputs")
+	}
+	var total int64
+	for _, out := range tx.TxOut {
+		if out.Version != 0 {
+			return fmt.Errorf("this payment has an output of unknown script version %d", out.Version)
+		}
+		if out.Value <= 0 || out.Value > int64(dcrutil.MaxAmount) {
+			return fmt.Errorf("this payment has an output with an invalid amount")
+		}
+		switch stdscript.DetermineScriptType(out.Version, out.PkScript) {
+		case stdscript.STPubKeyHashEcdsaSecp256k1, stdscript.STScriptHash:
+		default:
+			return fmt.Errorf("this payment has an output that does not pay a Ds or Dc address")
+		}
+		if txrules.IsDustOutput(out, txrules.DefaultRelayFeePerKb) {
+			return fmt.Errorf("this payment has an output below the dust limit")
+		}
+		total += out.Value
+		if total > int64(dcrutil.MaxAmount) {
+			return fmt.Errorf("this payment's outputs exceed the total supply")
+		}
+	}
+	return nil
+}
+
+// checkPlainPayment is checkPaymentShape plus a fee between the relay floor
+// and maxFeeRateMultiple times it, given the inputs' value from this node's
+// own view and the size once every input carries m signatures.
+func checkPlainPayment(tx *wire.MsgTx, totalIn int64, m, redeemLen int) error {
+	if err := checkPaymentShape(tx); err != nil {
+		return err
+	}
+	var totalOut int64
+	for _, out := range tx.TxOut {
+		totalOut += out.Value
+	}
+	fee := totalIn - totalOut
+	size := EstimateSize(tx, m, redeemLen)
+	if floor := int64(txrules.FeeForSerializeSize(txrules.DefaultRelayFeePerKb, size)); fee < floor {
+		return fmt.Errorf("this payment pays less than the network's minimum fee and would not be relayed")
+	}
+	ceiling := int64(txrules.FeeForSerializeSize(maxFeeRateMultiple*txrules.DefaultRelayFeePerKb, size))
+	if fee > ceiling {
+		return fmt.Errorf("this payment pays an unusually high fee (%v); refusing to sign",
+			dcrutil.Amount(fee))
+	}
+	return nil
 }
 
 // SelectUTXOs picks inputs covering targetAtoms plus the estimated fee,
@@ -191,7 +274,11 @@ func BuildSpend(p BuildSpendParams) (*wire.MsgTx, int64, int64, error) {
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		tx.AddTxOut(&wire.TxOut{Value: r.Atoms, Version: vers, PkScript: script})
+		out := &wire.TxOut{Value: r.Atoms, Version: vers, PkScript: script}
+		if txrules.IsDustOutput(out, relayFee) {
+			return nil, 0, 0, fmt.Errorf("%v to %s is below the dust limit", dcrutil.Amount(r.Atoms), r.Address)
+		}
+		tx.AddTxOut(out)
 		totalOut += r.Atoms
 	}
 

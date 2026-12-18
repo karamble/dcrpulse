@@ -44,7 +44,8 @@ ask and in what order, and sign. The payment travels to each cosigner in
 turn, and once enough approvals are collected your dcrpulse broadcasts
 it automatically. Cosigners see the decoded transaction, verified
 against their own wallet, before approving; change back to the wallet is
-recognized and labeled by each cosigner independently.
+recognized and labeled by each cosigner independently. Shared wallets
+make plain payments to regular Ds and Dc addresses only.
 
 Download the backup card for each shared wallet and keep it with your
 seed backup. The card holds the extended-key roster and the wallet's
@@ -278,14 +279,21 @@ Any member may propose. The proposer is the hub for that payment.
 3. The receiving cosigner verifies independently and never trusts the
    sender's summary: the transaction id must match the transaction,
    every input must be a current unspent output of the ladder in this
-   node's own view, existing signatures must verify per input against
-   the keys at that input's index, and the fee must be positive and
-   within ten times the relay floor. Outputs are classified, not
-   vetoed: an output paying a derived internal address within the
-   verifier's own window is labeled change; every other output is shown
-   to the human as a recipient for approval. A request naming an index
-   this node has not imported yet triggers one window top-up and
-   deferred rescan before the request is declined. Failures produce an
+   node's own view (txid, index and tree), existing signatures must
+   verify per input against the keys at that input's index, and the fee
+   must lie between the relay floor and ten times it. Only a plain
+   payment is signed: a version 1 regular transaction, never a stake or
+   treasury transaction, with no lock time, distinct inputs, and outputs
+   of script version 0 paying pubkey-hash (Ds) or script-hash (Dc)
+   addresses above the dust limit. The proposer applies the same rule
+   before sending, and the cosigner re-checks it when signing. Recipients
+   are classified, not vetoed: a script-hash output paying a derived
+   internal address within the verifier's own window is labeled change;
+   every other output is shown to the human as a recipient for approval,
+   next to what the payment takes from the shared funds. A request
+   naming an index this node has not imported yet triggers one window
+   top-up and deferred rescan before the request is declined. Failures
+   produce an
    immediate `sig_decline` carrying the reason, so the proposer's relay
    advances at once.
 4. An approving cosigner syncs its branch indices through the imported

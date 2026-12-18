@@ -97,6 +97,8 @@ export const ProposalList = ({
       {proposals.map((p) => {
         const payments = p.outputs.filter((o) => !o.isChange);
         const total = payments.reduce((sum, o) => sum + o.atoms, 0);
+        const change = p.outputs.filter((o) => o.isChange).reduce((sum, o) => sum + o.atoms, 0);
+        const spent = (p.inputs ?? []).reduce((sum, i) => sum + i.atoms, 0);
         return (
           <div key={p.txid} className="p-5 rounded-xl bg-gradient-card border border-border/50 space-y-3">
             <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -115,12 +117,22 @@ export const ProposalList = ({
               </span>
             </div>
 
-            {payments.length > 0 && (
+            {spent > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Takes {formatAtoms(spent)} DCR from the shared funds: {formatAtoms(total)} DCR to
+                recipients, {formatAtoms(change)} DCR back as change, {formatAtoms(p.feeAtoms)} DCR fee
+              </p>
+            )}
+
+            {p.outputs.length > 0 && (
               <ul className="text-xs space-y-1">
-                {payments.map((o, i) => (
+                {p.outputs.map((o, i) => (
                   <li key={`${o.address}-${i}`} className="flex justify-between gap-3">
                     <span className="font-mono truncate">{o.address || 'unrecognized output'}</span>
-                    <span className="whitespace-nowrap">{formatAtoms(o.atoms)} DCR</span>
+                    <span className="whitespace-nowrap">
+                      {o.isChange && <span className="text-muted-foreground">change, back to this wallet - </span>}
+                      {formatAtoms(o.atoms)} DCR
+                    </span>
                   </li>
                 ))}
               </ul>
