@@ -34,7 +34,7 @@ func SetTorHandler(w http.ResponseWriter, r *http.Request) {
 // GetTorStatusHandler returns proxy reachability, per-daemon routing state, and
 // the dcrd and lightning onion addresses.
 func GetTorStatusHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, services.TorStatusSnapshot())
+	writeJSON(w, services.TorStatusSnapshot(r.Context()))
 }
 
 // GetTorControlHandler returns live data from the Tor control port.

@@ -166,7 +166,8 @@ export const TorSection = () => {
           label="Host an inbound onion service (dcrd)"
           description="Advertise a .onion address so other nodes can reach yours anonymously."
           checked={settings.dcrdOnion}
-          disabled={busy || !settings.enabled}
+          disabled={busy || !settings.enabled || status?.dcrdOnionSupported === false}
+          note={status?.dcrdOnionSupported === false ? 'Needs dcrd 2.2.' : undefined}
           onChange={(v) => apply({ dcrdOnion: v })}
         />
         <Toggle
@@ -243,7 +244,11 @@ export const TorSection = () => {
           <div className="p-3 rounded-lg bg-muted/10 border border-border/50">
             <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
               dcrd onion address{' '}
-              {settings.dcrdOnion ? '(active)' : '(available - enable the toggle above to advertise it)'}
+              {status.dcrdOnionSupported === false
+                ? '(needs dcrd 2.2 to be advertised)'
+                : settings.dcrdOnion
+                  ? '(active)'
+                  : '(available - enable the toggle above to advertise it)'}
             </div>
             <div className="font-mono text-sm break-all">{status.onionAddress}</div>
           </div>

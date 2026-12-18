@@ -26,6 +26,9 @@ export interface TorStatus {
   onionAddress: string;
   lnOnionAddress?: string;
   daemons: TorDaemonState[];
+  // Whether the running dcrd can advertise its onion address (dcrd 2.2);
+  // absent when dcrd could not be asked.
+  dcrdOnionSupported?: boolean;
 }
 
 export interface TorControl {

@@ -5,6 +5,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -18,7 +19,11 @@ import (
 
 	"dcrpulse/internal/config"
 	"dcrpulse/internal/fsutil"
+	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/types"
+
+	chainjson "github.com/decred/dcrd/rpc/jsonrpc/types/v4"
+	"github.com/decred/dcrd/wire"
 )
 
 const torDefaultCircuitLimit = 32
@@ -160,13 +165,35 @@ func TorDaemonStates(s types.TorSettings) []types.TorDaemonState {
 }
 
 // TorStatusSnapshot aggregates the Tor picture for the settings UI.
-func TorStatusSnapshot() types.TorStatus {
+func TorStatusSnapshot(ctx context.Context) types.TorStatus {
 	s := ReadTorSettings()
 	return types.TorStatus{
-		Settings:       s,
-		ProxyReachable: TorProxyReachable(),
-		OnionAddress:   onionHostname("dcrd-hs"),
-		LnOnionAddress: onionHostname("dcrlnd-hs"),
-		Daemons:        TorDaemonStates(s),
+		Settings:           s,
+		ProxyReachable:     TorProxyReachable(),
+		OnionAddress:       onionHostname("dcrd-hs"),
+		LnOnionAddress:     onionHostname("dcrlnd-hs"),
+		Daemons:            TorDaemonStates(s),
+		DcrdOnionSupported: dcrdOnionSupport(ctx),
 	}
+}
+
+// dcrdOnionSupport asks the running dcrd whether it can advertise an onion
+// address; nil when dcrd cannot be asked.
+func dcrdOnionSupport(ctx context.Context) *bool {
+	if rpc.DcrdClient == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return onionSupport(rpc.DcrdClient.GetNetworkInfo(ctx))
+}
+
+// onionSupport reads onion support from dcrd's protocol version: onion
+// addresses travel in addrv2, which arrives with wire.AddrV2Version.
+func onionSupport(info *chainjson.GetNetworkInfoResult, err error) *bool {
+	if err != nil || info == nil {
+		return nil
+	}
+	ok := info.ProtocolVersion >= 0 && uint32(info.ProtocolVersion) >= wire.AddrV2Version
+	return &ok
 }

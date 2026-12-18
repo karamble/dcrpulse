@@ -7,15 +7,18 @@ export interface ToggleProps {
   description: string;
   checked: boolean;
   disabled?: boolean;
+  // note is a short extra line, e.g. why the toggle is unavailable.
+  note?: string;
   onChange: (next: boolean) => void;
 }
 
 // Toggle is the labelled on/off row the settings sections share.
-export const Toggle = ({ label, description, checked, disabled, onChange }: ToggleProps) => (
+export const Toggle = ({ label, description, checked, disabled, note, onChange }: ToggleProps) => (
   <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-muted/10 border border-border/50">
     <div>
       <span className="font-medium block">{label}</span>
       <span className="text-sm text-muted-foreground block">{description}</span>
+      {note && <span className="text-xs text-muted-foreground block mt-1">{note}</span>}
     </div>
     <button
       type="button"

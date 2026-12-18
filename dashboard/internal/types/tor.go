@@ -33,6 +33,9 @@ type TorStatus struct {
 	OnionAddress   string           `json:"onionAddress,omitempty"`
 	LnOnionAddress string           `json:"lnOnionAddress,omitempty"`
 	Daemons        []TorDaemonState `json:"daemons"`
+	// DcrdOnionSupported tells whether the running dcrd can advertise its
+	// onion address (dcrd 2.2); nil when dcrd could not be asked.
+	DcrdOnionSupported *bool `json:"dcrdOnionSupported,omitempty"`
 }
 
 // TorControlInfo is the live data read from the Tor control port.

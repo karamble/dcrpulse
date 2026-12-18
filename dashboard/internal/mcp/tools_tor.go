@@ -65,7 +65,7 @@ func torSettingsChanges(prev, next types.TorSettings) string {
 type torSetSettingsInput struct {
 	Enabled      *bool `json:"enabled,omitempty" jsonschema:"route the stack's outbound traffic through Tor; omit to leave unchanged"`
 	Isolation    *bool `json:"isolation,omitempty" jsonschema:"use stream isolation (a separate circuit per daemon); omit to leave unchanged"`
-	DcrdOnion    *bool `json:"dcrdOnion,omitempty" jsonschema:"publish dcrd as an onion service; omit to leave unchanged"`
+	DcrdOnion    *bool `json:"dcrdOnion,omitempty" jsonschema:"publish dcrd as an onion service (takes effect with dcrd 2.2 or later); omit to leave unchanged"`
 	CircuitLimit *int  `json:"circuitLimit,omitempty" jsonschema:"maximum number of Tor circuits (1-1000); omit to leave unchanged"`
 }
 
@@ -74,8 +74,8 @@ type torSetSettingsInput struct {
 // the Tor write scope.
 var torTools = []toolDef{
 	readTool("tor", "tor_status",
-		"Get the Tor proxy reachability and per-daemon routing state.",
-		func(_ context.Context, _ emptyInput) (any, error) { return services.TorStatusSnapshot(), nil }),
+		"Get the Tor proxy reachability, per-daemon routing state, and whether the running dcrd can advertise its onion address (needs dcrd 2.2).",
+		func(ctx context.Context, _ emptyInput) (any, error) { return services.TorStatusSnapshot(ctx), nil }),
 	readTool("tor", "tor_control",
 		"Get live Tor control-port data (bootstrap percentage, circuits, traffic, version).",
 		func(_ context.Context, _ emptyInput) (any, error) { return services.TorControlSnapshot(), nil }),
