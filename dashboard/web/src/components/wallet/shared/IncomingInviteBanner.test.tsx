@@ -19,6 +19,13 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
   };
 });
 
+const ownUid = 'bb'.repeat(32);
+
+vi.mock('../../../services/bisonrelayApi', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../services/bisonrelayApi')>();
+  return { ...mod, getBisonrelayIdentity: vi.fn(async () => ({ identity: ownUid, nick: 'bob' })) };
+});
+
 import { IncomingInviteBanner } from './IncomingInviteBanner';
 import { acceptMsigInvite, declineMsigInvite } from '../../../services/msigApi';
 
@@ -174,5 +181,33 @@ describe('IncomingInviteBanner accept failures', () => {
     const card = await tryAccept();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Join the shared wallet' })).toBeNull());
     expect(card.getByRole('alert').textContent).toContain('this invite can no longer be accepted');
+  });
+});
+
+describe('IncomingInviteBanner member list', () => {
+  const proposedPeers = [
+    { uid: ownUid, nick: 'bobby' },
+    { uid: 'cc'.repeat(32), nick: 'carol' },
+  ];
+
+  it('marks this user in the list of cosigners', async () => {
+    const card = await show(item({ proposedPeers }));
+    await waitFor(() => expect(card.getByText(/Says the cosigners are:/).textContent).toContain('you, carol'));
+  });
+
+  it('marks nobody in an invitation for another wallet, whose identity differs', async () => {
+    items = [
+      item({ proposedPeers }),
+      item({ tempId: 'round-2', label: 'elsewhere', walletName: 'other', proposedPeers, needsSwitch: true }),
+    ];
+    render(
+      <MemoryRouter>
+        <IncomingInviteBanner onChanged={() => {}} />
+      </MemoryRouter>,
+    );
+    const here = within((await screen.findByText(/household/)).closest('.rounded-xl') as HTMLElement);
+    await waitFor(() => expect(here.getByText(/Says the cosigners are:/).textContent).toContain('you, carol'));
+    const there = within(screen.getByText(/elsewhere/).closest('.rounded-xl') as HTMLElement);
+    expect(there.getByText(/Says the cosigners are:/).textContent).toContain('bobby, carol');
   });
 });

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
@@ -20,6 +20,7 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
 });
 
 import { SharedWalletCreateWizard } from './SharedWalletCreateWizard';
+import { DialogProvider } from '../../common/DialogProvider';
 import { createMsigWallet } from '../../../services/msigApi';
 
 afterEach(() => {
@@ -32,21 +33,23 @@ const Where = () => {
   return <p data-testid="where">{loc.pathname + loc.hash}</p>;
 };
 
-const open = () =>
+const open = (onClose: () => void = () => {}) =>
   render(
-    <MemoryRouter initialEntries={['/wallet/shared']}>
-      <Routes>
-        <Route
-          path="*"
-          element={
-            <>
-              <SharedWalletCreateWizard onClose={() => {}} onCreated={() => {}} />
-              <Where />
-            </>
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
+    <DialogProvider>
+      <MemoryRouter initialEntries={['/wallet/shared']}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <>
+                <SharedWalletCreateWizard onClose={onClose} onCreated={() => {}} />
+                <Where />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </DialogProvider>,
   );
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -150,5 +153,31 @@ describe('SharedWalletCreateWizard failures', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create the shared wallet' })).toBeNull());
     expect(screen.getByText('this wallet is still discovering its accounts')).toBeTruthy();
     expect(screen.getByTestId('where').textContent).toBe('/wallet/shared');
+  });
+});
+
+describe('SharedWalletCreateWizard closing', () => {
+  it('closes at once while nothing is filled in', () => {
+    const onClose = vi.fn();
+    open(onClose);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before discarding what was filled in', async () => {
+    const onClose = vi.fn();
+    open(onClose);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'household' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = screen.getByRole('dialog', { name: 'Discard this shared wallet?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard this shared wallet?' })).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('household');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard this shared wallet?' })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

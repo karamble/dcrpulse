@@ -2,9 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Info, Loader2, Mail, Plus, RefreshCw, Upload, Users, X } from 'lucide-react';
+import { Info, Mail, Plus, RefreshCw, Upload, Users, X } from 'lucide-react';
 import {
   MsigWallet,
   hideMsigWallet,
@@ -14,17 +14,17 @@ import {
   msigStatusLabel,
   msigTone,
   refreshMsig,
-  restoreMsigWallet,
 } from '../../../services/msigApi';
-import { PassphraseModal } from '../PassphraseModal';
 import { IncomingInviteBanner } from './IncomingInviteBanner';
+import { MsigImportForm } from './MsigImportForm';
+import { RestoreModal } from './RestoreModal';
 import { SharedWalletsHelpModal } from './SharedWalletsHelpModal';
 import { SharedWalletCreateWizard } from './SharedWalletCreateWizard';
 import { useMsigEvents } from './useMsigEvents';
 import { formatAtomsDcr } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { Alert } from '../../common/Alert';
-import { passphraseRejected } from './passphraseRejected';
+import { IconTile } from '../../common/IconTile';
 import { Modal } from '../../common/Modal';
 import { Spinner } from '../../common/Spinner';
 import { StatusBadge } from '../../common/StatusBadge';
@@ -121,17 +121,11 @@ export const SharedWalletsPage = () => {
   const [err, setErr] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [restoreCard, setRestoreCard] = useState<unknown>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [importText, setImportText] = useState('');
+  const [restoring, setRestoring] = useState(false);
   const [fromLabel, setFromLabel] = useState('');
-  const [importBusy, setImportBusy] = useState(false);
-  const [importErr, setImportErr] = useState<string | null>(null);
-  const importFileRef = useRef<HTMLInputElement | null>(null);
-  const restoreFileRef = useRef<HTMLInputElement | null>(null);
   const importTitleId = useId();
-  const importTextId = useId();
   const fromLabelId = useId();
 
   const load = useCallback(async () => {
@@ -166,61 +160,17 @@ export const SharedWalletsPage = () => {
     }
   };
 
-  // Restoring re-imports the ladder and rescans from the recorded
-  // creation height. When the card's dedicated account no longer exists
-  // (fresh seed restore), the backend asks for the wallet passphrase to
-  // recreate it and the modal re-runs the restore with it.
-  const restore = async (file: File) => {
-    setErr(null);
-    try {
-      const card = JSON.parse(await file.text());
-      await restoreMsigWallet(card);
-      await load();
-    } catch (e: any) {
-      if (e?.response?.status === 401) {
-        setRestoreCard(JSON.parse(await file.text()));
-        return;
-      }
-      setErr(apiError(e, 'Could not restore from that file'));
-    }
-  };
-
-  const restoreWithPass = async (passphrase: string) => {
-    try {
-      await restoreMsigWallet(restoreCard, passphrase);
-      setRestoreCard(null);
-      await load();
-    } catch (e: any) {
-      if (passphraseRejected(e)) throw e;
-      setRestoreCard(null);
-      setErr(apiError(e, 'Could not restore from that file'));
-    }
-  };
-
   const closeImport = () => {
     setImporting(false);
-    setImportText('');
     setFromLabel('');
-    setImportErr(null);
   };
 
   // Manually coordinated invitations arrive as hand-carried blobs; the
   // importer names the sender because the wire itself carries no identity.
-  const runImport = async () => {
-    if (importBusy || !importText.trim() || !fromLabel.trim()) return;
-    setImportBusy(true);
-    setImportErr(null);
-    try {
-      await importMsigFrame({ body: importText, fromLabel: fromLabel.trim() });
-      closeImport();
-      await load();
-    } catch (e: any) {
-      setImportErr(
-        apiError(e, 'Could not import the invitation'),
-      );
-    } finally {
-      setImportBusy(false);
-    }
+  const runImport = async (body: string) => {
+    await importMsigFrame({ body, fromLabel: fromLabel.trim() });
+    closeImport();
+    await load();
   };
 
   const manualRefresh = async () => {
@@ -258,8 +208,8 @@ export const SharedWalletsPage = () => {
             </p>
           )}
           <p className="text-sm text-muted-foreground mt-1">
-            Multisig wallets you run together with Bison Relay contacts. Each payment needs
-            approval from enough cosigners before it can be broadcast.
+            Wallets you hold together with your cosigners. Each payment needs approval from enough
+            of you before it is sent.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -275,23 +225,12 @@ export const SharedWalletsPage = () => {
           </button>
           <button
             type="button"
-            onClick={() => restoreFileRef.current?.click()}
+            onClick={() => setRestoring(true)}
             className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2"
           >
             <Upload className="h-4 w-4" />
             Restore
           </button>
-          <input
-            ref={restoreFileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) restore(file);
-            }}
-          />
           <button
             type="button"
             onClick={() => setImporting(true)}
@@ -320,16 +259,43 @@ export const SharedWalletsPage = () => {
           <Spinner className="h-4 w-4" /> Loading...
         </div>
       ) : wallets.length === 0 ? (
-        <div className="p-8 rounded-xl bg-gradient-card border border-border/50 text-center">
-          <div className="inline-flex p-3 rounded-lg bg-primary/10 border border-primary/20 mb-3">
-            <Users className="h-6 w-6 text-primary" />
+        <div className="p-8 rounded-xl bg-gradient-card border border-border/50 text-center space-y-4">
+          <div className="inline-flex">
+            <IconTile icon={Users} />
           </div>
-          <p className="font-medium">No shared wallets yet</p>
-          <p className="text-sm text-muted-foreground mt-1 max-w-lg mx-auto">
-            Create one to hold funds jointly with people you already have as Bison Relay contacts.
-            Invitations, key exchange and approvals all travel over your existing encrypted
-            connection.
-          </p>
+          <div>
+            <h2 className="font-medium">No shared wallets yet</h2>
+            <p className="text-sm text-muted-foreground mt-1 max-w-lg mx-auto">
+              Hold funds together with people you trust. Payments need approval from enough of you.
+              Coordinate over Bison Relay or by hand.
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setWizard(true)}
+              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm inline-flex items-center gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Create a shared wallet
+            </button>
+            <button
+              type="button"
+              onClick={() => setImporting(true)}
+              className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2"
+            >
+              <Mail className="h-4 w-4" />
+              Import an invitation
+            </button>
+            <button
+              type="button"
+              onClick={() => setRestoring(true)}
+              className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2"
+            >
+              <Upload className="h-4 w-4" />
+              Restore from a backup card
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-6">
@@ -397,78 +363,35 @@ export const SharedWalletsPage = () => {
               <X className="h-5 w-5" />
             </button>
           </div>
-          <div className="p-6 space-y-3">
-            <label htmlFor={importTextId} className="sr-only">
-              Invitation message
-            </label>
-            <textarea
-              id={importTextId}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
+          <div className="p-6">
+            <MsigImportForm
+              label="Invitation message"
               placeholder="Paste a --msig[...]-- invitation message..."
-              className="w-full h-28 px-3 py-2 rounded-lg bg-background border border-border font-mono text-xs focus:outline-none focus:border-primary"
+              ready={fromLabel.trim() !== ''}
+              errorFallback="Could not import the invitation"
+              onImport={runImport}
+              attribution={
+                <div>
+                  <label htmlFor={fromLabelId} className="block text-sm font-medium mb-1">
+                    Sender's name
+                  </label>
+                  <input
+                    id={fromLabelId}
+                    type="text"
+                    value={fromLabel}
+                    maxLength={64}
+                    onChange={(e) => setFromLabel(e.target.value)}
+                    placeholder="Who handed you this invitation"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
+                  />
+                </div>
+              }
             />
-            <input
-              ref={importFileRef}
-              type="file"
-              accept=".txt,.msig,text/plain"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) setImportText((await file.text()).trim());
-              }}
-            />
-            <div>
-              <label htmlFor={fromLabelId} className="block text-sm font-medium mb-1">
-                Sender's name
-              </label>
-              <input
-                id={fromLabelId}
-                type="text"
-                value={fromLabel}
-                maxLength={64}
-                onChange={(e) => setFromLabel(e.target.value)}
-                placeholder="Who handed you this invitation"
-                className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
-              />
-            </div>
-            {importErr && (
-              <Alert tone="error" size="sm">
-                {importErr}
-              </Alert>
-            )}
-          </div>
-          <div className="p-6 border-t border-border/50 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => importFileRef.current?.click()}
-              className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
-            >
-              Open file...
-            </button>
-            <button
-              type="button"
-              onClick={runImport}
-              disabled={importBusy || !importText.trim() || !fromLabel.trim()}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-            >
-              {importBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-              Import
-            </button>
           </div>
         </Modal>
       )}
 
-      <PassphraseModal
-        isOpen={restoreCard !== null}
-        title="Recreate the wallet's account"
-        description="This backup's dedicated account does not exist in this wallet yet. Your wallet passphrase recreates it from the seed."
-        submitLabel="Restore"
-        busyLabel="Restoring..."
-        onSubmit={restoreWithPass}
-        onClose={() => setRestoreCard(null)}
-      />
+      {restoring && <RestoreModal onClose={() => setRestoring(false)} onRestored={load} />}
     </div>
   );
 };

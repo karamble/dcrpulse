@@ -16,11 +16,22 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
     listMsigWallets: vi.fn(async () => ({ walletName: 'main', wallets })),
     getMsigPending: vi.fn(async () => []),
     hideMsigWallet: vi.fn(async () => {}),
+    importMsigFrame: vi.fn(async () => ({ outcome: 'processed', type: 'invite' })),
+  };
+});
+
+vi.mock('../../../services/bisonrelayApi', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../services/bisonrelayApi')>();
+  return {
+    ...mod,
+    getBisonrelayStatus: vi.fn(async () => ({ stage: 'ready', lastUpdated: new Date().toISOString() })),
+    getBisonrelayContacts: vi.fn(async () => []),
   };
 });
 
 import { SharedWalletsPage } from './SharedWalletsPage';
-import { hideMsigWallet } from '../../../services/msigApi';
+import { DialogProvider } from '../../common/DialogProvider';
+import { hideMsigWallet, importMsigFrame } from '../../../services/msigApi';
 
 afterEach(() => {
   cleanup();
@@ -37,9 +48,11 @@ const shared = (status: string, label: string, over: Partial<MsigWallet> = {}): 
 
 const renderPage = () =>
   render(
-    <MemoryRouter>
-      <SharedWalletsPage />
-    </MemoryRouter>,
+    <DialogProvider>
+      <MemoryRouter>
+        <SharedWalletsPage />
+      </MemoryRouter>
+    </DialogProvider>,
   );
 
 const section = (title: string) => {
@@ -114,5 +127,39 @@ describe('SharedWalletsPage sections', () => {
     expect(within(ended).getByText('cleared-one')).toBeTruthy();
     fireEvent.click(within(ended).getByRole('button', { name: 'Restore cleared-one to the list' }));
     await waitFor(() => expect(hideMsigWallet).toHaveBeenCalledWith('round-cleared-one', false));
+  });
+});
+
+describe('SharedWalletsPage empty state', () => {
+  it('offers to create, import or restore', async () => {
+    renderPage();
+    expect(await screen.findByText('No shared wallets yet')).toBeTruthy();
+    expect(screen.getByText(/Coordinate over Bison Relay or by hand\./)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from a backup card' }));
+    expect(screen.getByRole('dialog', { name: 'Restore from a backup card' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Restore from a backup card' })).getByRole('button', { name: 'Close' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import an invitation' }));
+    expect(screen.getByRole('dialog', { name: 'Import an invitation' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Import an invitation' })).getByRole('button', { name: 'Close' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create a shared wallet' }));
+    expect(screen.getByRole('dialog', { name: 'New shared wallet' })).toBeTruthy();
+  });
+});
+
+describe('SharedWalletsPage importing an invitation', () => {
+  it('imports the pasted message under the sender named', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import an invitation' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Import an invitation' }));
+    const importButton = dialog.getByRole('button', { name: 'Import' }) as HTMLButtonElement;
+    fireEvent.change(dialog.getByLabelText('Invitation message'), { target: { value: '--msig[v=1]--e30=' } });
+    expect(importButton.disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText("Sender's name"), { target: { value: 'alice' } });
+    fireEvent.click(importButton);
+    await waitFor(() => expect(importMsigFrame).toHaveBeenCalledWith({ body: '--msig[v=1]--e30=', fromLabel: 'alice' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import an invitation' })).toBeNull());
   });
 });

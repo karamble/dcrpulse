@@ -1,12 +1,12 @@
 # Shared Wallets
 
-Shared wallets are m-of-n multisig wallets whose cosigners coordinate
-over Bison Relay private messages. Invitations, key exchange and payment
-approvals all travel over the encrypted connection you already have with
-your contacts; no server, no email, no files to pass around. A wallet
-can instead opt into manual coordination at creation, where the same
-messages are carried by the participants themselves - see the
-transports section.
+A shared wallet is held by several members together: any m of its n
+keys can spend it. The members coordinate over Bison Relay private
+messages. Invitations, keys and payment approvals all travel over the
+encrypted connection you already have with your contacts; no server, no
+email, no files to pass around. A wallet can instead opt into manual
+coordination at creation, where the same messages are carried by the
+members themselves - see the transports section.
 
 A shared wallet is not one address but a ladder of them: every
 participant contributes the extended public key of a dedicated account,
@@ -16,45 +16,105 @@ its own, and no address ever needs to be reused.
 
 ## Using them
 
-The Shared Wallets entry in the wallet sidebar lists your shared
-wallets. Creating one takes three steps: name it, choose how many
-signatures each payment needs and how the wallet coordinates, pick the
-Bison Relay contacts who hold the other keys (or name them, on a
-manually coordinated wallet), then review and send the invitations.
-Creating or accepting asks for your wallet passphrase once: it creates
-a dedicated account in your wallet, and only that account's extended
-public key is shared with your cosigners - your other accounts stay
-private. Declining an invitation costs nothing and shares nothing.
+### Finding your shared wallets
 
-On a manually coordinated wallet the invitations do not travel by
-themselves: the wallet's Coordination card lists every message waiting
-to be handed over, and everything cosigners hand back is imported
-there. An invitation received out of band is imported from the shared
-wallets page.
+The Shared Wallets entry in the wallet sidebar opens the list. A count
+next to it says how many things wait for you: an invitation to answer,
+a key set to check, or a payment request to approve. The list groups
+the shared wallets of the active wallet into Needs you, Active and
+Setting up. Setups that ended (declined, cancelled or expired) fold
+away under Ended; each can be cleared from the list and brought back
+with Show cleared.
 
-Receive addresses appear once every cosigner has confirmed. The Receive
-card shows the current address and mints the next one on demand; a fresh
-address per payer keeps deposits apart. The wallet refuses to run more
-than a full window of unpaid addresses ahead (see the gap rules below) -
-new ones unlock as earlier ones receive funds.
+### Creating one
 
-Paying out works the same way as before: fill in the destination and
-amount (or sweep everything with "Send all"), choose which cosigners to
-ask and in what order, and sign. The payment travels to each cosigner in
-turn, and once enough approvals are collected your dcrpulse broadcasts
-it automatically. Cosigners see the decoded transaction, verified
-against their own wallet, before approving; change back to the wallet is
-recognized and labeled by each cosigner independently. Shared wallets
-make plain payments to regular Ds and Dc addresses only.
+Creating a shared wallet takes three steps: a name and how the wallet
+coordinates; the Bison Relay contacts who hold the other keys (or their
+names, on a manually coordinated wallet); and how many of the members
+must sign each payment, with a review. The wizard warns when one member
+could spend alone and when every member must sign, since then a single
+lost key locks the funds. Creating or accepting asks for your wallet
+passphrase once: it creates a dedicated account in your wallet, and
+only that account's extended public key is shared with your cosigners.
+Your other accounts stay private. Declining an invitation costs nothing
+and shares nothing, but ends the setup for everyone; the decline can
+carry a reason for the member who invited you.
+
+### Following the setup
+
+The shared wallet's page shows the setup step by step for your role and
+names the members each open step waits for. Until you have signed the
+key set, a setup that stalls ends by itself eight days after it began
+(31 days on a manually coordinated wallet), and the page says by when.
+
+Once everyone has joined, the member who created the wallet checks each
+cosigner's key and signs the key set. Every cosigner then sees the
+key set's 16-word fingerprint. Compare the words with every other
+member, by call or in person and not through the member who created
+the wallet, tick that you did, and confirm. The words are the same on
+every member's screen for the same key set, are not a seed, and stay
+on the page afterwards so they can be read out to a cosigner who is
+still comparing.
+
+On a manually coordinated wallet nothing travels by itself: the
+wallet's Coordination card lists every message waiting to be handed
+over and what you wait for from whom, and everything cosigners hand
+back is imported there. An invitation received out of band is imported
+from the shared wallets page.
+
+### Receiving
+
+Receive addresses appear once every member has confirmed the key set.
+The Receive card shows the current address and hands out the next one
+on demand; a fresh address per payer keeps deposits apart. The wallet
+refuses to run more than a full window of unpaid addresses ahead (see
+the gap rules below), and new ones unlock as earlier ones receive
+funds.
+
+### Paying
+
+Fill in the destination and amount, or sweep everything not already
+committed to another payment with Send all. Before you sign, the page
+shows the payment's fee and the total it takes from the shared funds.
+Choose which cosigners to ask and in what order, extra ones serving as
+backups, and on Bison Relay how long each has to answer, then sign. The payment request
+goes to each cosigner in turn.
+
+A cosigner approving a request sees what it signs: who asked, every
+address in full with its amount, the change back to the wallet, the fee,
+the total taken from the shared funds, and whether this approval
+completes the payment. Each cosigner checks the request against its own
+wallet first, and change back to the wallet is recognized by each
+cosigner independently. An approval goes back to the member who asked,
+whose dcrpulse sends the payment to the network once enough members have
+signed. A cosigner may decline instead, with a reason, and the request
+moves on to the next cosigner. The member who asked can cancel the
+payment, which withdraws it from every cosigner holding it.
+
+A payment request expires 288 blocks after it is created, about a day
+on mainnet; one that has not collected enough signatures by then has to
+be created again. Shared wallets make plain payments to regular Ds and
+Dc addresses only.
+
+### Backup and restore
 
 Download the backup card for each shared wallet and keep it with your
-seed backup. The card holds the extended-key roster and the wallet's
-coordinates; without it a restored wallet cannot rebuild the ladder,
-because the roster lives outside the seed.
+seed backup; the shared wallet's page reminds you until you have. The
+card holds the key set and every member's signature over it. It holds
+no seed and cannot spend, but anyone who has it can see the wallet's
+balance and history on the chain. Your seed alone cannot recover a
+shared wallet, because the key set lives outside the seed.
+
+To restore, use Restore on the shared wallets page and pick the card. When the card's dedicated account does not exist in
+this wallet yet, the wallet passphrase recreates it. The restored
+wallet opens at once and says so while the chain is searched for its
+payments.
 
 The rest of this document specifies the message format, the derivation,
 the two protocols carried over it, and the guarantees each side
-enforces. It is normative for interoperating implementations.
+enforces. It is normative for interoperating implementations. The
+screens call a round a setup, the roster the key set and a broadcast
+payment sent; the sections below keep the protocol's names.
 
 ## Envelope
 

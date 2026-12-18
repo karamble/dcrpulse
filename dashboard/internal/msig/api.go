@@ -50,7 +50,7 @@ func Detail(ctx context.Context, id string) (*WalletRecord, string, bool, error)
 // cursors and this wallet's own account coordinates. The seed alone
 // recovers nothing (the roster lives only here), and the xpubs recover
 // nothing without the exact derivation procedure, so the card names its
-// scheme and a restore refuses schemes it does not implement — deriving
+// scheme and a restore refuses schemes it does not implement: deriving
 // any other way would rebuild the wrong wallet. Payments and journals
 // are device-local and deliberately excluded. CoinType is the coin type
 // the wallet derived its own key under; a wallet deriving under another
@@ -84,9 +84,14 @@ var ErrRestoreAccountGap = fmt.Errorf("the wallet refuses to create that many un
 
 // ExportBackupCard builds the backup card for one shared wallet.
 func ExportBackupCard(ctx context.Context, id string) (*BackupCard, error) {
-	rec, walletName, _, err := Detail(ctx, id)
+	rec, walletName, isActive, err := Detail(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	// The card records the coin type of the active wallet, so only the
+	// owning wallet may export it.
+	if !isActive {
+		return nil, fmt.Errorf("this shared wallet belongs to wallet %q; switch to it first", walletName)
 	}
 	// Only a wallet every member confirmed is backed up: its card carries the
 	// signatures a restore checks the key set against.
@@ -98,12 +103,26 @@ func ExportBackupCard(ctx context.Context, id string) (*BackupCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now().Unix()
+	network, err := networkSeam(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if store, _ := manager(network).Route(rec.TempID, nil); store != nil {
+		if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
+			r.BackupExportedAt = now
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
 	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions = nil, nil, nil
+	rec.BackupExportedAt = 0
 	return &BackupCard{
 		CardVersion:      backupCardVersion,
 		DerivationScheme: DerivationScheme,
 		WalletName:       walletName,
-		ExportedAt:       time.Now().Unix(),
+		ExportedAt:       now,
 		CoinType:         coinType,
 		Record:           rec,
 	}, nil
@@ -112,7 +131,7 @@ func ExportBackupCard(ctx context.Context, id string) (*BackupCard, error) {
 // ImportBackupCard restores a shared wallet from its backup card into
 // the active wallet. Ownership is proven by extended-key equality: the
 // same seed derives the same account xpub, so the card's own xpub must
-// match an account of this wallet — located by scanning every account,
+// match an account of this wallet, located by scanning every account,
 // which also survives renames and renumbering. Only when no account
 // matches are accounts created sequentially up to the card's number,
 // which needs the wallet passphrase and is bounded by the wallet's
@@ -225,6 +244,7 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	restored := cloneRecord(rec)
 	restored.Status = StatusActive
 	restored.FailReason = ""
+	restored.BackupExportedAt = 0
 	restored.OwnHD.Account = account
 	// The digest the fingerprint is drawn from, and the signatures shown per
 	// member, come from the verified set, not from the card's own fields.

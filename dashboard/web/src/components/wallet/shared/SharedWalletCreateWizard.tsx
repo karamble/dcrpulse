@@ -15,6 +15,7 @@ import { createMsigWallet, MsigInvitee } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../../bisonrelay/bisonrelayNick';
 import { Alert } from '../../common/Alert';
+import { useConfirm } from '../../common/DialogProvider';
 import { passphraseRejected } from './passphraseRejected';
 import { Modal } from '../../common/Modal';
 import { CardHeader } from '../../common/CardHeader';
@@ -42,6 +43,7 @@ export const SharedWalletCreateWizard = ({
 }) => {
   const ids = { title: useId(), name: useId(), required: useId(), transport: useId() };
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [step, setStep] = useState<Step>('scheme');
   const stepHeading = useRef<HTMLHeadingElement | null>(null);
   const firstStep = useRef(true);
@@ -125,6 +127,24 @@ export const SharedWalletCreateWizard = ({
     [manual, labels, candidates, selected],
   );
 
+  // Closing asks first once anything is filled in, so a stray Escape loses nothing.
+  const dirty = label.trim() !== '' || selected.size > 0 || labels.some((l) => l.trim() !== '');
+  const requestClose = async () => {
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Discard this shared wallet?',
+        body: 'What you entered so far is lost.',
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+        tone: 'danger',
+      }))
+    ) {
+      return;
+    }
+    onClose();
+  };
+
   const toggle = (uid: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -152,7 +172,7 @@ export const SharedWalletCreateWizard = ({
   return (
     <>
       <Modal
-        onClose={onClose}
+        onClose={requestClose}
         labelledBy={ids.title}
         className="w-full max-w-2xl rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
       >
@@ -438,7 +458,7 @@ export const SharedWalletCreateWizard = ({
         <div className="p-6 border-t border-border/50 flex items-center justify-between">
           <button
             type="button"
-            onClick={step === 'scheme' ? onClose : () => setStep(step === 'review' ? 'cosigners' : 'scheme')}
+            onClick={step === 'scheme' ? requestClose : () => setStep(step === 'review' ? 'cosigners' : 'scheme')}
             className="px-4 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2"
           >
             {step !== 'scheme' && <ArrowLeft className="h-4 w-4" />}

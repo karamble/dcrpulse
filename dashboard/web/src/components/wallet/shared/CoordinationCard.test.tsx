@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MsigManualFrame, MsigWallet } from '../../../services/msigApi';
 
@@ -10,10 +10,15 @@ vi.mock('../../bisonrelay/BisonrelayLiveProvider', () => ({
 
 vi.mock('../../../services/msigApi', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../services/msigApi')>();
-  return { ...mod, getMsigOutbox: vi.fn(async () => frames) };
+  return {
+    ...mod,
+    getMsigOutbox: vi.fn(async () => frames),
+    importMsigFrame: vi.fn(async () => ({ outcome: 'processed', type: 'ready' })),
+  };
 });
 
 import { CoordinationCard } from './CoordinationCard';
+import { importMsigFrame } from '../../../services/msigApi';
 
 afterEach(() => {
   cleanup();
@@ -48,5 +53,19 @@ describe('CoordinationCard', () => {
     const entries = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(entries).toContain('bob: their key set confirmation');
     expect(entries.some((e) => e?.startsWith('carol'))).toBe(false);
+  });
+});
+
+describe('CoordinationCard importing', () => {
+  it('takes a message from the cosigner named and asks again for the next one', async () => {
+    render(<CoordinationCard wallet={wallet} onChanged={() => {}} />);
+    const importButton = screen.getByRole('button', { name: 'Import' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Coordination message'), { target: { value: '--msig[v=1]--e30=' } });
+    expect(importButton.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Who handed you this message'), { target: { value: bob } });
+    fireEvent.click(importButton);
+    expect(await screen.findByText('Imported the key set confirmation from bob.')).toBeTruthy();
+    expect(importMsigFrame).toHaveBeenCalledWith({ body: '--msig[v=1]--e30=', id: 'round', fromUid: bob });
+    await waitFor(() => expect((screen.getByLabelText('Who handed you this message') as HTMLSelectElement).value).toBe(''));
   });
 });

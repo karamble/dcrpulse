@@ -295,6 +295,10 @@ type WalletRecord struct {
 	// Hidden keeps an ended setup out of the list until the user brings it back.
 	Hidden bool `json:"hidden,omitempty"`
 
+	// BackupExportedAt is when this member last downloaded the backup card,
+	// in unix seconds. Device-local: a card neither carries nor restores it.
+	BackupExportedAt int64 `json:"backupExportedAt,omitempty"`
+
 	// OwnUID is this node's Bison Relay identity, signed into its proofs and
 	// the roster. Empty on the manual transport, which has no shared ids.
 	OwnUID string `json:"ownUid,omitempty"`

@@ -127,6 +127,8 @@ export interface MsigWallet {
   setupExpiresAt?: number;
   // An ended setup the user cleared from the list.
   hidden?: boolean;
+  // When this member last downloaded the backup card, in unix seconds.
+  backupExportedAt?: number;
 }
 
 export interface MsigUTXO {
@@ -578,6 +580,7 @@ export const msigFailReason = (reason: string): string => {
     case 'invite round expired':
       return 'This setup expired before everyone joined.';
     default:
-      return `Setup stopped: ${reason}`;
+      // Backend reasons predate the key set wording; they read in it here.
+      return `Setup stopped: ${reason.replace(/\broster\b/g, 'key set').replace(/\bround\b/g, 'setup')}`;
   }
 };

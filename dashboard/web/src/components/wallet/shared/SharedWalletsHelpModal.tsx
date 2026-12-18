@@ -6,12 +6,20 @@ import { useId } from 'react';
 import { Users, X } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import { Alert } from '../../common/Alert';
+import { formatDuration } from '../../../utils/date';
 
-// SharedWalletsHelpModal explains what shared wallets are and the
-// account limitation that applies when restoring a backup card on a
-// reseeded wallet.
-export const SharedWalletsHelpModal = ({ onClose }: { onClose: () => void }) => {
+// SharedWalletsHelpModal explains what shared wallets are, how a setup and
+// a payment go, what the 16 words are, and restoring after a reseed.
+export const SharedWalletsHelpModal = ({
+  onClose,
+  expiry = {},
+}: {
+  onClose: () => void;
+  // expiry is how many blocks a payment request lives and the network's seconds per block.
+  expiry?: { blocks?: number; blockSeconds?: number };
+}) => {
   const titleId = useId();
+  const lifetime = expiry.blocks && expiry.blockSeconds ? formatDuration(expiry.blocks * expiry.blockSeconds) : null;
   return (
     <Modal
       onClose={onClose}
@@ -19,10 +27,10 @@ export const SharedWalletsHelpModal = ({ onClose }: { onClose: () => void }) => 
       className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
     >
       <div className="flex items-center justify-between p-6 border-b border-border/50">
-        <h3 id={titleId} className="text-lg font-semibold flex items-center gap-2">
+        <h2 id={titleId} className="text-lg font-semibold flex items-center gap-2">
           <Users className="h-5 w-5 text-primary" />
           About shared wallets
-        </h3>
+        </h2>
         <button
           onClick={onClose}
           className="text-muted-foreground hover:text-foreground"
@@ -34,24 +42,48 @@ export const SharedWalletsHelpModal = ({ onClose }: { onClose: () => void }) => 
 
       <div className="p-6 space-y-4 text-sm">
         <div className="space-y-2">
-          <h4 className="font-medium">What a shared wallet is</h4>
+          <h3 className="font-medium">What a shared wallet is</h3>
           <p className="text-muted-foreground">
-            A shared wallet is a multisignature wallet run together with other
-            people. Every cosigner contributes an account public key, the
-            wallet's addresses are derived from all of those keys combined,
-            and a payment only broadcasts once enough cosigners have approved
-            and signed it. No single member can spend the funds alone.
+            A shared wallet is held together with your cosigners. Every member adds the public key
+            of an account made for it, the wallet's addresses come from all of those keys combined,
+            and a payment is only sent once enough members have signed it. Unless the wallet needs
+            a single signature, no one can spend alone.
           </p>
           <p className="text-muted-foreground">
-            Recovery needs two things: this wallet's seed and the shared
-            wallet's backup card. The card carries the cosigner keys, which
-            the seed alone cannot recover, so download it from the detail
-            page and keep it safe.
+            Recovery needs two things: this wallet's seed and the shared wallet's backup card. The
+            card carries the key set, which the seed alone cannot recover, so download it from the
+            wallet's page and keep it safe.
           </p>
         </div>
 
         <div className="space-y-2">
-          <h4 className="font-medium">Restoring after a reseed</h4>
+          <h3 className="font-medium">How it works</h3>
+          <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+            <li>One member creates the shared wallet and invites the cosigners.</li>
+            <li>Each cosigner accepts and adds a key of their own.</li>
+            <li>The member who created it checks the keys and signs the key set.</li>
+            <li>Every cosigner compares the 16-word fingerprint and confirms.</li>
+            <li>The wallet is ready to receive.</li>
+          </ol>
+          <p className="text-muted-foreground">
+            To pay, one member creates a payment and signs it. It then goes to the other cosigners
+            in turn until enough have approved, and is sent to the network.{' '}
+            {lifetime
+              ? `A payment request expires about ${lifetime} after it is created.`
+              : 'A payment request expires if it does not collect enough signatures in time.'}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <h3 className="font-medium">The 16 words</h3>
+          <p className="text-muted-foreground">
+            They summarise the exact keys and who holds them. Compare them with each cosigner by
+            call or in person. They are not a seed.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <h3 className="font-medium">Restoring after a reseed</h3>
           <p className="text-muted-foreground">
             Each shared wallet reserves a dedicated account of this wallet.
             Those accounts never show payment history of their own, and the

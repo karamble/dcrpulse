@@ -2,12 +2,14 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownToLine, ShieldCheck, UserPlus, type LucideIcon } from 'lucide-react';
 import { useMsigEvents } from './useMsigEvents';
 import { InviteActions } from './InviteActions';
 import { MsigPendingItem, getMsigPending } from '../../../services/msigApi';
+import { getBisonrelayIdentity } from '../../../services/bisonrelayApi';
+import { identityToHex } from '../../../utils/identity';
 import { IconTile } from '../../common/IconTile';
 
 const kindIcon: Record<MsigPendingItem['kind'], LucideIcon> = {
@@ -36,6 +38,19 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
   }, []);
 
   useMsigEvents(load);
+
+  // The local Bison Relay identity marks this user in an invitation's member
+  // list; it is the active wallet's, so only that wallet's invitations use it.
+  const [ownUid, setOwnUid] = useState('');
+  const wantsIdentity = items.some(
+    (i) => i.kind === 'invite' && !i.needsSwitch && i.transport !== 'manual' && (i.proposedPeers?.length ?? 0) > 0,
+  );
+  useEffect(() => {
+    if (!wantsIdentity || ownUid) return;
+    getBisonrelayIdentity()
+      .then((id) => setOwnUid(identityToHex(id.identity ?? '')))
+      .catch(() => {});
+  }, [wantsIdentity, ownUid]);
 
   const changed = () => {
     load();
@@ -136,7 +151,13 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
                   <p className="text-sm text-muted-foreground mt-1">
                     Says the cosigners are:{' '}
                     <span className="text-foreground">
-                      {item.proposedPeers?.map((p) => p.nick || 'unnamed').join(', ')}
+                      {item.proposedPeers
+                        ?.map((p) =>
+                          !item.needsSwitch && ownUid && p.uid && identityToHex(p.uid) === ownUid
+                            ? 'you'
+                            : p.nick || 'unnamed',
+                        )
+                        .join(', ')}
                     </span>
                     . You will check every cosigner's key before this wallet can receive
                     funds.

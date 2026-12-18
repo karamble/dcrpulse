@@ -4,11 +4,12 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, Hourglass, Loader2, QrCode } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, Hourglass, QrCode } from 'lucide-react';
 import { Alert } from '../../common/Alert';
 import { CardHeader } from '../../common/CardHeader';
 import { CopyButton } from '../../common/CopyButton';
 import { useMsigEvents } from './useMsigEvents';
+import { MsigImportForm } from './MsigImportForm';
 import {
   MsigImportResult,
   MsigManualFrame,
@@ -41,15 +42,10 @@ export const CoordinationCard = ({
 }) => {
   const [frames, setFrames] = useState<MsigManualFrame[]>([]);
   const [qrFor, setQrFor] = useState<string | null>(null);
-  const [importText, setImportText] = useState('');
   // Attribution is deliberately unsticky: it IS the sender identity, so
   // every import must name its courier anew.
   const [fromUid, setFromUid] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
-  const textId = useId();
   const fromId = useId();
 
   const load = useCallback(async () => {
@@ -90,32 +86,13 @@ export const CoordinationCard = ({
     }
   };
 
-  const runImport = async () => {
-    if (busy || !importText.trim() || !fromUid) return;
-    setBusy(true);
-    setErr(null);
-    setResult(null);
-    try {
-      const res = await importMsigFrame({
-        body: importText,
-        id: wallet.tempId,
-        fromUid,
-      });
-      const from = wallet.peers.find((p) => p.uid === fromUid);
-      setResult(describeOutcome(res, msigMemberName(from ?? { uid: fromUid })));
-      setImportText('');
-      setFromUid('');
-      await load();
-      onChanged();
-    } catch (e: any) {
-      setErr(apiError(e, 'Could not import the message'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onFile = async (file: File) => {
-    setImportText((await file.text()).trim());
+  const runImport = async (body: string) => {
+    const res = await importMsigFrame({ body, id: wallet.tempId, fromUid });
+    const from = wallet.peers.find((p) => p.uid === fromUid);
+    setFromUid('');
+    await load();
+    onChanged();
+    return describeOutcome(res, msigMemberName(from ?? { uid: fromUid }));
   };
 
   const waiting = msigWaitingFor(wallet);
@@ -209,68 +186,35 @@ export const CoordinationCard = ({
           <ArrowDownToLine className="h-4 w-4 text-primary" />
           Import a message
         </p>
-        <label htmlFor={textId} className="sr-only">
-          Coordination message
-        </label>
-        <textarea
-          id={textId}
-          value={importText}
-          onChange={(e) => setImportText(e.target.value)}
+        <MsigImportForm
+          label="Coordination message"
           placeholder="Paste a --msig[...]-- coordination message..."
-          className="w-full h-24 px-3 py-2 rounded-lg bg-background border border-border font-mono text-xs focus:outline-none focus:border-primary"
+          ready={fromUid !== ''}
+          errorFallback="Could not import the message"
+          onImport={runImport}
+          attribution={
+            <>
+              <label htmlFor={fromId} className="sr-only">
+                Who handed you this message
+              </label>
+              <select
+                id={fromId}
+                value={fromUid}
+                onChange={(e) => setFromUid(e.target.value)}
+                className="px-2 py-2 rounded-lg bg-background border border-border text-sm focus:outline-none focus:border-primary"
+              >
+                <option value="" disabled>
+                  Who handed you this?
+                </option>
+                {wallet.peers.map((p) => (
+                  <option key={p.uid} value={p.uid}>
+                    From {msigMemberName(p)}
+                  </option>
+                ))}
+              </select>
+            </>
+          }
         />
-        <div className="flex items-center gap-2 flex-wrap">
-          <label htmlFor={fromId} className="sr-only">
-            Who handed you this message
-          </label>
-          <select
-            id={fromId}
-            value={fromUid}
-            onChange={(e) => setFromUid(e.target.value)}
-            className="px-2 py-2 rounded-lg bg-background border border-border text-sm focus:outline-none focus:border-primary"
-          >
-            <option value="" disabled>
-              Who handed you this?
-            </option>
-            {wallet.peers.map((p) => (
-              <option key={p.uid} value={p.uid}>
-                From {msigMemberName(p)}
-              </option>
-            ))}
-          </select>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".txt,.msig,text/plain"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) onFile(file);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
-          >
-            Open file...
-          </button>
-          <button
-            type="button"
-            onClick={runImport}
-            disabled={busy || !importText.trim() || !fromUid}
-            className="px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-          >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Import
-          </button>
-        </div>
-        {result && (
-          <Alert tone="success" size="sm" role="status">
-            {result}
-          </Alert>
-        )}
         {err && (
           <Alert tone="error" size="sm">
             {err}

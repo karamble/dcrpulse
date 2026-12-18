@@ -41,8 +41,14 @@ import { StatusBadge } from '../../common/StatusBadge';
 import { shorten } from '../../../utils/text';
 
 
-// SharedWalletDetailPage shows one multisig wallet: its address, funds,
-// cosigner states and backup card.
+// backupFileName names the card file after the wallet, keeping only safe characters.
+export const backupFileName = (label: string): string => {
+  const safe = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `shared-wallet-${safe || 'wallet'}-backup-card.json`;
+};
+
+// SharedWalletDetailPage shows one shared wallet: its setup, funds,
+// payments, cosigners and backup card.
 export const SharedWalletDetailPage = () => {
   const { id = '' } = useParams();
   const [detail, setDetail] = useState<MsigDetail | null>(null);
@@ -110,7 +116,8 @@ export const SharedWalletDetailPage = () => {
     setBusy(true);
     try {
       const card = await getMsigBackup(id);
-      downloadBlob(JSON.stringify(card, null, 2), `shared-wallet-${detail?.record.label || id}.json`, 'application/json');
+      downloadBlob(JSON.stringify(card, null, 2), backupFileName(detail?.record.label ?? ''), 'application/json');
+      await load();
     } catch (e: any) {
       setErr(apiError(e, 'Could not export the backup'));
     } finally {
@@ -195,7 +202,7 @@ export const SharedWalletDetailPage = () => {
             className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2 disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
-            Backup card
+            Download backup card
           </button>
         )}
         {canAct && rec.role === 'initiator' && rec.status === 'inviting' && (
@@ -260,6 +267,34 @@ export const SharedWalletDetailPage = () => {
           }
         >
           Check what it pays before you approve or decline it.
+        </Alert>
+      )}
+
+      {active && canAct && !rec.backupExportedAt && (
+        <Alert
+          tone="info"
+          title="Download the backup card"
+          action={
+            <button
+              type="button"
+              onClick={backup}
+              disabled={busy}
+              className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted/30 text-sm whitespace-nowrap disabled:opacity-50"
+            >
+              Download backup card
+            </button>
+          }
+        >
+          Your seed alone cannot recover this shared wallet. The card holds its key set and every
+          member's signature over it. Keep it with your seed backup. It cannot spend, but anyone who
+          has it can see this wallet's balance and history on the chain.
+        </Alert>
+      )}
+
+      {canAct && rec.pendingRescan && (
+        <Alert tone="info" role="status">
+          Searching the chain for this wallet's payments. The balance may be incomplete until this
+          finishes.
         </Alert>
       )}
 
@@ -373,7 +408,7 @@ export const SharedWalletDetailPage = () => {
 
       {active && (
         <div id="payments" className="space-y-3 scroll-mt-4">
-          <p className="text-sm font-medium">Payments</p>
+          <h2 className="text-sm font-medium">Payments</h2>
           <ProposalList
             wallet={rec}
             proposals={proposals}

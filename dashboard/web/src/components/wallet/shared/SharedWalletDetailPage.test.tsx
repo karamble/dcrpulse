@@ -19,6 +19,7 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
     getMsigOutbox: vi.fn(async () => []),
     refreshMsig: vi.fn(async () => {}),
     cancelMsigRound: vi.fn(async () => {}),
+    getMsigBackup: vi.fn(async () => ({ cardVersion: 3, record: {} })),
   };
 });
 
@@ -35,7 +36,13 @@ vi.mock('./useMsigEvents', async (importOriginal) => {
   return { ...mod, useMsigEvents: vi.fn(mod.useMsigEvents) };
 });
 
-import { SharedWalletDetailPage } from './SharedWalletDetailPage';
+vi.mock('../../../utils/files', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../utils/files')>();
+  return { ...mod, downloadBlob: vi.fn() };
+});
+
+import { SharedWalletDetailPage, backupFileName } from './SharedWalletDetailPage';
+import { downloadBlob } from '../../../utils/files';
 import { DialogProvider } from '../../common/DialogProvider';
 import { useMsigEvents } from './useMsigEvents';
 import { cancelMsigRound, getMsigDetail, getMsigOutbox, refreshMsig } from '../../../services/msigApi';
@@ -252,5 +259,44 @@ describe('SharedWalletDetailPage cancel setup', () => {
     fireEvent.click(screen.getByRole('button', { name: /Cancel setup/ }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Cancel the setup of household?' })).getByRole('button', { name: 'Cancel setup' }));
     await waitFor(() => expect(cancelMsigRound).toHaveBeenCalledWith('round-1'));
+  });
+});
+
+describe('SharedWalletDetailPage backup', () => {
+  const reminder = 'Download the backup card';
+
+  it('reminds an active wallet to take its card until it has', async () => {
+    show('active', true);
+    const alert = (await screen.findByText(reminder)).closest('[class*="border"]') as HTMLElement;
+    expect(alert.textContent).toContain('Your seed alone cannot recover this shared wallet.');
+    expect(alert.textContent).toContain('It cannot spend');
+    const loads = vi.mocked(getMsigDetail).mock.calls.length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Download backup card' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
+    expect(vi.mocked(downloadBlob).mock.calls[0][1]).toBe('shared-wallet-household-backup-card.json');
+    // The page reloads, so the reminder goes once the backend notes the export.
+    await waitFor(() => expect(vi.mocked(getMsigDetail).mock.calls.length).toBeGreaterThan(loads));
+  });
+
+  it('stops reminding once the card was taken', async () => {
+    show('active', true, '', {}, { backupExportedAt: Math.floor(Date.now() / 1000) - 3600 });
+    expect(await screen.findByRole('button', { name: /Download backup card/ })).toBeTruthy();
+    expect(screen.queryByText(reminder)).toBeNull();
+  });
+
+  it('does not remind a wallet that cannot take the card now', async () => {
+    show('active', false);
+    expect(await screen.findByText('This shared wallet belongs to wallet savings')).toBeTruthy();
+    expect(screen.queryByText(reminder)).toBeNull();
+  });
+
+  it('names the card file after the wallet, safely', () => {
+    expect(backupFileName('Team Treasury / 2nd')).toBe('shared-wallet-team-treasury-2nd-backup-card.json');
+    expect(backupFileName('***')).toBe('shared-wallet-wallet-backup-card.json');
+  });
+
+  it('says the chain is being searched after a restore', async () => {
+    show('active', true, '', {}, { pendingRescan: { from: 100, requestedAt: Date.now() * 1e6 } });
+    expect(await screen.findByText(/Searching the chain for this wallet's payments\./)).toBeTruthy();
   });
 });
