@@ -43,9 +43,9 @@ submitter: karamble
 repo: https://github.com/karamble/dcrpulse
 support: https://github.com/karamble/dcrpulse/issues
 gallery:
-  - 1.jpg
-  - 2.jpg
-  - 3.jpg
+  - 1.webp
+  - 2.webp
+  - 3.webp
 dependencies: []
 backupIgnore:
   - data/dcrd/data
