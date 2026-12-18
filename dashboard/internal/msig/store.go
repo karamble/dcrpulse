@@ -104,6 +104,9 @@ const (
 	ProposalFailed     = "failed"
 	ProposalAborted    = "aborted"
 	ProposalSuperseded = "superseded"
+	// ProposalExpired marks a request whose transaction passed its expiry
+	// height unmined; consensus never mines it after that.
+	ProposalExpired = "expired"
 )
 
 // Per-hop states in a proposer's cosigner queue.
@@ -223,7 +226,7 @@ type Proposal struct {
 // Terminal reports whether a proposal can never progress again.
 func (p *Proposal) Terminal() bool {
 	switch p.Status {
-	case ProposalConfirmed, ProposalDeclined, ProposalFailed, ProposalAborted, ProposalSuperseded:
+	case ProposalConfirmed, ProposalDeclined, ProposalFailed, ProposalAborted, ProposalSuperseded, ProposalExpired:
 		return true
 	}
 	return false

@@ -153,7 +153,7 @@ unknown types after journaling their mid.
 
 | Type | From | Fields | TTL |
 |---|---|---|---|
-| `invite` | initiator | ver, tempId, label, m, n, network, xpub | 7 d |
+| `invite` | initiator | ver, tempId, label, m, n, network, xpub, peers, attest | 7 d |
 | `accept` | cosigner | ver, tempId, xpub, attest | 7 d |
 | `decline` | cosigner | tempId, reason | 7 d |
 | `roster` | initiator | ver, tempId, label, m, n, network, xpubs, address, peers, attest | 7 d |
@@ -164,10 +164,11 @@ unknown types after journaling their mid.
 | `sig` | cosigner | walletId, txid, rawTx | 7 d |
 | `sig_decline` | cosigner | walletId, txid, reason | 7 d |
 | `broadcast` | proposer | walletId, txid | 7 d |
+| `abort` | proposer | walletId, txid, reason | 7 d |
 
-`attest` is one signature in each case: proof of possession on an `accept`, the
-initiator's commitment to the roster on a `roster`, and the cosigner's on a
-`ready`. `attest_set` carries the whole set instead, in `attests`.
+`attest` is one signature in each case: the initiator's proof on an `invite`,
+proof of possession on an `accept`, the initiator's commitment to the roster on
+a `roster`, and the cosigner's on a `ready`. `attest_set` carries the whole set instead, in `attests`.
 
 Extended public keys travel in their standard base58 encoding and must
 be public-only. The roster's `xpubs` list is canonical: exactly n keys
@@ -283,9 +284,14 @@ the order of a hundred unfunded accounts.
 Any member may propose. The proposer is the hub for that payment.
 
 1. The proposer selects unspent outputs across the imported ladder,
-   builds the transaction with change paying a freshly allocated
-   internal index (imported before the transaction exists), signs with
-   its own account and records the payment keyed by the transaction id.
+   builds the transaction with change paying the next internal index,
+   but never one past the last used index plus the internal gap: past
+   that it reuses the window's last index rather than an address the
+   other members do not watch. The transaction expires 288 blocks past
+   the tip (about 24 hours). The proposer signs with its own account and
+   records the payment keyed by the transaction id; only then is the
+   change index reserved, so a payment that fails before it uses none
+   up.
 2. `sign_req` goes to the first cosigner in a user-chosen queue that must
    hold at least m-1 entries.
 3. The receiving cosigner verifies independently and never trusts the
@@ -293,7 +299,9 @@ Any member may propose. The proposer is the hub for that payment.
    every input must be a current unspent output of the ladder in this
    node's own view (txid, index and tree), existing signatures must
    verify per input against the keys at that input's index, and the fee
-   must lie between the relay floor and ten times it. Only a plain
+   must lie between the relay floor and ten times it. The transaction
+   must expire, no sooner than the next block and no later than 288
+   blocks (plus 12 for tip differences) past this node's tip. Only a plain
    payment is signed: a version 1 regular transaction, never a stake or
    treasury transaction, with no lock time, distinct inputs, and outputs
    of script version 0 paying pubkey-hash (Ds) or script-hash (Dc)
@@ -305,9 +313,9 @@ Any member may propose. The proposer is the hub for that payment.
    next to what the payment takes from the shared funds. A request
    naming an index this node has not imported yet triggers one window
    top-up and deferred rescan before the request is declined. Failures
-   produce an
-   immediate `sig_decline` carrying the reason, so the proposer's relay
-   advances at once.
+   produce an immediate `sig_decline` carrying the reason, so the
+   proposer's relay advances at once; so does a request for a payment
+   this node already settled.
 4. An approving cosigner syncs its branch indices through the imported
    window (the wallet only signs with keys its address manager has
    seen), signs with its dedicated account and returns `sig`.
@@ -330,9 +338,21 @@ only signature scripts may differ between hops.
 
 ### Timeouts, conflicts and races
 
-- Each hop carries a deadline. When it passes, the proposer marks the hop
-  and moves to the next candidate. A queue that runs out fails the
-  payment; the proposer can then re-route to other cosigners.
+- Each hop carries a deadline of 1 to 24 hours. When it passes, the
+  proposer marks the hop and moves to the next candidate. A queue that
+  runs out fails the payment; the proposer can then re-route to other
+  cosigners with a new request.
+- A request lives 288 blocks. Once the chain reaches its expiry height
+  the transaction can never be mined, so every node retires the
+  payment as expired and frees its inputs. The manual transport has no
+  hop deadlines, but the same expiry: a hand-carried request must
+  complete within the day.
+- When the proposer cancels a payment, or its queue runs out, it sends
+  `abort` to every cosigner the request reached. A cosigner retires its
+  copy, waiting or already signed, on an `abort` from the member who
+  sent the request, and from no one else.
+- A retry of a payment that failed builds a new transaction id, so
+  cosigners never mistake it for the old one.
 - A proposer will not build two payments spending the same output.
   Cosigners auto-decline requests that collide with a payment already
   live locally.

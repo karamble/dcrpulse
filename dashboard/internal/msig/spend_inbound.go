@@ -56,7 +56,32 @@ func inboundSpend(ctx context.Context, m *Manager, msg *Message, frame *Frame, f
 		inboundSig(store, rec, msg, fromUID)
 	case TypeSigDecline:
 		inboundSigDecline(store, rec, msg, fromUID, fromNick)
+	case TypeAbort:
+		inboundAbort(store, rec, msg, fromUID, fromNick)
 	}
+}
+
+// inboundAbort takes a proposer's withdrawal of a request it sent: a copy
+// still waiting here, or already signed, stops holding the funds. Only the
+// member who sent the request may withdraw it.
+func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNick string) {
+	_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
+	if !ok || prop.Role != RoleCosigner || prop.FromUID != fromUID {
+		return
+	}
+	reason := "withdrawn by " + fromNick
+	if err := store.UpdateProposal(rec.TempID, msg.TxID, false, func(_ *WalletRecord, p *Proposal) error {
+		if p.Role != RoleCosigner || p.FromUID != fromUID ||
+			(p.Status != ProposalIncoming && p.Status != ProposalSigned) {
+			return fmt.Errorf("payment request %s is not open", msg.TxID[:12])
+		}
+		p.Status = ProposalAborted
+		p.Reason = reason
+		return nil
+	}); err != nil {
+		return
+	}
+	msigLog.Infof("payment request %s for %q %s", msg.TxID[:12], rec.Label, reason)
 }
 
 // inboundSignReq records an incoming payment request after verifying it
@@ -94,7 +119,13 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 	// already held is either a member replaying the frame or our own request
 	// coming back, and taking it would hand the payment's identity - who is
 	// relaying it, who to answer, and the queue itself - to whoever sent it.
-	if _, _, ok := store.Proposal(rec.TempID, msg.TxID); ok {
+	if _, known, ok := store.Proposal(rec.TempID, msg.TxID); ok {
+		// One this node already settled is answered at once, so the
+		// proposer's relay moves on instead of waiting out the window.
+		if known.Terminal() {
+			autoDecline("this payment was already settled here")
+			return
+		}
 		msigLog.Warnf("payment request %s for %q is already known; leaving it as it stands", msg.TxID[:12], rec.Label)
 		return
 	}
@@ -107,6 +138,14 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		}
 	}
 
+	// Catch up on the wallet's own usage first, so the change window here
+	// is the one the proposer picked its change address from.
+	if utxos, uerr := listWindowUTXOs(ctx, store, rec); uerr == nil {
+		observeUsage(ctx, store, rec, utxos)
+		if fresh, ok := store.Wallet(rec.TempID); ok {
+			rec = fresh
+		}
+	}
 	inputs, outputs, fee, err := describeTx(ctx, store, rec, tx)
 	if err != nil {
 		// The request may spend indices this node has not imported or
@@ -339,6 +378,7 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 	if !live {
 		return
 	}
+	tip, tipErr := tipHeightSeam(ctx)
 	unspent := make(map[string]bool, len(utxos))
 	for _, u := range utxos {
 		unspent[fmt.Sprintf("%s:%d", u.TxID, u.Vout)] = true
@@ -365,6 +405,14 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 		if lookErr == nil && seen && conf > 0 {
 			setStatus(txid, ProposalConfirmed, "")
 			continue
+		}
+		// Past its expiry the transaction can never be mined, even if a
+		// wallet still lists it, so the request lets its funds go.
+		if tipErr == nil {
+			if tx, err := DecodeTxHex(prop.RawTx); err == nil && txExpired(tx, tip+1) {
+				setStatus(txid, ProposalExpired, "the payment request expired unmined")
+				continue
+			}
 		}
 		gone := false
 		for _, in := range prop.Inputs {

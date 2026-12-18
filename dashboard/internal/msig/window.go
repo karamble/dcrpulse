@@ -307,23 +307,21 @@ func AllocateReceiveAddress(ctx context.Context, id string) (string, uint32, err
 	return entry.Address, index, nil
 }
 
-// allocateChangeIndex reserves the next internal index for a proposal's
-// change output, importing ahead before the transaction is built.
-func allocateChangeIndex(ctx context.Context, store *Store, rec *WalletRecord) (uint32, string, error) {
-	var index uint32
-	err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
-		c := cursorFor(r, BranchInternal)
-		index = c.Next
-		c.Next++
-		return nil
-	})
-	if err != nil {
-		return 0, "", err
+// peekChangeIndex picks the internal index for a proposal's change without
+// reserving it: the next one, but never past the last index of the window
+// every member watches (LastUsed + GapInt), where it reuses that last index
+// instead. The caller reserves it once the proposal is stored.
+func peekChangeIndex(ctx context.Context, store *Store, rec *WalletRecord) (uint32, string, error) {
+	fresh, ok := store.Wallet(rec.TempID)
+	if !ok {
+		return 0, "", fmt.Errorf("unknown shared wallet %s", rec.TempID)
 	}
+	c := cursorValue(fresh.Int)
+	index := min(c.Next, c.LastUsed+GapInt-1)
 	if _, err := ensureWindowImported(ctx, store, rec.TempID); err != nil {
 		return 0, "", err
 	}
-	fresh, _ := store.Wallet(rec.TempID)
+	fresh, _ = store.Wallet(rec.TempID)
 	entry, err := entryAt(fresh, BranchInternal, index)
 	if err != nil {
 		return 0, "", err

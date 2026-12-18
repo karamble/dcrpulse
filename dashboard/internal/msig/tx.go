@@ -31,6 +31,14 @@ import (
 // stays far below the Bison Relay message floor.
 const MaxInputs = 30
 
+// RequestExpiryBlocks is how many blocks past the tip a payment request's
+// transaction stays mineable: 288, about 24 hours at the 5-minute target, on
+// every network. Wire contract: cosigners refuse anything longer.
+const RequestExpiryBlocks = 288
+
+// expirySlackBlocks absorbs tip differences between members' nodes.
+const expirySlackBlocks = 12
+
 // UTXO identifies one unspent output of a shared P2SH address. Address
 // says which one; HD wallets use it to map the output to its ladder
 // index. Empty on the single-address paths.
@@ -60,6 +68,9 @@ type BuildSpendParams struct {
 	RedeemScript  []byte
 	RelayFeePerKb dcrutil.Amount
 	ChainParams   *chaincfg.Params
+	// Expiry is the first block height that may no longer include the
+	// transaction.
+	Expiry uint32
 }
 
 func redeemScriptSize(n int) int {
@@ -200,6 +211,29 @@ func checkPlainPayment(tx *wire.MsgTx, totalIn int64, m, redeemLen int) error {
 	return nil
 }
 
+// checkPaymentExpiry refuses a transaction that never expires, can no longer
+// be mined after the current tip, or stays mineable for longer than a
+// payment request may. The lower bound is dcrwallet's own (createtx.go).
+func checkPaymentExpiry(tx *wire.MsgTx, tip int64) error {
+	if tx.Expiry == wire.NoExpiryValue {
+		return fmt.Errorf("this payment never expires")
+	}
+	if int64(tx.Expiry) <= tip+1 {
+		return fmt.Errorf("this payment has already expired")
+	}
+	if int64(tx.Expiry) > tip+RequestExpiryBlocks+expirySlackBlocks {
+		return fmt.Errorf("this payment stays valid for longer than %d blocks", RequestExpiryBlocks)
+	}
+	return nil
+}
+
+// txExpired is dcrd's consensus rule (blockchain IsExpiredTx): a block at
+// height may not include a transaction whose expiry it has reached. dcrd v5
+// keeps that function internal.
+func txExpired(tx *wire.MsgTx, height int64) bool {
+	return tx.Expiry != wire.NoExpiryValue && height >= int64(tx.Expiry)
+}
+
 // SelectUTXOs picks inputs covering targetAtoms plus the estimated fee,
 // largest first so the input count stays small. Outputs are costed exactly
 // from their script sizes, plus one change output of changeScriptSize bytes.
@@ -251,6 +285,7 @@ func BuildSpend(p BuildSpendParams) (*wire.MsgTx, int64, int64, error) {
 	}
 
 	tx := wire.NewMsgTx()
+	tx.Expiry = p.Expiry
 	var totalIn int64
 	for _, u := range p.UTXOs {
 		if u.Atoms <= 0 {

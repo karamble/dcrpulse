@@ -198,7 +198,7 @@ func dispatchInbound(msg *Message, frame *Frame, fromUID, fromNick string, now t
 		inboundInvite(ctx, m, msg, frame, fromUID, fromNick, network, now, imported)
 	case TypeAccept, TypeDecline, TypeRoster, TypeReady, TypeInviteCancel, TypeAttestSet:
 		inboundHandshake(ctx, m, msg, frame, fromUID, fromNick, now)
-	case TypeSignReq, TypeSig, TypeSigDecline, TypeBroadcast:
+	case TypeSignReq, TypeSig, TypeSigDecline, TypeBroadcast, TypeAbort:
 		inboundSpend(ctx, m, msg, frame, fromUID, fromNick, now)
 	}
 }

@@ -38,7 +38,9 @@ const (
 	// before the relay moves to the next.
 	DefaultHopTTL = 24 * time.Hour
 	minHopTTL     = time.Hour
-	maxHopTTL     = 7 * 24 * time.Hour
+	// maxHopTTL is RequestExpiryBlocks at the 5-minute block target: a
+	// longer window would outlive the request itself.
+	maxHopTTL = 24 * time.Hour
 
 	// maxFeeRateMultiple caps how far above the relay floor a proposal's
 	// fee may sit before a cosigner refuses to sign it.
@@ -131,7 +133,7 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 			hopTTL = DefaultHopTTL
 		}
 		if hopTTL < minHopTTL || hopTTL > maxHopTTL {
-			return nil, fmt.Errorf("signing window must be between 1 hour and 7 days")
+			return nil, fmt.Errorf("signing window must be between 1 and 24 hours")
 		}
 	}
 	if len(queueUIDs) < rec.M-1 {
@@ -214,12 +216,13 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 			return nil, err
 		}
 	}
-	// Change pays a fresh internal index, allocated (and its window
-	// imported) before the transaction exists. A sendAll sweep produces
-	// no change, so it skips the allocation instead of burning an index.
+	// Change pays an internal index inside the window every member watches.
+	// It is only reserved once the signed proposal is stored, so a payment
+	// that fails before that uses nothing up. A sendAll sweep has no change.
 	changeAddr := rec.Address
+	var changeIndex uint32
 	if !sendAll {
-		if _, changeAddr, err = allocateChangeIndex(ctx, store, rec); err != nil {
+		if changeIndex, changeAddr, err = peekChangeIndex(ctx, store, rec); err != nil {
 			return nil, err
 		}
 	}
@@ -227,12 +230,34 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	if err != nil {
 		return nil, err
 	}
-	tx, fee, change, err := BuildSpend(BuildSpendParams{
-		UTXOs: selected, Recipients: recipients, ChangeAddress: changeAddr,
-		RedeemScript: sizeScript, ChainParams: params,
-	})
+	tip, err := tipHeightSeam(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the chain tip: %v", err)
+	}
+	// The request expires RequestExpiryBlocks past the tip. A payment
+	// identical to one already tried here, a retry within the same block,
+	// moves its expiry up a block so it never reuses that txid.
+	var (
+		tx          *wire.MsgTx
+		fee, change int64
+		txid        string
+	)
+	for bump := uint32(0); ; bump++ {
+		if bump > expirySlackBlocks {
+			return nil, fmt.Errorf("this payment was just tried; try again after the next block")
+		}
+		tx, fee, change, err = BuildSpend(BuildSpendParams{
+			UTXOs: selected, Recipients: recipients, ChangeAddress: changeAddr,
+			RedeemScript: sizeScript, ChainParams: params,
+			Expiry: uint32(tip+RequestExpiryBlocks) + bump,
+		})
+		if err != nil {
+			return nil, err
+		}
+		txid = tx.TxHash().String()
+		if _, _, known := store.Proposal(rec.TempID, txid); !known {
+			break
+		}
 	}
 	// Never send what a cosigner's own check would refuse.
 	var totalIn int64
@@ -242,7 +267,9 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	if err := checkPlainPayment(tx, totalIn, rec.M, len(sizeScript)); err != nil {
 		return nil, err
 	}
-	txid := tx.TxHash().String()
+	if err := checkPaymentExpiry(tx, tip); err != nil {
+		return nil, err
+	}
 	rawBytes, err := tx.Bytes()
 	if err != nil {
 		return nil, err
@@ -284,7 +311,12 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 		return nil, fmt.Errorf("the wallet added no signature; is this account's key part of the roster?")
 	}
 
-	err = store.UpdateProposal(rec.TempID, txid, true, func(_ *WalletRecord, p *Proposal) error {
+	err = store.UpdateProposal(rec.TempID, txid, true, func(r *WalletRecord, p *Proposal) error {
+		if change > 0 {
+			if c := cursorFor(r, BranchInternal); c.Next <= changeIndex {
+				c.Next = changeIndex + 1
+			}
+		}
 		p.Role = RoleInitiator
 		p.Status = ProposalCollecting
 		p.RawTx = signedHex
@@ -331,8 +363,10 @@ func advanceProposal(store *Store, walletID, txid string) {
 			return nil
 		}); err != nil {
 			msigLog.Error(err)
+			return
 		}
 		msigLog.Warnf("proposal %s ran out of cosigners", txid[:12])
+		sendWithdrawals(store, walletID, txid, "no cosigner left to ask")
 		return
 	}
 	mid, err := NewID()
@@ -500,8 +534,8 @@ func RebroadcastProposal(ctx context.Context, walletID, txid string) error {
 }
 
 // AbortProposal cancels a proposal this wallet is collecting signatures
-// for, releasing its inputs. Cosigners that already hold the request see
-// it expire on its own deadline.
+// for, releasing its inputs, and tells every cosigner that already holds
+// the request that it is withdrawn.
 func AbortProposal(ctx context.Context, walletID, txid string) error {
 	network, err := networkSeam(ctx)
 	if err != nil {
@@ -511,14 +545,37 @@ func AbortProposal(ctx context.Context, walletID, txid string) error {
 	if rec == nil {
 		return fmt.Errorf("unknown shared wallet %s", walletID)
 	}
-	return store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+	if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 		if p.Status != ProposalCollecting && p.Status != ProposalReady && p.Status != ProposalInvalid {
 			return fmt.Errorf("this payment can no longer be cancelled")
 		}
 		p.Status = ProposalAborted
 		p.Reason = "cancelled locally"
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	sendWithdrawals(store, rec.TempID, txid, "cancelled by the proposer")
+	return nil
+}
+
+// sendWithdrawals tells every cosigner the request already reached that this
+// wallet withdrew it, so their copies stop holding the funds.
+func sendWithdrawals(store *Store, walletID, txid, reason string) {
+	rec, prop, ok := store.Proposal(walletID, txid)
+	if !ok || prop.Role != RoleInitiator {
+		return
+	}
+	for _, h := range prop.Queue {
+		if h.State == HopPending {
+			continue
+		}
+		if err := sendFrame(store, h.UID, &Message{
+			Type: TypeAbort, WalletID: rec.Address, TxID: txid, Reason: reason,
+		}, ""); err != nil {
+			msigLog.Warnf("withdrawal to %s: %v", h.Nick, err)
+		}
+	}
 }
 
 // SignIncomingProposal verifies an incoming request against local state,
@@ -669,5 +726,12 @@ func verifyAgainstWallet(ctx context.Context, store *Store, rec *WalletRecord, t
 	if err != nil {
 		return err
 	}
-	return checkPlainPayment(tx, totalIn, rec.M, len(sizeScript))
+	if err := checkPlainPayment(tx, totalIn, rec.M, len(sizeScript)); err != nil {
+		return err
+	}
+	tip, err := tipHeightSeam(ctx)
+	if err != nil {
+		return fmt.Errorf("read the chain tip: %v", err)
+	}
+	return checkPaymentExpiry(tx, tip)
 }

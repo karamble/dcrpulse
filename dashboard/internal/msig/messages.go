@@ -29,6 +29,9 @@ const (
 	// cosigner's signature over the settled roster, and no cosigner activates
 	// until it holds a valid one for each key. See attest.go.
 	TypeAttestSet = "attest_set"
+	// TypeAbort is a proposer withdrawing a payment request it sent, so the
+	// cosigners holding it stop keeping its funds aside.
+	TypeAbort = "abort"
 )
 
 // Payload field caps.
@@ -445,7 +448,7 @@ func ValidateMessage(m *Message) error {
 		if m.SigsHave < 0 || m.SigsHave > MaxPubKeys {
 			return fmt.Errorf("%s: sigsHave out of range", m.Type)
 		}
-	case TypeSigDecline, TypeBroadcast:
+	case TypeSigDecline, TypeBroadcast, TypeAbort:
 		if !validWalletID(m.WalletID) {
 			return fmt.Errorf("%s: missing walletId", m.Type)
 		}

@@ -195,6 +195,8 @@ func TestCheckPlainPaymentFee(t *testing.T) {
 // would be declined: both the change path and the send-all path, at every
 // input count and wallet size.
 func TestBuiltPaymentsPassThePlainPaymentCheck(t *testing.T) {
+	const tip = 4242
+	const expiry = tip + RequestExpiryBlocks
 	for n := 1; n <= MaxPubKeys; n++ {
 		for _, m := range []int{1, n} {
 			w := newTestWallet(t, m, n)
@@ -213,7 +215,7 @@ func TestBuiltPaymentsPassThePlainPaymentCheck(t *testing.T) {
 				}
 				tx, _, _, err := BuildSpend(BuildSpendParams{
 					UTXOs: utxos, Recipients: []Recipient{{Address: recipient.String(), Atoms: 50_000_000}},
-					ChangeAddress: w.addr, RedeemScript: w.redeem, ChainParams: w.params,
+					ChangeAddress: w.addr, RedeemScript: w.redeem, ChainParams: w.params, Expiry: expiry,
 				})
 				if err != nil {
 					t.Fatalf("%d-of-%d, %d inputs: build: %v", m, n, k, err)
@@ -226,13 +228,16 @@ func TestBuiltPaymentsPassThePlainPaymentCheck(t *testing.T) {
 				fee := int64(txrules.FeeForSerializeSize(txrules.DefaultRelayFeePerKb, size))
 				tx, _, _, err = BuildSpend(BuildSpendParams{
 					UTXOs: utxos, Recipients: []Recipient{{Address: recipient.String(), Atoms: sum - fee}},
-					ChangeAddress: w.addr, RedeemScript: w.redeem, ChainParams: w.params,
+					ChangeAddress: w.addr, RedeemScript: w.redeem, ChainParams: w.params, Expiry: expiry,
 				})
 				if err != nil {
 					t.Fatalf("%d-of-%d, %d inputs: build send-all: %v", m, n, k, err)
 				}
 				if err := checkPlainPayment(tx, sum, m, len(w.redeem)); err != nil {
 					t.Fatalf("%d-of-%d, %d inputs: send-all refused: %v", m, n, k, err)
+				}
+				if err := checkPaymentExpiry(tx, tip); err != nil {
+					t.Fatalf("%d-of-%d, %d inputs: expiry refused: %v", m, n, k, err)
 				}
 			}
 		}

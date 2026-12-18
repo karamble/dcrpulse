@@ -343,6 +343,8 @@ export const msigProposalLabel = (status: string): string => {
       return 'Cancelled';
     case 'superseded':
       return 'Superseded';
+    case 'expired':
+      return 'Expired';
     default:
       return status;
   }

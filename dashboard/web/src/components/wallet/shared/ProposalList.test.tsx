@@ -49,6 +49,11 @@ describe('ProposalList shows the whole spend', () => {
     expect(summary).toContain('0.00010000 DCR fee');
   });
 
+  it('labels a request that ran out of time as expired', () => {
+    renderList(proposal({ status: 'expired' }));
+    expect(screen.getByText('Expired')).toBeTruthy();
+  });
+
   it('leaves the summary out when the record carries no inputs', () => {
     renderList(proposal({ inputs: [] }));
     expect(screen.queryByText(/from the shared funds/)).toBeNull();

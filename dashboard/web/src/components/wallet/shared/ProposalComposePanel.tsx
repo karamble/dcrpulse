@@ -9,11 +9,12 @@ import { MsigWallet, proposeMsigSpend } from '../../../services/msigApi';
 import { parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 
+// A request expires after 288 blocks (about 24 hours), so no cosigner's
+// window may be longer.
 const TTL_CHOICES = [
   { label: '1 hour', secs: 3600 },
+  { label: '6 hours', secs: 21600 },
   { label: '24 hours', secs: 86400 },
-  { label: '3 days', secs: 259200 },
-  { label: '7 days', secs: 604800 },
 ];
 
 // ProposalComposePanel builds a payment from a shared wallet and sends it
@@ -157,6 +158,11 @@ export const ProposalComposePanel = ({
           />
         </div>
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        A payment request expires after 288 blocks (about 24 hours). Cosigners who have not
+        signed by then have to be asked again with a new request.
+      </p>
 
       <div>
         <p className="text-sm font-medium mb-2">
