@@ -2,7 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { AlertCircle, Lock, X } from 'lucide-react';
 import { apiError } from '../../utils/apiError';
 import { SecretInput } from '../common/SecretInput';
@@ -36,6 +36,7 @@ export const PassphraseModal = ({
   const [passphrase, setPassphrase] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!isOpen) {
@@ -72,10 +73,11 @@ export const PassphraseModal = ({
     <Modal
       onClose={handleClose}
       busy={submitting}
+      labelledBy={titleId}
       className="w-full max-w-md rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
     >
       <div className="flex items-center justify-between p-6 border-b border-border/50">
-        <h3 className="text-lg font-semibold flex items-center gap-2">
+        <h3 id={titleId} className="text-lg font-semibold flex items-center gap-2">
           <Lock className="h-5 w-5 text-primary" />
           {title}
         </h3>

@@ -2,6 +2,7 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { useId } from 'react';
 import { Users, X } from 'lucide-react';
 import { Modal } from '../../common/Modal';
 import { Alert } from '../../common/Alert';
@@ -10,10 +11,15 @@ import { Alert } from '../../common/Alert';
 // account limitation that applies when restoring a backup card on a
 // reseeded wallet.
 export const SharedWalletsHelpModal = ({ onClose }: { onClose: () => void }) => {
+  const titleId = useId();
   return (
-    <Modal onClose={onClose} className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">
+    <Modal
+      onClose={onClose}
+      labelledBy={titleId}
+      className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
+    >
       <div className="flex items-center justify-between p-6 border-b border-border/50">
-        <h3 className="text-lg font-semibold flex items-center gap-2">
+        <h3 id={titleId} className="text-lg font-semibold flex items-center gap-2">
           <Users className="h-5 w-5 text-primary" />
           About shared wallets
         </h3>

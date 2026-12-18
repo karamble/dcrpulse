@@ -4,8 +4,10 @@
 
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { Loader2, QrCode, RefreshCw } from 'lucide-react';
 import { AddressGroups } from '../../AddressGroups';
+import { Alert } from '../../common/Alert';
+import { CardHeader } from '../../common/CardHeader';
 import { CopyButton } from '../../common/CopyButton';
 import { MsigReceive, freshMsigAddress } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
@@ -48,18 +50,19 @@ export const ReceiveCard = ({
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-sm font-medium">Receive</p>
-        <span className="text-xs text-muted-foreground">address #{current.index}</span>
-      </div>
-      <div className="flex items-start gap-4 flex-wrap">
-        <div className="p-3 bg-white rounded-lg">
+      <CardHeader
+        icon={QrCode}
+        title="Receive"
+        as="h2"
+        actions={<span className="text-xs text-muted-foreground">address #{current.index}</span>}
+        className="mb-4"
+      />
+      <div className="flex flex-col md:flex-row items-start gap-4">
+        <div className="p-3 bg-white rounded-lg shrink-0" aria-hidden="true">
           <QRCodeSVG value={current.address} size={160} level="H" />
         </div>
-        {/* min-w matches the nowrap AddressGroups line so a narrow card
-            wraps the address below the QR instead of clipping it. */}
-        <div className="flex-1 min-w-[21rem] space-y-2">
-          <AddressGroups value={current.address} />
+        <div className="flex-1 min-w-0 w-full space-y-2">
+          <AddressGroups value={current.address} wrap />
           <div className="flex items-center gap-2">
             <CopyButton text={current.address} />
             <button
@@ -77,10 +80,9 @@ export const ReceiveCard = ({
             apart. Spending needs {m} of the {n} cosigner keys confirmed at setup.
           </p>
           {notice && (
-            <p className="text-xs text-warning flex items-start gap-1">
-              <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-              <span>{notice}</span>
-            </p>
+            <Alert tone="warning" size="sm" role="status">
+              {notice}
+            </Alert>
           )}
         </div>
       </div>

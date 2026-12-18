@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { MsigDetail, MsigWallet } from '../../../services/msigApi';
+import type { BisonrelayStage } from '../../../services/bisonrelayApi';
 
 let detail: MsigDetail;
+let relayStage: BisonrelayStage = 'ready';
 
 vi.mock('../../bisonrelay/BisonrelayLiveProvider', () => ({
   useBisonrelayLive: () => ({ addListener: () => () => {} }),
@@ -11,12 +13,37 @@ vi.mock('../../bisonrelay/BisonrelayLiveProvider', () => ({
 
 vi.mock('../../../services/msigApi', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../services/msigApi')>();
-  return { ...mod, getMsigDetail: vi.fn(async () => detail) };
+  return {
+    ...mod,
+    getMsigDetail: vi.fn(async () => detail),
+    getMsigOutbox: vi.fn(async () => []),
+    refreshMsig: vi.fn(async () => {}),
+  };
+});
+
+vi.mock('../../../services/bisonrelayApi', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../services/bisonrelayApi')>();
+  return {
+    ...mod,
+    getBisonrelayStatus: vi.fn(async () => ({ stage: relayStage, lastUpdated: new Date().toISOString() })),
+  };
+});
+
+vi.mock('./useMsigEvents', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./useMsigEvents')>();
+  return { ...mod, useMsigEvents: vi.fn(mod.useMsigEvents) };
 });
 
 import { SharedWalletDetailPage } from './SharedWalletDetailPage';
+import { useMsigEvents } from './useMsigEvents';
+import { getMsigDetail, getMsigOutbox, refreshMsig } from '../../../services/msigApi';
+import { getBisonrelayStatus } from '../../../services/bisonrelayApi';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  relayStage = 'ready';
+});
 
 const now = Math.floor(Date.now() / 1000);
 const words = [
@@ -37,9 +64,9 @@ const record = (status: string): MsigWallet => ({
   },
 });
 
-const show = (status: string, isActiveWallet: boolean) => {
+const show = (status: string, isActiveWallet: boolean, transport: '' | 'manual' = '') => {
   detail = {
-    record: record(status), walletName: 'savings', isActiveWallet, balanceAtoms: 0,
+    record: { ...record(status), transport }, walletName: 'savings', isActiveWallet, balanceAtoms: 0,
     keySetFingerprint: words,
   };
   render(
@@ -85,5 +112,62 @@ describe('SharedWalletDetailPage on its own wallet', () => {
     show('attested', true);
     expect(await screen.findByText('Read these words out when a cosigner asks to compare.')).toBeTruthy();
     expect(screen.getByText('artist')).toBeTruthy();
+  });
+});
+
+describe('SharedWalletDetailPage and Bison Relay', () => {
+  const offline = /Bison Relay is not connected\. Messages to your cosigners wait until it is\./;
+
+  it('warns while the relay is not ready and links to it', async () => {
+    relayStage = 'needs-identity';
+    show('active', true);
+    expect(await screen.findByText(offline)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Bison Relay' }).getAttribute('href')).toBe('/br');
+  });
+
+  it('stays quiet while the relay is ready', async () => {
+    show('active', true);
+    await waitFor(() => expect(getBisonrelayStatus).toHaveBeenCalled());
+    expect(screen.queryByText(offline)).toBeNull();
+  });
+
+  it('does not ask about the relay for a wallet coordinated by hand', async () => {
+    relayStage = 'needs-identity';
+    show('active', true, 'manual');
+    expect(await screen.findByText('household')).toBeTruthy();
+    expect(getBisonrelayStatus).not.toHaveBeenCalled();
+    expect(screen.queryByText(offline)).toBeNull();
+  });
+
+  it('does not ask about the relay while another wallet is active', async () => {
+    relayStage = 'needs-identity';
+    show('active', false);
+    expect(await screen.findByText('This shared wallet belongs to wallet savings')).toBeTruthy();
+    expect(getBisonrelayStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('SharedWalletDetailPage refresh', () => {
+  it('asks the engine to catch up, then reloads the wallet and its hand-over list', async () => {
+    show('active', true, 'manual');
+    const button = await screen.findByRole('button', { name: 'Refresh' });
+    await waitFor(() => expect(getMsigOutbox).toHaveBeenCalled());
+    const details = vi.mocked(getMsigDetail).mock.calls.length;
+    const outboxes = vi.mocked(getMsigOutbox).mock.calls.length;
+    fireEvent.click(button);
+    await waitFor(() => expect(refreshMsig).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(vi.mocked(getMsigDetail).mock.calls.length).toBe(details + 1));
+    await waitFor(() => expect(vi.mocked(getMsigOutbox).mock.calls.length).toBeGreaterThan(outboxes));
+  });
+});
+
+describe('SharedWalletDetailPage live data', () => {
+  it('polls the wallet and its hand-over list every 30 seconds', async () => {
+    show('active', true, 'manual');
+    expect(await screen.findByText('household')).toBeTruthy();
+    await waitFor(() => expect(getMsigOutbox).toHaveBeenCalled());
+    const polling = vi.mocked(useMsigEvents).mock.calls.filter(([, opts]) => opts?.pollMs === 30_000);
+    const loads = new Set(polling.map(([load]) => load));
+    expect(loads.size).toBeGreaterThanOrEqual(2);
   });
 });

@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import api from './api';
+import { shorten } from '../utils/text';
 
 export interface MsigPeer {
   uid: string;
@@ -23,6 +24,18 @@ export interface MsigRosterPeer {
   uid?: string;
   nick?: string;
   xpub?: string;
+}
+
+// MsigRosterAttest is one member's verified signature over the key set.
+export interface MsigRosterAttest {
+  xpub: string;
+  sig: string;
+}
+
+// MsigRescanRequest is a wallet rescan the shared wallet still waits for.
+export interface MsigRescanRequest {
+  from: number;
+  requestedAt: number;
 }
 
 export interface MsigProposalInput {
@@ -102,6 +115,12 @@ export interface MsigWallet {
   proposals?: Record<string, MsigProposal>;
   balanceAtoms?: number;
   keySetFingerprint?: string[];
+  // This wallet's own verified signature over the key set.
+  ownAttest?: string;
+  attests?: MsigRosterAttest[];
+  pendingRescan?: MsigRescanRequest;
+  // Who the initiator says it invited: a claim, never a verified roster.
+  proposedPeers?: MsigRosterPeer[];
 }
 
 export interface MsigUTXO {
@@ -415,5 +434,43 @@ export const msigPeerLabel = (state: string): string => {
       return 'Declined';
     default:
       return state;
+  }
+};
+
+// msigTone picks the badge tone for a shared wallet or payment status.
+export const msigTone = (status: string): 'success' | 'warning' | 'destructive' | 'muted' => {
+  switch (status) {
+    case 'active':
+    case 'confirmed':
+    case 'broadcast':
+      return 'success';
+    case 'pending_import':
+    case 'incoming':
+      return 'warning';
+    case 'failed':
+    case 'declined':
+    case 'aborted':
+    case 'superseded':
+      return 'destructive';
+    default:
+      return 'muted';
+  }
+};
+
+// msigMemberName names a member by nickname, else by the start of its id.
+export const msigMemberName = (member: { uid?: string; nick?: string }): string =>
+  member.nick || shorten(member.uid ?? '', 12, 0);
+
+// msigFailReason turns why a setup ended into a sentence for its members.
+export const msigFailReason = (reason: string): string => {
+  switch (reason) {
+    case 'cancelled locally':
+      return 'You cancelled this setup.';
+    case 'declined locally':
+      return 'You declined this invitation.';
+    case 'invite round expired':
+      return 'This setup expired before everyone joined.';
+    default:
+      return `Setup stopped: ${reason}`;
   }
 };

@@ -35,7 +35,7 @@ const renderList = (p: MsigProposal, { m = 2, canAct = true } = {}) =>
 
 const openApproval = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-  return within(screen.getByRole('dialog'));
+  return within(screen.getByRole('dialog', { name: 'Approve this payment' }));
 };
 
 describe('ProposalList shows the whole spend', () => {

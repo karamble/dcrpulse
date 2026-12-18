@@ -2,9 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Check, Loader2, Users } from 'lucide-react';
+import { ArrowLeft, Check, Users } from 'lucide-react';
 import {
   BisonrelayContact,
   getBisonrelayContacts,
@@ -14,8 +14,11 @@ import { PassphraseModal } from '../PassphraseModal';
 import { createMsigWallet, MsigInvitee } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../../bisonrelay/bisonrelayNick';
+import { Alert } from '../../common/Alert';
 import { Modal } from '../../common/Modal';
 import { CardHeader } from '../../common/CardHeader';
+import { Spinner } from '../../common/Spinner';
+import { shorten } from '../../../utils/text';
 
 type Step = 'scheme' | 'cosigners' | 'review';
 
@@ -29,6 +32,7 @@ export const SharedWalletCreateWizard = ({
   onClose: () => void;
   onCreated: () => void;
 }) => {
+  const ids = { title: useId(), name: useId(), required: useId(), transport: useId() };
   const [step, setStep] = useState<Step>('scheme');
   const [label, setLabel] = useState('');
   const [required, setRequired] = useState(2);
@@ -125,11 +129,12 @@ export const SharedWalletCreateWizard = ({
     <>
       <Modal
         onClose={onClose}
+        labelledBy={ids.title}
         className="w-full max-w-2xl rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto"
       >
         <CardHeader
           icon={Users}
-          title="New shared wallet"
+          title={<span id={ids.title}>New shared wallet</span>}
           subtitle="Funds move only when enough cosigners approve."
           as="h2"
           className="p-6 border-b border-border/50"
@@ -139,8 +144,11 @@ export const SharedWalletCreateWizard = ({
           {step === 'scheme' && (
             <>
               <div>
-                <label className="block text-sm font-medium mb-1">Name</label>
+                <label htmlFor={ids.name} className="block text-sm font-medium mb-1">
+                  Name
+                </label>
                 <input
+                  id={ids.name}
                   type="text"
                   value={label}
                   maxLength={64}
@@ -150,8 +158,11 @@ export const SharedWalletCreateWizard = ({
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Signatures required</label>
+                <label htmlFor={ids.required} className="block text-sm font-medium mb-1">
+                  Signatures required
+                </label>
                 <input
+                  id={ids.required}
                   type="number"
                   min={1}
                   max={8}
@@ -164,10 +175,14 @@ export const SharedWalletCreateWizard = ({
                 </p>
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Coordination</label>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <p id={ids.transport} className="block text-sm font-medium mb-1">
+                  Coordination
+                </p>
+                <div role="radiogroup" aria-labelledby={ids.transport} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={!brBlocked && !manual}
                     onClick={() => !brBlocked && setTransport('')}
                     aria-disabled={brBlocked}
                     className={`px-3 py-2 rounded-lg border text-left ${
@@ -182,18 +197,11 @@ export const SharedWalletCreateWizard = ({
                     <span className="block text-xs text-muted-foreground mt-0.5">
                       Messages travel automatically between your contacts.
                     </span>
-                    {brBlocked && (
-                      <span className="block text-xs text-warning mt-1">
-                        {brBlockReason}
-                        {' - '}
-                        <Link to="/br" className="underline hover:text-primary">
-                          open Bison Relay
-                        </Link>
-                      </span>
-                    )}
                   </button>
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={manual}
                     onClick={() => setTransport('manual')}
                     className={`px-3 py-2 rounded-lg border text-left ${
                       manual ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted/30'
@@ -205,6 +213,15 @@ export const SharedWalletCreateWizard = ({
                     </span>
                   </button>
                 </div>
+                {brBlocked && (
+                  <p className="text-xs text-warning mt-2">
+                    {brBlockReason}
+                    {' - '}
+                    <Link to="/br" className="underline hover:text-primary">
+                      open Bison Relay
+                    </Link>
+                  </p>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 Creating the wallet adds a dedicated account to your wallet. Only that
@@ -225,6 +242,7 @@ export const SharedWalletCreateWizard = ({
                   <div key={i} className="flex items-center gap-2">
                     <input
                       type="text"
+                      aria-label={`Cosigner ${i + 1} name`}
                       value={l}
                       maxLength={64}
                       onChange={(e) =>
@@ -236,6 +254,7 @@ export const SharedWalletCreateWizard = ({
                     {labels.length > 1 && (
                       <button
                         type="button"
+                        aria-label={`Remove cosigner ${i + 1}`}
                         onClick={() => setLabels((prev) => prev.filter((_, vi) => vi !== i))}
                         className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
                       >
@@ -273,15 +292,19 @@ export const SharedWalletCreateWizard = ({
                 own dcrpulse before the wallet becomes usable.
               </p>
               {contacts === null ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading contacts...
+                <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner className="h-4 w-4" /> Loading contacts...
                 </div>
               ) : candidates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No Bison Relay contacts yet. Add a contact first.
                 </p>
               ) : (
-                <div className="max-h-72 overflow-y-auto rounded-lg border border-border/50 divide-y divide-border/50">
+                <div
+                  role="group"
+                  aria-label="Bison Relay contacts"
+                  className="max-h-72 overflow-y-auto rounded-lg border border-border/50 divide-y divide-border/50"
+                >
                   {candidates.map((c) => {
                     const uid = c.id!.identity!;
                     const on = selected.has(uid);
@@ -291,6 +314,8 @@ export const SharedWalletCreateWizard = ({
                         key={uid}
                         type="button"
                         onClick={() => !full && toggle(uid)}
+                        role="checkbox"
+                        aria-checked={on}
                         aria-disabled={full}
                         className={`w-full flex items-center gap-3 px-3 py-2 text-left ${
                           full ? 'opacity-50 cursor-not-allowed' : 'hover:bg-muted/30'
@@ -306,7 +331,7 @@ export const SharedWalletCreateWizard = ({
                         <span className="flex-1 min-w-0">
                           <span className="block truncate">{displayNick(c)}</span>
                           <span className="block text-xs text-muted-foreground truncate">
-                            {uid.slice(0, 16)}
+                            {shorten(uid, 16, 0)}
                           </span>
                         </span>
                       </button>
@@ -354,18 +379,8 @@ export const SharedWalletCreateWizard = ({
             </>
           )}
 
-          {err && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{err}</span>
-            </div>
-          )}
-          {contactsErr && brStage === 'ready' && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{contactsErr}</span>
-            </div>
-          )}
+          {err && <Alert tone="error">{err}</Alert>}
+          {contactsErr && brStage === 'ready' && <Alert tone="error">{contactsErr}</Alert>}
         </div>
 
         <div className="p-6 border-t border-border/50 flex items-center justify-between">

@@ -44,3 +44,21 @@ export const timeAgo = (d: Date | number | string, opts: TimeAgoOptions = {}): s
   if (s < 86400) return `${Math.floor(s / 3600)}h${suffix}`;
   return `${Math.floor(s / 86400)}d${suffix}`;
 };
+
+export interface DurationOptions {
+  // seconds shows spans under an hour to the second: "42s", "3m 5s".
+  seconds?: boolean;
+}
+
+// formatDuration renders a span of seconds as "2d 3h", "7h 12m", "12m" or "<1m";
+// a negative or invalid span counts as zero.
+export const formatDuration = (secs: number, { seconds = false }: DurationOptions = {}): string => {
+  const s = Number.isFinite(secs) ? Math.max(0, Math.floor(secs)) : 0;
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (seconds) return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+  return m > 0 ? `${m}m` : '<1m';
+};

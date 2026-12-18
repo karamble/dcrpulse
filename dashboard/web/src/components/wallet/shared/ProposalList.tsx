@@ -4,7 +4,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Check, Loader2, Send, X } from 'lucide-react';
+import { Check, Loader2, Send, X } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
 import { AddressGroups } from '../../AddressGroups';
 import {
@@ -12,31 +12,17 @@ import {
   MsigWallet,
   abortMsigProposal,
   msigHopLabel,
+  msigMemberName,
   msigProposalLabel,
+  msigTone,
   rebroadcastMsigProposal,
   rejectMsigProposal,
   signMsigProposal,
 } from '../../../services/msigApi';
-import { formatAtoms, formatAtomsDcr } from '../../../utils/amounts';
+import { formatAtomsDcr } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
-
-
-const tone = (status: string): string => {
-  switch (status) {
-    case 'confirmed':
-    case 'broadcast':
-      return 'bg-success/10 text-success border-success/20';
-    case 'incoming':
-      return 'bg-warning/10 text-warning border-warning/20';
-    case 'declined':
-    case 'failed':
-    case 'aborted':
-    case 'superseded':
-      return 'bg-destructive/10 text-destructive border-destructive/20';
-    default:
-      return 'bg-muted/30 text-muted-foreground border-border/50';
-  }
-};
+import { Alert } from '../../common/Alert';
+import { StatusBadge } from '../../common/StatusBadge';
 
 // OutputAddress shows an output's address whole, in verification groups.
 const OutputAddress = ({ address, change, className }: { address: string; change?: boolean; className?: string }) =>
@@ -163,12 +149,7 @@ export const ProposalList = ({
 
   return (
     <div className="space-y-3">
-      {err && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{err}</span>
-        </div>
-      )}
+      {err && <Alert tone="error">{err}</Alert>}
       {proposals.map((p) => {
         const payments = p.outputs.filter((o) => !o.isChange);
         const total = payments.reduce((sum, o) => sum + o.atoms, 0);
@@ -179,23 +160,21 @@ export const ProposalList = ({
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div className="min-w-0">
                 <p className="font-semibold">
-                  {formatAtoms(total)} DCR
+                  {formatAtomsDcr(total)}
                   {p.role === 'cosigner' && p.fromNick ? ` requested by ${p.fromNick}` : ''}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {p.sigCount} of {wallet.m} signatures - fee {formatAtoms(p.feeAtoms)} DCR
+                  {p.sigCount} of {wallet.m} signatures - fee {formatAtomsDcr(p.feeAtoms)}
                 </p>
                 {p.note && <p className="text-sm mt-1">{p.note}</p>}
               </div>
-              <span className={`px-2 py-1 rounded-full border text-[10px] font-semibold whitespace-nowrap ${tone(p.status)}`}>
-                {msigProposalLabel(p.status)}
-              </span>
+              <StatusBadge tone={msigTone(p.status)}>{msigProposalLabel(p.status)}</StatusBadge>
             </div>
 
             {spent > 0 && (
               <p className="text-xs text-muted-foreground">
-                Takes {formatAtoms(spent)} DCR from the shared funds: {formatAtoms(total)} DCR to
-                recipients, {formatAtoms(change)} DCR back as change, {formatAtoms(p.feeAtoms)} DCR fee
+                Takes {formatAtomsDcr(spent)} from the shared funds: {formatAtomsDcr(total)} to
+                recipients, {formatAtomsDcr(change)} back as change, {formatAtomsDcr(p.feeAtoms)} fee
               </p>
             )}
 
@@ -215,13 +194,17 @@ export const ProposalList = ({
               </ul>
             )}
 
-            {p.reason && <p className="text-xs text-destructive">{p.reason}</p>}
+            {p.reason && (
+              <Alert tone="error" size="sm">
+                {p.reason}
+              </Alert>
+            )}
 
             {p.queue && p.queue.length > 0 && (
               <ul className="text-xs text-muted-foreground space-y-1">
                 {p.queue.map((h) => (
                   <li key={h.uid} className="flex justify-between gap-3">
-                    <span className="truncate">{h.nick || h.uid.slice(0, 12)}</span>
+                    <span className="truncate">{msigMemberName(h)}</span>
                     <span className="whitespace-nowrap">
                       {msigHopLabel(h.state)}
                       {h.reason ? ` - ${h.reason}` : ''}

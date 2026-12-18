@@ -13,6 +13,7 @@ import {
   MsigWallet,
   activateMsigRound,
   confirmMsigRoster,
+  msigMemberName,
 } from '../../../services/msigApi';
 
 // ConfirmRosterCard is the checkpoint between "every key is in" and "this
@@ -43,7 +44,7 @@ export const ConfirmRosterCard = ({
   const keys = [
     ...(rec.ownHd?.xpub ? [{ nick: 'You', xpub: rec.ownHd.xpub, self: true }] : []),
     ...peers.map((p) => ({
-      nick: p.nick || p.uid.slice(0, 12),
+      nick: msigMemberName(p),
       xpub: p.xpub || '',
       self: false,
     })),
@@ -83,10 +84,10 @@ export const ConfirmRosterCard = ({
         {keys.map((k, i) => (
           <li
             key={`${k.nick}-${i}`}
-            className="flex items-center justify-between gap-3 p-2 rounded-lg bg-background/40 border border-border/40"
+            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3 p-2 rounded-lg bg-background/40 border border-border/40"
           >
-            <span className="text-sm truncate">{k.nick}</span>
-            <span className="text-xs text-muted-foreground shrink-0">
+            <span className="text-sm truncate min-w-0">{k.nick}</span>
+            <span className="text-xs text-muted-foreground sm:shrink-0">
               {k.xpub ? <KeyEnds value={k.xpub} /> : 'no key'}
             </span>
           </li>

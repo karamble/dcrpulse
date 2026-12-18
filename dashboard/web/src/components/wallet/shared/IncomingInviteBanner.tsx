@@ -2,10 +2,10 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Loader2, UserPlus } from 'lucide-react';
-import { useBisonrelayLive } from '../../bisonrelay/BisonrelayLiveProvider';
+import { useCallback, useState } from 'react';
+import { Loader2, UserPlus } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
+import { useMsigEvents } from './useMsigEvents';
 import {
   MsigPendingItem,
   acceptMsigInvite,
@@ -13,6 +13,7 @@ import {
   getMsigPending,
 } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
+import { Alert } from '../../common/Alert';
 import { IconTile } from '../../common/IconTile';
 
 // IncomingInviteBanner surfaces shared-wallet invitations waiting for an
@@ -24,7 +25,6 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
   const [busyId, setBusyId] = useState<string | null>(null);
   const [askPassFor, setAskPassFor] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const { addListener } = useBisonrelayLive();
 
   const load = useCallback(async () => {
     try {
@@ -34,22 +34,7 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const remove = addListener((evt) => {
-      if (evt.type !== 'msig' && evt.type !== 'msig-state') return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(load, 300);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      remove();
-    };
-  }, [addListener, load]);
+  useMsigEvents(load);
 
   const decline = async (item: MsigPendingItem) => {
     if (busyId) return;
@@ -83,12 +68,7 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
 
   return (
     <div className="space-y-3">
-      {err && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{err}</span>
-        </div>
-      )}
+      {err && <Alert tone="error">{err}</Alert>}
       {items.map((item) => (
         <div
           key={`${item.walletName}:${item.tempId}`}

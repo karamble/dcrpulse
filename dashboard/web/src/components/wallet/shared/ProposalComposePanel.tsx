@@ -2,12 +2,14 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Loader2, Send } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Loader2, Send } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
-import { MsigWallet, proposeMsigSpend } from '../../../services/msigApi';
+import { MsigWallet, msigMemberName, proposeMsigSpend } from '../../../services/msigApi';
 import { parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
+import { Alert } from '../../common/Alert';
+import { CardHeader } from '../../common/CardHeader';
 
 // A request expires after 288 blocks (about 24 hours), so no cosigner's
 // window may be longer.
@@ -26,6 +28,7 @@ export const ProposalComposePanel = ({
   wallet: MsigWallet;
   onProposed: () => void;
 }) => {
+  const ids = { address: useId(), amount: useId(), ttl: useId(), note: useId(), queue: useId() };
   const [address, setAddress] = useState('');
   const [amount, setAmount] = useState('');
   const [sendAll, setSendAll] = useState(false);
@@ -87,15 +90,15 @@ export const ProposalComposePanel = ({
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
-      <div className="flex items-center gap-2">
-        <Send className="h-4 w-4 text-primary" />
-        <p className="text-sm font-medium">Send from this wallet</p>
-      </div>
+      <CardHeader icon={Send} title="Send from this wallet" as="h2" />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className="block text-sm font-medium mb-1">To address</label>
+          <label htmlFor={ids.address} className="block text-sm font-medium mb-1">
+            To address
+          </label>
           <input
+            id={ids.address}
             type="text"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
@@ -105,7 +108,9 @@ export const ProposalComposePanel = ({
         </div>
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="block text-sm font-medium">Amount (DCR)</label>
+            <label htmlFor={ids.amount} className="block text-sm font-medium">
+              Amount (DCR)
+            </label>
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               <input
                 type="checkbox"
@@ -117,6 +122,7 @@ export const ProposalComposePanel = ({
             </label>
           </div>
           <input
+            id={ids.amount}
             type="text"
             inputMode="decimal"
             value={sendAll ? '' : amount}
@@ -131,8 +137,11 @@ export const ProposalComposePanel = ({
         </div>
         {!manual && (
           <div>
-            <label className="block text-sm font-medium mb-1">Give cosigners</label>
+            <label htmlFor={ids.ttl} className="block text-sm font-medium mb-1">
+              Give cosigners
+            </label>
             <select
+              id={ids.ttl}
               value={ttl}
               onChange={(e) => setTtl(Number(e.target.value))}
               className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary"
@@ -147,8 +156,11 @@ export const ProposalComposePanel = ({
           </div>
         )}
         <div className="sm:col-span-2">
-          <label className="block text-sm font-medium mb-1">Note for cosigners (optional)</label>
+          <label htmlFor={ids.note} className="block text-sm font-medium mb-1">
+            Note for cosigners (optional)
+          </label>
           <input
+            id={ids.note}
             type="text"
             value={note}
             maxLength={200}
@@ -165,17 +177,20 @@ export const ProposalComposePanel = ({
       </p>
 
       <div>
-        <p className="text-sm font-medium mb-2">
+        <p id={ids.queue} className="text-sm font-medium mb-2">
           Ask these cosigners, in order (need {needed})
         </p>
-        <div className="space-y-1">
+        <div role="group" aria-labelledby={ids.queue} className="space-y-1">
           {wallet.peers.map((p) => {
             const pos = queue.indexOf(p.uid);
+            const name = msigMemberName(p);
             return (
               <button
                 key={p.uid}
                 type="button"
                 onClick={() => toggle(p.uid)}
+                aria-pressed={pos >= 0}
+                aria-label={pos >= 0 ? `Ask ${name}, number ${pos + 1}` : `Ask ${name}`}
                 className="w-full flex items-center gap-3 px-3 py-2 rounded-lg border border-border/50 hover:bg-muted/30 text-left"
               >
                 <span
@@ -185,7 +200,7 @@ export const ProposalComposePanel = ({
                 >
                   {pos >= 0 ? pos + 1 : ''}
                 </span>
-                <span className="flex-1 min-w-0 truncate text-sm">{p.nick || p.uid.slice(0, 12)}</span>
+                <span className="flex-1 min-w-0 truncate text-sm">{name}</span>
               </button>
             );
           })}
@@ -198,12 +213,7 @@ export const ProposalComposePanel = ({
         )}
       </div>
 
-      {err && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{err}</span>
-        </div>
-      )}
+      {err && <Alert tone="error">{err}</Alert>}
 
       <button
         type="button"

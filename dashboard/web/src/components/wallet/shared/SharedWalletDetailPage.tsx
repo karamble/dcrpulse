@@ -2,29 +2,38 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Download, Loader2, XCircle } from 'lucide-react';
+import { ArrowLeft, Download, QrCode, RefreshCw, Users, Wallet, XCircle } from 'lucide-react';
 import { KeyEnds } from '../../AddressGroups';
 import { ConfirmRosterCard } from './ConfirmRosterCard';
-import { useBisonrelayLive } from '../../bisonrelay/BisonrelayLiveProvider';
 import { CoordinationCard } from './CoordinationCard';
 import { KeySetFingerprint } from './KeySetFingerprint';
 import { ReceiveCard } from './ReceiveCard';
+import { useMsigEvents } from './useMsigEvents';
 import {
   MsigDetail,
   cancelMsigRound,
   getMsigBackup,
   getMsigDetail,
+  msigFailReason,
+  msigMemberName,
   msigPeerLabel,
   msigStatusLabel,
+  refreshMsig,
 } from '../../../services/msigApi';
+import { getBisonrelayStatus } from '../../../services/bisonrelayApi';
+import { useVisiblePoll } from '../../../hooks/useVisiblePoll';
 import { ProposalComposePanel } from './ProposalComposePanel';
 import { ProposalList } from './ProposalList';
-import { formatAtoms } from '../../../utils/amounts';
+import { formatAtoms, formatAtomsDcr, toDcr } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
 import { Alert } from '../../common/Alert';
+import { BigAmount } from '../../common/BigAmount';
+import { CardHeader } from '../../common/CardHeader';
+import { Spinner } from '../../common/Spinner';
+import { StatusBadge } from '../../common/StatusBadge';
 import { shorten } from '../../../utils/text';
 
 
@@ -35,7 +44,10 @@ export const SharedWalletDetailPage = () => {
   const [detail, setDetail] = useState<MsigDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { addListener } = useBisonrelayLive();
+  const [refreshing, setRefreshing] = useState(false);
+  // Bumped by Refresh so the Coordination card reloads its hand-over list too.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [brReady, setBrReady] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -46,25 +58,39 @@ export const SharedWalletDetailPage = () => {
     }
   }, [id]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useMsigEvents(load, { pollMs: 30_000 });
 
-  // Reload on the frame's arrival AND on the engine's commit
-  // (msig-state); the arrival event alone races the engine and would
-  // render the pre-frame state. Debounced so a burst fetches once.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const remove = addListener((evt) => {
-      if (evt.type !== 'msig' && evt.type !== 'msig-state') return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(load, 300);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      remove();
-    };
-  }, [addListener, load]);
+  // Only the active wallet's Bison Relay identity is online, so the relay is
+  // checked for a relay-coordinated wallet of the active wallet that is still live.
+  const watchRelay =
+    !!detail &&
+    detail.isActiveWallet &&
+    detail.record.transport !== 'manual' &&
+    detail.record.status !== 'failed' &&
+    detail.record.status !== 'declined';
+  const checkRelay = useCallback(async () => {
+    try {
+      setBrReady((await getBisonrelayStatus()).stage === 'ready');
+    } catch {
+      setBrReady(false);
+    }
+  }, []);
+  useVisiblePoll(checkRelay, 30_000, { enabled: watchRelay });
+
+  const manualRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshMsig();
+      await load();
+      setRefreshKey((k) => k + 1);
+      if (watchRelay) await checkRelay();
+    } catch (e: any) {
+      setErr(apiError(e, 'Refresh failed'));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const backup = async () => {
     if (busy) return;
@@ -93,20 +119,11 @@ export const SharedWalletDetailPage = () => {
   };
 
   if (!detail) {
-    return (
-      <div className="p-6">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          {err ? (
-            <span className="flex items-start gap-2 text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              {err}
-            </span>
-          ) : (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading...
-            </>
-          )}
-        </div>
+    return err ? (
+      <Alert tone="error">{err}</Alert>
+    ) : (
+      <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner className="h-4 w-4" /> Loading...
       </div>
     );
   }
@@ -120,7 +137,7 @@ export const SharedWalletDetailPage = () => {
   const proposals = Object.values(rec.proposals ?? {}).sort((a, b) => b.createdAt - a.createdAt);
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-3 flex-wrap">
         <Link
           to="/wallet/shared"
@@ -135,6 +152,16 @@ export const SharedWalletDetailPage = () => {
             {rec.m} of {rec.n} signatures - {msigStatusLabel(rec.status)}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={manualRefresh}
+          disabled={refreshing}
+          title="Check for coordination messages"
+          className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
         {active && canAct && (
           <button
             type="button"
@@ -176,25 +203,36 @@ export const SharedWalletDetailPage = () => {
         </Alert>
       )}
 
-      {err && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{err}</span>
-        </div>
+      {watchRelay && !brReady && (
+        <Alert
+          tone="warning"
+          action={
+            <Link
+              to="/br"
+              className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted/30 text-sm whitespace-nowrap"
+            >
+              Open Bison Relay
+            </Link>
+          }
+        >
+          Bison Relay is not connected. Messages to your cosigners wait until it is.
+        </Alert>
       )}
 
+      {err && <Alert tone="error">{err}</Alert>}
+
       {rec.failReason && (
-        <Alert tone="error" size="lg" icon={null}>{rec.failReason}</Alert>
+        <Alert tone="error" size="lg" icon={null}>{msigFailReason(rec.failReason)}</Alert>
       )}
 
       {active && rec.address && canAct && (
-        <div className="grid gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
           <div className="lg:col-span-3">
             {detail.receive ? (
               <ReceiveCard walletId={rec.tempId} receive={detail.receive} m={rec.m} n={rec.n} />
             ) : (
               <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-                <p className="text-sm font-medium mb-3">Receive</p>
+                <CardHeader icon={QrCode} title="Receive" as="h2" className="mb-4" />
                 <p className="text-sm text-muted-foreground">
                   The receive address did not load. Refresh the page to try again.
                 </p>
@@ -203,20 +241,22 @@ export const SharedWalletDetailPage = () => {
           </div>
 
           <div className="p-6 rounded-xl bg-gradient-card border border-border/50 lg:col-span-2">
-            <p className="text-sm font-medium mb-3">Funds</p>
-            <p className="text-3xl font-bold">{formatAtoms(detail.balanceAtoms)} DCR</p>
+            <CardHeader icon={Wallet} title="Funds" as="h2" className="mb-4" />
+            <p className="text-3xl font-bold">
+              <BigAmount amount={toDcr(detail.balanceAtoms)} extraClassName="text-lg opacity-60" /> DCR
+            </p>
             <p className="text-sm text-muted-foreground mt-1">
               {(detail.utxos ?? []).length} unspent output
               {(detail.utxos ?? []).length === 1 ? '' : 's'}
             </p>
             {(detail.utxos ?? []).some((u) => u.locked) && (
               <p className="text-xs text-warning mt-1">
-                {formatAtoms(
+                {formatAtomsDcr(
                   (detail.utxos ?? [])
                     .filter((u) => u.locked)
                     .reduce((sum, u) => sum + u.atoms, 0),
                 )}{' '}
-                DCR committed to pending payments
+                committed to pending payments
               </p>
             )}
             {(detail.utxos ?? []).length > 0 && (
@@ -238,12 +278,9 @@ export const SharedWalletDetailPage = () => {
                               {shorten((u.address || u.txid))}
                             </span>
                             {u.locked && (
-                              <span
-                                className="px-1.5 py-0.5 rounded-full border border-warning/40 bg-warning/10 text-warning text-[10px] font-semibold whitespace-nowrap"
-                                title="Reserved by a pending payment"
-                              >
+                              <StatusBadge tone="warning" size="xs" title="Reserved by a pending payment">
                                 committed
-                              </span>
+                              </StatusBadge>
                             )}
                           </span>
                         </td>
@@ -284,11 +321,11 @@ export const SharedWalletDetailPage = () => {
       )}
 
       {rec.transport === 'manual' && !['declined', 'failed', 'cancelled'].includes(rec.status) && (
-        <CoordinationCard wallet={rec} onChanged={load} />
+        <CoordinationCard wallet={rec} refreshKey={refreshKey} onChanged={load} />
       )}
 
       <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
-        <p className="text-sm font-medium mb-3">Cosigners</p>
+        <CardHeader icon={Users} title="Cosigners" as="h2" className="mb-4" />
         <ul className="space-y-2 text-sm">
           <li className="flex items-center justify-between gap-3 py-2 border-b border-border/50">
             <span className="min-w-0">
@@ -306,14 +343,14 @@ export const SharedWalletDetailPage = () => {
           {rec.peers.map((p) => (
             <li key={p.uid} className="flex items-center justify-between gap-3 py-2 border-b border-border/50 last:border-0">
               <span className="min-w-0">
-                <span className="block truncate">{p.nick || p.uid.slice(0, 12)}</span>
+                <span className="block truncate">{msigMemberName(p)}</span>
                 {p.xpub ? (
                   <span className="block text-xs text-muted-foreground truncate">
                     <KeyEnds value={p.xpub} />
                   </span>
                 ) : (
                   <span className="block text-xs font-mono text-muted-foreground truncate">
-                    {p.uid.slice(0, 16)}
+                    {shorten(p.uid, 16, 0)}
                   </span>
                 )}
               </span>

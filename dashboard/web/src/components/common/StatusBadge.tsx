@@ -1,0 +1,40 @@
+// Copyright (c) 2015-2026 The Decred developers
+// Use of this source code is governed by an ISC
+// license that can be found in the LICENSE file.
+
+import type { ReactNode } from 'react';
+
+const tones = {
+  success: 'bg-success/10 text-success border-success/20',
+  warning: 'bg-warning/10 text-warning border-warning/30',
+  destructive: 'bg-destructive/10 text-destructive border-destructive/20',
+  muted: 'bg-muted/30 text-muted-foreground border-border/50',
+  primary: 'bg-primary/10 text-primary border-primary/20',
+};
+
+const sizes = {
+  xs: 'px-1.5 py-0.5 text-[10px]',
+  sm: 'px-2 py-0.5 text-xs',
+};
+
+export type StatusBadgeTone = keyof typeof tones;
+export type StatusBadgeSize = keyof typeof sizes;
+
+interface StatusBadgeProps {
+  tone: StatusBadgeTone;
+  size?: StatusBadgeSize;
+  // title explains the status on hover.
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}
+
+// StatusBadge is the rounded, toned pill that names a status; its tones match IconTile's.
+export const StatusBadge = ({ tone, size = 'sm', title, className, children }: StatusBadgeProps) => (
+  <span
+    title={title}
+    className={`inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap ${sizes[size]} ${tones[tone]}${className ? ` ${className}` : ''}`}
+  >
+    {children}
+  </span>
+);
