@@ -21,6 +21,14 @@ export const alertCategoryRoute: Record<string, string> = {
   dex: '/dex',
   bisonrelay: '/br',
   system: '/',
+  sharedwallet: '/wallet/shared',
+};
+
+// alertRoute opens a shared-wallet entry on its own wallet's page, and every
+// other entry on its category's page.
+export const alertRoute = (e: AlertEntry): string => {
+  if (e.category === 'sharedwallet' && e.scope) return `/wallet/shared/${encodeURIComponent(e.scope)}`;
+  return alertCategoryRoute[e.category] || '/alerts';
 };
 
 // alertDuration renders a resolved condition's outage length compactly.

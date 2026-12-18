@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useAlertEntries } from '../hooks/useAlertEntries';
-import { AlertRow, alertCategoryRoute } from '../components/alerts/AlertRow';
+import { AlertRow, alertRoute } from '../components/alerts/AlertRow';
 import { CardHeader } from '../components/common/CardHeader';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -17,6 +17,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   dex: 'DEX',
   bisonrelay: 'Bison Relay',
   system: 'System',
+  sharedwallet: 'Shared wallets',
 };
 
 const SEVERITY_LABELS: Record<string, string> = {
@@ -111,7 +112,7 @@ export const AlertsPage = () => {
               key={e.id}
               entry={e}
               onRead={readOne}
-              onOpen={(entry) => navigate(alertCategoryRoute[entry.category] || '/alerts')}
+              onOpen={(entry) => navigate(alertRoute(entry))}
             />
           ))
         )}

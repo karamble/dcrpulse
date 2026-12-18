@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import type { AlertEntry } from '../../services/api';
 import { useAlertEntries } from '../../hooks/useAlertEntries';
-import { AlertRow, alertCategoryRoute } from './AlertRow';
+import { AlertRow, alertRoute } from './AlertRow';
 import { CardHeader } from '../common/CardHeader';
 
 const recentFive = (all: AlertEntry[]) => all.slice(0, 5);
@@ -47,7 +47,7 @@ export const RecentAlertsCard = () => {
               key={e.id}
               entry={e}
               onRead={readOne}
-              onOpen={(entry) => navigate(alertCategoryRoute[entry.category] || '/alerts')}
+              onOpen={(entry) => navigate(alertRoute(entry))}
             />
           ))
         )}

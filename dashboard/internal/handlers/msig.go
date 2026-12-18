@@ -24,7 +24,7 @@ var (
 	msigPreviewSpend = msig.PreviewSpend
 	msigTipHeight    = services.WalletTipHeight
 	msigPending      = msig.Pending
-	msigApprovals    = msig.IncomingApprovals
+	msigRequests     = msig.IncomingRequests
 )
 
 // msigRecipients converts requested recipients, refusing any amount, or
@@ -443,7 +443,8 @@ func MsigBackupHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // MsigPendingHandler lists open invites and deferred imports across all
-// local wallets, for badges and banners.
+// local wallets, and the payment requests waiting in the active one, for
+// badges, banners and the request card.
 func MsigPendingHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
@@ -452,14 +453,19 @@ func MsigPendingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	// Approvals counts payment requests waiting in the active wallet, for the
-	// sidebar badge; a failure to count leaves it at zero.
-	approvals, _ := msigApprovals(ctx)
+	// Requests are the payment requests waiting in the active wallet, and
+	// approvals their count for the sidebar badge; a failure to read them
+	// leaves both empty.
+	requests, _ := msigRequests(ctx)
+	if requests == nil {
+		requests = []msig.PendingRequest{}
+	}
 	writeJSON(w, struct {
-		Items     []msig.PendingItem `json:"items"`
-		Count     int                `json:"count"`
-		Approvals int                `json:"approvals"`
-	}{items, len(items), approvals})
+		Items     []msig.PendingItem    `json:"items"`
+		Count     int                   `json:"count"`
+		Approvals int                   `json:"approvals"`
+		Requests  []msig.PendingRequest `json:"requests"`
+	}{items, len(items), len(requests), requests})
 }
 
 // msigPassphraseError maps wallet unlock failures to 401 the way the

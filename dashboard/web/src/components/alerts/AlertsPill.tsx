@@ -9,9 +9,9 @@ import { useBisonrelayLive } from '../bisonrelay/BisonrelayLiveProvider';
 import { AlertsPanel } from './AlertsPanel';
 
 // AlertsPill is the alerts center's only permanent surface: nothing renders
-// while there is nothing to say, and the pill appears bottom-right once
-// unread events + active conditions > 0, tinted by the highest severity. The
-// deliberately packed header stays untouched.
+// while there is nothing to say, and the pill appears at the foot of the
+// bottom-right stack once unread events + active conditions > 0, tinted by the
+// highest severity. The deliberately packed header stays untouched.
 export const AlertsPill = () => {
   const { unread, active, severity } = useAlertsSummary();
   const [open, setOpen] = useState(false);
@@ -53,13 +53,13 @@ export const AlertsPill = () => {
         : 'bg-primary text-primary-foreground';
 
   return (
-    <div ref={wrapRef}>
+    <div ref={wrapRef} className="pointer-events-auto">
       {open && <AlertsPanel onClose={() => setOpen(false)} />}
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={`Alerts (${count})`}
-        className={`fixed bottom-4 right-4 z-40 flex items-center gap-1.5 px-3.5 py-2.5 rounded-full shadow-xl ring-2 ring-background/60 transition-colors ${tone}`}
+        className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-full shadow-xl ring-2 ring-background/60 transition-colors ${tone}`}
       >
         <Bell className="h-4 w-4" />
         <span className="text-xs font-semibold">{count > 99 ? '99+' : count}</span>

@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import type { AlertEntry } from '../../services/api';
 import { useAlertEntries } from '../../hooks/useAlertEntries';
-import { AlertRow, alertCategoryRoute } from './AlertRow';
+import { AlertRow, alertRoute } from './AlertRow';
 
 // Active conditions first, then unread events, then a short recent tail.
 const pickPanelEntries = (all: AlertEntry[]): AlertEntry[] => {
@@ -34,7 +34,7 @@ export const AlertsPanel = ({ onClose }: { onClose: () => void }) => {
 
   const openEntry = (entry: AlertEntry) => {
     onClose();
-    navigate(alertCategoryRoute[entry.category] || '/alerts');
+    navigate(alertRoute(entry));
   };
 
   const hasUnread = entries.some((e) => !e.read);

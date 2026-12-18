@@ -26,7 +26,7 @@ is open.
 - **Themes** - light/dark/custom themes with a live editor and import/export
 - **Security** - the optional app password that gates the whole dashboard
 - **Alerts** - which categories the alert center raises (node, wallet, staking,
-  Lightning, DEX, Bison Relay, system)
+  Lightning, DEX, Bison Relay, system, shared wallets)
 - **MCP** - the MCP server and per-agent access (Access), and its TLS
   certificate (Certificates), covered in [AI Agents (MCP)](ai-agents-mcp.md)
 - **About** - dcrpulse and daemon version information, plus reference links
@@ -329,6 +329,7 @@ default and each one is an opt-out toggle:
 | DEX | Completed trades, bisonw connectivity |
 | Bison Relay | brclientd connectivity |
 | System | Disk space on the data volumes |
+| Shared wallets | Invitations, setup steps waiting on you, wallets ready to use, payment requests to approve, and payments sent, failed, expired or withdrawn |
 
 Turning a category off stops it at the source rather than hiding it: the engine
 drops those alerts at raise time, and any of that category's active conditions

@@ -19,6 +19,9 @@ import (
 
 const storeSchemaVersion = 1
 
+// alertsPath names the ring's file; tests point it at a temp directory.
+var alertsPath = config.AlertsPath
+
 // alertsFile is the on-disk JSON shape, entries in append order (oldest
 // first).
 type alertsFile struct {
@@ -53,7 +56,7 @@ func (e *engine) saveLocked() {
 		alrtLog.Errorf("encode: %v", err)
 		return
 	}
-	path := config.AlertsPath()
+	path := alertsPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		alrtLog.Errorf("create dir: %v", err)
 		return

@@ -225,6 +225,10 @@ type Proposal struct {
 	FromNick   string           `json:"fromNick,omitempty"`
 	CreatedAt  int64            `json:"createdAt"`
 	UpdatedAt  int64            `json:"updatedAt"`
+
+	// AnswerBy is when a received request's relay moves past this member, in
+	// unix seconds; unset when the request is handed over by hand.
+	AnswerBy int64 `json:"answerBy,omitempty"`
 }
 
 // Terminal reports whether a proposal can never progress again.

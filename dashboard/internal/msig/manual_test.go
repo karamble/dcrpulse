@@ -226,6 +226,10 @@ func TestManualSpendFerry(t *testing.T) {
 	if res := importAs(t, hd, "bob", signReq.Body, tempID, coRec.InitiatorUID, ""); res.Outcome != "processed" {
 		t.Fatalf("sign_req import outcome: %s", res.Outcome)
 	}
+	// A hand-carried request has no answer deadline, whatever its envelope says.
+	if got := sh.proposal(t, "bob", tempID, prop.TxID); got.AnswerBy != 0 {
+		t.Fatalf("hand-carried request due at %d", got.AnswerBy)
+	}
 	hd.as("bob")
 	if err := SignIncomingProposal(hd.ctx, tempID, prop.TxID, []byte("pass")); err != nil {
 		t.Fatalf("bob sign: %v", err)

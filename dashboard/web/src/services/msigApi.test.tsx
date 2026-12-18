@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./api', () => ({
-  default: { get: vi.fn(async () => ({ data: { items: [], count: 2, approvals: 3 } })) },
+  default: { get: vi.fn(async () => ({ data: { items: null, count: 2, approvals: 3, requests: null } })) },
 }));
 
 import {
-  getMsigAttention,
+  getMsigPendingSummary,
   type MsigWallet,
   msigFailReason,
   msigFrameTypeLabel,
@@ -201,8 +201,8 @@ describe('msigPaymentReason', () => {
   });
 });
 
-describe('getMsigAttention', () => {
-  it('adds the setup steps and the payment requests waiting on this user', async () => {
-    expect(await getMsigAttention()).toBe(5);
+describe('getMsigPendingSummary', () => {
+  it('fills absent lists with empty ones and keeps both counts', async () => {
+    expect(await getMsigPendingSummary()).toEqual({ items: [], count: 2, approvals: 3, requests: [] });
   });
 });

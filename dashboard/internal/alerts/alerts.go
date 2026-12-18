@@ -30,13 +30,14 @@ const (
 type Category string
 
 const (
-	CategoryNode       Category = "node"
-	CategoryWallet     Category = "wallet"
-	CategoryStaking    Category = "staking"
-	CategoryLightning  Category = "lightning"
-	CategoryDex        Category = "dex"
-	CategoryBisonrelay Category = "bisonrelay"
-	CategorySystem     Category = "system"
+	CategoryNode         Category = "node"
+	CategoryWallet       Category = "wallet"
+	CategoryStaking      Category = "staking"
+	CategoryLightning    Category = "lightning"
+	CategoryDex          Category = "dex"
+	CategoryBisonrelay   Category = "bisonrelay"
+	CategorySystem       Category = "system"
+	CategorySharedWallet Category = "sharedwallet"
 )
 
 type Kind string
@@ -79,6 +80,14 @@ var catalog = map[string]catalogEntry{
 	"dex_unreachable":             {CategoryDex, KindCondition, SeverityWarning, 5 * time.Minute, "DEX client unreachable"},
 	"br_disconnected":             {CategoryBisonrelay, KindCondition, SeverityWarning, 5 * time.Minute, "Bison Relay disconnected"},
 	"disk_high":                   {CategorySystem, KindCondition, SeverityWarning, 0, "Disk space low"},
+	"msig_invite_received":        {CategorySharedWallet, KindEvent, SeverityInfo, 0, "Shared wallet invitation"},
+	"msig_action_needed":          {CategorySharedWallet, KindEvent, SeverityWarning, 0, "Shared wallet needs you"},
+	"msig_wallet_active":          {CategorySharedWallet, KindEvent, SeverityInfo, 0, "Shared wallet ready"},
+	"msig_payment_request":        {CategorySharedWallet, KindEvent, SeverityWarning, 0, "Payment request to approve"},
+	"msig_payment_sent":           {CategorySharedWallet, KindEvent, SeverityInfo, 0, "Shared wallet payment sent"},
+	"msig_payment_failed":         {CategorySharedWallet, KindEvent, SeverityWarning, 0, "Shared wallet payment failed"},
+	"msig_payment_expired":        {CategorySharedWallet, KindEvent, SeverityWarning, 0, "Shared wallet payment expired"},
+	"msig_payment_withdrawn":      {CategorySharedWallet, KindEvent, SeverityInfo, 0, "Payment request withdrawn"},
 }
 
 // Entry is one alert in the ring. For conditions, duration is derived
@@ -139,7 +148,7 @@ var (
 func get() *engine {
 	engOnce.Do(func() {
 		eng = &engine{conds: map[string]*condState{}, disabled: map[Category]bool{}}
-		entries, err := loadEntries(config.AlertsPath())
+		entries, err := loadEntries(alertsPath())
 		if err != nil {
 			// Operate on an empty in-memory ring rather than disabling
 			// alerting; the next successful save rewrites the file.
@@ -218,6 +227,12 @@ func (e *engine) fire() {
 // entry with the same code+dedupeKey is already in the ring (kills reorg
 // re-confirmations and restart replays without per-watcher seen-sets).
 func Emit(code, detail, dedupeKey string) {
+	EmitScoped(code, "", detail, dedupeKey)
+}
+
+// EmitScoped is Emit for an event about one object, named by scope so the
+// UI can link the entry to it.
+func EmitScoped(code, scope, detail, dedupeKey string) {
 	e := get()
 	ce, ok := catalog[code]
 	if !ok || ce.Kind != KindEvent {
@@ -238,6 +253,7 @@ func Emit(code, detail, dedupeKey string) {
 		}
 	}
 	en := e.newEntryLocked(code, ce, time.Now().UTC())
+	en.Scope = scope
 	en.Detail = detail
 	en.DedupeKey = dedupeKey
 	e.appendLocked(en)
@@ -603,7 +619,7 @@ func sevRank(s Severity) int {
 func knownCategory(c Category) bool {
 	switch c {
 	case CategoryNode, CategoryWallet, CategoryStaking, CategoryLightning,
-		CategoryDex, CategoryBisonrelay, CategorySystem:
+		CategoryDex, CategoryBisonrelay, CategorySystem, CategorySharedWallet:
 		return true
 	}
 	return false

@@ -464,26 +464,51 @@ func SharedAccounts(ctx context.Context) map[uint32]bool {
 	return out
 }
 
-// IncomingApprovals counts the payment requests waiting for this wallet's
-// approval, in the active wallet only: only it can approve.
-func IncomingApprovals(ctx context.Context) (int, error) {
+// PendingRequest is one payment request waiting for this wallet's approval.
+type PendingRequest struct {
+	TempID      string `json:"tempId"`
+	Label       string `json:"label"`
+	TxID        string `json:"txid"`
+	FromUID     string `json:"fromUid"`
+	FromNick    string `json:"fromNick"`
+	AmountAtoms int64  `json:"amountAtoms"`
+	CreatedAt   int64  `json:"createdAt"`
+	// AnswerBy is when the proposer's relay moves on, unset when unknown.
+	AnswerBy int64 `json:"answerBy,omitempty"`
+}
+
+// IncomingRequests lists the payment requests waiting for this wallet's
+// approval, oldest first, in the active wallet only: only it can approve.
+// It reads the registry and nothing else.
+func IncomingRequests(ctx context.Context) ([]PendingRequest, error) {
 	network, err := networkSeam(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	s, err := manager(network).StoreFor(activeWalletSeam())
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	out := []PendingRequest{}
 	for _, rec := range s.Wallets() {
 		for _, p := range rec.Proposals {
-			if p.Status == ProposalIncoming {
-				n++
+			if p.Status != ProposalIncoming {
+				continue
 			}
+			out = append(out, PendingRequest{
+				TempID: rec.TempID, Label: rec.Label, TxID: p.TxID,
+				FromUID: p.FromUID, FromNick: p.FromNick,
+				AmountAtoms: payoutAtoms(p.Outputs), CreatedAt: p.CreatedAt, AnswerBy: p.AnswerBy,
+			})
 		}
 	}
-	return n, nil
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt < out[j].CreatedAt
+		}
+		return out[i].TxID < out[j].TxID
+	})
+	return out, nil
 }
 
 // Pending lists open invites and deferred imports across all wallets.

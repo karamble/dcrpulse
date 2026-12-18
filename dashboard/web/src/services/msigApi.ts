@@ -178,6 +178,27 @@ export interface MsigPendingItem {
   transport?: 'manual' | '';
 }
 
+// A payment request waiting for this wallet's approval; answerBy is when the
+// proposer's relay moves on, absent when unknown.
+export interface MsigPendingRequest {
+  tempId: string;
+  label: string;
+  txid: string;
+  fromUid: string;
+  fromNick: string;
+  amountAtoms: number;
+  createdAt: number;
+  answerBy?: number;
+}
+
+export interface MsigPendingSummary {
+  items: MsigPendingItem[];
+  // count is items.length; approvals is requests.length.
+  count: number;
+  approvals: number;
+  requests: MsigPendingRequest[];
+}
+
 export interface MsigInvitee {
   uid: string;
   nick: string;
@@ -315,11 +336,16 @@ export const getMsigPending = async (): Promise<MsigPendingItem[]> => {
   return data.items ?? [];
 };
 
-// getMsigAttention counts what waits on this user: setup steps across every
-// wallet plus payment requests waiting in the active one.
-export const getMsigAttention = async (): Promise<number> => {
+// getMsigPendingSummary reads what waits on this user: setup steps across
+// every wallet plus the payment requests waiting in the active one.
+export const getMsigPendingSummary = async (): Promise<MsigPendingSummary> => {
   const { data } = await api.get('/msig/pending');
-  return (data.count ?? 0) + (data.approvals ?? 0);
+  return {
+    items: data.items ?? [],
+    count: data.count ?? 0,
+    approvals: data.approvals ?? 0,
+    requests: data.requests ?? [],
+  };
 };
 
 export const refreshMsig = async (): Promise<void> => {

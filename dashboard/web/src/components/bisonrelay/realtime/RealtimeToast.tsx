@@ -6,14 +6,14 @@ import { Phone, X } from 'lucide-react';
 import { useRealtimeNotices } from '../../../hooks/useRealtimeNotices';
 
 // RealtimeToast reports calls ending, removals and room admin changes wherever
-// the user happens to be. It stacks above the incoming-call bubble and shows
-// nothing when there is nothing to say.
+// the user happens to be. It tops the bottom-right stack and shows nothing
+// when there is nothing to say.
 export const RealtimeToast = () => {
   const { notices, dismiss } = useRealtimeNotices();
   if (notices.length === 0) return null;
 
   return (
-    <div className="fixed bottom-36 right-4 z-40 w-72 space-y-2">
+    <div className="pointer-events-auto w-72 space-y-2">
       {notices.map((n) => (
         <div
           key={n.id}

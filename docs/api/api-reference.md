@@ -980,7 +980,7 @@ See [Settings](../features/settings.md).
 
 ## Alerts
 
-The dashboard-wide alert ring, with per-category opt-outs across `node`, `wallet`, `staking`, `lightning`, `dex`, `bisonrelay`, and `system`. The ring is capped at a few hundred entries, so filtering stays client-side.
+The dashboard-wide alert ring, with per-category opt-outs across `node`, `wallet`, `staking`, `lightning`, `dex`, `bisonrelay`, `system`, and `sharedwallet`. The ring is capped at a few hundred entries, so filtering stays client-side.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

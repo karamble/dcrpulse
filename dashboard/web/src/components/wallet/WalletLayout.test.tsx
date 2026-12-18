@@ -17,7 +17,10 @@ vi.mock('../../services/api', async (importOriginal) => {
 
 vi.mock('../../services/msigApi', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../services/msigApi')>();
-  return { ...mod, getMsigAttention: vi.fn(async () => 3) };
+  return {
+    ...mod,
+    getMsigPendingSummary: vi.fn(async () => ({ items: [], count: 1, approvals: 2, requests: [] })),
+  };
 });
 
 vi.mock('../bisonrelay/BisonrelayLiveProvider', () => ({
@@ -25,7 +28,7 @@ vi.mock('../bisonrelay/BisonrelayLiveProvider', () => ({
 }));
 
 import { WalletLayout } from './WalletLayout';
-import { getMsigAttention } from '../../services/msigApi';
+import { getMsigPendingSummary } from '../../services/msigApi';
 
 afterEach(() => {
   cleanup();
@@ -47,7 +50,7 @@ describe('WalletLayout shared wallets entry', () => {
     expect(link.getAttribute('title')).toBe('Shared Wallets (access key h)');
     await waitFor(() => expect(link.textContent).toContain('3'));
     expect(link.textContent).toContain('3 waiting for you');
-    expect(getMsigAttention).toHaveBeenCalled();
+    expect(getMsigPendingSummary).toHaveBeenCalled();
   });
 
   it('is absent from a watch-only wallet, which polls nothing for it', async () => {
@@ -55,6 +58,6 @@ describe('WalletLayout shared wallets entry', () => {
     renderLayout();
     expect(await screen.findByRole('link', { name: /Accounts/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Shared Wallets/ })).toBeNull();
-    expect(getMsigAttention).not.toHaveBeenCalled();
+    expect(getMsigPendingSummary).not.toHaveBeenCalled();
   });
 });

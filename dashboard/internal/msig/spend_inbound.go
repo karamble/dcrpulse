@@ -51,7 +51,13 @@ func inboundSpend(ctx context.Context, m *Manager, msg *Message, frame *Frame, f
 	}
 	switch msg.Type {
 	case TypeSignReq:
-		inboundSignReq(ctx, store, rec, msg, fromUID, fromNick, now)
+		// A relayed request expires when the proposer's relay moves on, so
+		// its expiry is when this member's answer is due.
+		var answerBy int64
+		if !rec.ManualTransport() {
+			answerBy = frame.Exp.Unix()
+		}
+		inboundSignReq(ctx, store, rec, msg, fromUID, fromNick, now, answerBy)
 	case TypeSig:
 		inboundSig(store, rec, msg, fromUID)
 	case TypeSigDecline:
@@ -70,11 +76,13 @@ func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNi
 		return
 	}
 	reason := "withdrawn by " + fromNick
+	unanswered := false
 	if err := store.UpdateProposal(rec.TempID, msg.TxID, false, func(_ *WalletRecord, p *Proposal) error {
 		if p.Role != RoleCosigner || p.FromUID != fromUID ||
 			(p.Status != ProposalIncoming && p.Status != ProposalSigned) {
 			return fmt.Errorf("payment request %s is not open", msg.TxID[:12])
 		}
+		unanswered = p.Status == ProposalIncoming
 		p.Status = ProposalAborted
 		p.Reason = reason
 		return nil
@@ -82,13 +90,17 @@ func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNi
 		return
 	}
 	msigLog.Infof("payment request %s for %q %s", msg.TxID[:12], rec.Label, reason)
+	if unanswered {
+		paymentAlert(rec, msg.TxID, alertPaymentWithdrawn, ProposalAborted,
+			fmt.Sprintf("%s withdrew the payment request for %s.", fromNick, paymentPhrase(rec, prop)))
+	}
 }
 
 // inboundSignReq records an incoming payment request after verifying it
 // end to end against local state. Anything that fails verification is
 // auto-declined with the reason, so the proposer's relay advances at once
 // instead of waiting out the deadline.
-func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *Message, fromUID, fromNick string, now time.Time) {
+func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *Message, fromUID, fromNick string, now time.Time, answerBy int64) {
 	autoDecline := func(reason string) {
 		msigLog.Warnf("declining payment request %s for %q: %s", msg.TxID[:12], rec.Label, reason)
 		if err := sendFrame(store, fromUID, &Message{
@@ -182,7 +194,7 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		TxID: msg.TxID, Role: RoleCosigner, Status: ProposalIncoming,
 		RawTx: msg.RawTx, SigCount: len(signers), SignedBy: signers,
 		Inputs: inputs, Outputs: outputs, FeeAtoms: fee,
-		Note: msg.Note, FromUID: fromUID, FromNick: fromNick,
+		Note: msg.Note, FromUID: fromUID, FromNick: fromNick, AnswerBy: answerBy,
 	}
 	if err := verifyAgainstWallet(ctx, store, rec, tx, prop); err != nil {
 		autoDecline(err.Error())
@@ -202,6 +214,8 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		return
 	}
 	msigLog.Infof("payment request %s received for %q from %s", msg.TxID[:12], rec.Label, fromNick)
+	paymentAlert(rec, msg.TxID, alertPaymentRequest, ProposalIncoming,
+		fmt.Sprintf("%s asks you to approve a payment of %s.", fromNick, paymentPhrase(rec, prop)))
 }
 
 // describeTx renders a transaction into the reviewable shape, resolving
@@ -386,15 +400,19 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 	for _, u := range utxos {
 		unspent[fmt.Sprintf("%s:%d", u.TxID, u.Vout)] = true
 	}
-	setStatus := func(txid, status, reason string) {
+	// setStatus reports the status it replaced, empty when the write failed.
+	setStatus := func(txid, status, reason string) string {
+		var was string
 		if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+			was = p.Status
 			p.Status = status
 			p.Reason = reason
 			return nil
 		}); err != nil {
-			return
+			return ""
 		}
 		msigLog.Infof("payment %s is now %s", txid[:12], status)
+		return was
 	}
 	for txid, prop := range rec.Proposals {
 		if !prop.Live() {
@@ -406,14 +424,16 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 		// asked to sign) and cosigner records whose notice never arrived.
 		conf, seen, lookErr := txLookupSeam(ctx, txid)
 		if lookErr == nil && seen && conf > 0 {
-			setStatus(txid, ProposalConfirmed, "")
+			sentAlert(rec, prop, setStatus(txid, ProposalConfirmed, ""))
 			continue
 		}
 		// Past its expiry the transaction can never be mined, even if a
 		// wallet still lists it, so the request lets its funds go.
 		if tipErr == nil {
 			if tx, err := DecodeTxHex(prop.RawTx); err == nil && txExpired(tx, tip+1) {
-				setStatus(txid, ProposalExpired, "the payment request expired unmined")
+				if setStatus(txid, ProposalExpired, "the payment request expired unmined") != "" {
+					expiredAlert(rec, prop)
+				}
 				continue
 			}
 		}
@@ -434,10 +454,13 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 			// "reported but not yet seen" caveat a broadcast notice
 			// left behind.
 			if prop.Status != ProposalBroadcast || prop.Reason != "" {
-				setStatus(txid, ProposalBroadcast, "")
+				sentAlert(rec, prop, setStatus(txid, ProposalBroadcast, ""))
 			}
 			continue
 		}
-		setStatus(txid, ProposalSuperseded, "another payment spent these funds first")
+		if setStatus(txid, ProposalSuperseded, "another payment spent these funds first") != "" && prop.Role == RoleInitiator {
+			paymentAlert(rec, txid, alertPaymentFailed, ProposalSuperseded,
+				fmt.Sprintf("The payment of %s failed: another payment spent its funds first.", paymentPhrase(rec, prop)))
+		}
 	}
 }

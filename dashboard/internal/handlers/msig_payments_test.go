@@ -148,23 +148,43 @@ func TestMsigDetailSkipsTheTipWithoutLiveRequests(t *testing.T) {
 }
 
 func TestMsigPendingCarriesTheApprovalCount(t *testing.T) {
-	prevPending, prevApprovals := msigPending, msigApprovals
+	prevPending, prevRequests := msigPending, msigRequests
 	msigPending = func(context.Context) ([]msig.PendingItem, error) {
 		return []msig.PendingItem{{TempID: "a", Kind: "invite"}}, nil
 	}
-	msigApprovals = func(context.Context) (int, error) { return 2, nil }
-	t.Cleanup(func() { msigPending, msigApprovals = prevPending, prevApprovals })
+	msigRequests = func(context.Context) ([]msig.PendingRequest, error) {
+		return []msig.PendingRequest{{TempID: "w1", TxID: "t1", AmountAtoms: 7}, {TempID: "w1", TxID: "t2"}}, nil
+	}
+	t.Cleanup(func() { msigPending, msigRequests = prevPending, prevRequests })
 
 	rec := httptest.NewRecorder()
 	MsigPendingHandler(rec, httptest.NewRequest(http.MethodGet, "/api/msig/pending", nil))
 	var body struct {
-		Count     int `json:"count"`
-		Approvals int `json:"approvals"`
+		Count     int                   `json:"count"`
+		Approvals int                   `json:"approvals"`
+		Requests  []msig.PendingRequest `json:"requests"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
 	if body.Count != 1 || body.Approvals != 2 {
 		t.Errorf("count %d, approvals %d; want 1 and 2", body.Count, body.Approvals)
+	}
+	if len(body.Requests) != 2 || body.Requests[0].TxID != "t1" || body.Requests[0].AmountAtoms != 7 {
+		t.Errorf("requests %+v, want both, in order", body.Requests)
+	}
+}
+
+// A failure to read the requests leaves an empty list, never null.
+func TestMsigPendingWithoutRequests(t *testing.T) {
+	prevPending, prevRequests := msigPending, msigRequests
+	msigPending = func(context.Context) ([]msig.PendingItem, error) { return nil, nil }
+	msigRequests = func(context.Context) ([]msig.PendingRequest, error) { return nil, errors.New("no store") }
+	t.Cleanup(func() { msigPending, msigRequests = prevPending, prevRequests })
+
+	rec := httptest.NewRecorder()
+	MsigPendingHandler(rec, httptest.NewRequest(http.MethodGet, "/api/msig/pending", nil))
+	if !strings.Contains(rec.Body.String(), `"requests":[]`) || !strings.Contains(rec.Body.String(), `"approvals":0`) {
+		t.Errorf("body %s, want an empty request list", rec.Body.String())
 	}
 }

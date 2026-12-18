@@ -62,7 +62,7 @@ export const IncomingCallPill = () => {
   };
 
   return (
-    <div className="fixed bottom-20 inset-x-3 z-40 overflow-hidden rounded-2xl bg-card text-card-foreground shadow-2xl ring-2 ring-primary/60 sm:inset-x-auto sm:right-4 sm:w-80">
+    <div className="pointer-events-auto w-full overflow-hidden rounded-2xl bg-card text-card-foreground shadow-2xl ring-2 ring-primary/60 sm:w-80">
       <div
         className={`flex items-center gap-2 px-4 py-2.5 ${
           call.missed ? 'bg-muted text-foreground' : 'bg-primary text-primary-foreground'

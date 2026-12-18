@@ -17,6 +17,12 @@ const CATEGORIES: { key: string; label: string; description: string }[] = [
   { key: 'dex', label: 'DEX', description: 'Completed trades, bisonw connectivity' },
   { key: 'bisonrelay', label: 'Bison Relay', description: 'brclientd connectivity' },
   { key: 'system', label: 'System', description: 'Disk space on the data volumes' },
+  {
+    key: 'sharedwallet',
+    label: 'Shared wallets',
+    description:
+      'Invitations, setup steps, payment requests, and payments sent, failed, expired or withdrawn',
+  },
 ];
 
 // AlertsSection is the per-category opt-out list. Disabled categories

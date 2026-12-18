@@ -26,6 +26,22 @@ Setting up. Setups that ended (declined, cancelled or expired) fold
 away under Ended; each can be cleared from the list and brought back
 with Show cleared.
 
+A payment request waiting for your approval, or an invitation to the
+active wallet, also shows as a card in the bottom-right corner of every
+page: who asks, the shared wallet, and for a request the amount it pays
+out and, over Bison Relay, when your answer is due. Review opens the
+shared wallet, where you approve or decline with the full summary in
+front of you; the card itself never approves anything. Later hides the
+card until something new arrives, for as long as the browser tab stays
+open.
+
+Shared-wallet events also appear in the Alerts center: an invitation,
+a setup step that waits for you, a wallet that is ready, a payment
+request to approve, a payment of yours that was sent or failed, a
+payment or request that expired, and a request withdrawn before you
+answered it. Each links to its shared wallet. Settings, Alerts switches
+the Shared wallets category off like any other.
+
 ### Creating one
 
 Creating a shared wallet takes three steps: a name and how the wallet

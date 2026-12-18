@@ -293,12 +293,7 @@ func PreviewSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	if err != nil {
 		return nil, err
 	}
-	total := fee
-	for _, o := range outputs {
-		if !o.IsChange {
-			total += o.Atoms
-		}
-	}
+	total := fee + payoutAtoms(outputs)
 	return &SpendPreview{Inputs: inputs, Outputs: outputs, FeeAtoms: fee, TotalAtoms: total}, nil
 }
 
@@ -469,6 +464,8 @@ func advanceProposal(store *Store, walletID, txid string) {
 			return
 		}
 		msigLog.Warnf("proposal %s ran out of cosigners", txid[:12])
+		paymentAlert(rec, txid, alertPaymentFailed, ProposalFailed,
+			fmt.Sprintf("The payment of %s failed: no cosigner is left to approve it.", paymentPhrase(rec, prop)))
 		sendWithdrawals(store, walletID, txid, "no cosigner left to ask")
 		return
 	}
@@ -558,13 +555,16 @@ func broadcastProposal(store *Store, walletID, txid string) {
 	}
 	if err != nil {
 		reason := "invalid signatures: " + err.Error()
-		_ = store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+		if store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 			if p.Terminal() || p.RawTx != prop.RawTx {
 				return fmt.Errorf("stale validation")
 			}
 			p.Status, p.Reason = ProposalInvalid, reason
 			return nil
-		})
+		}) == nil {
+			paymentAlert(rec, txid, alertPaymentFailed, ProposalInvalid,
+				fmt.Sprintf("The payment of %s failed: its signatures do not check out.", paymentPhrase(rec, prop)))
+		}
 		return
 	}
 	if err := store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
@@ -596,6 +596,9 @@ func broadcastProposal(store *Store, walletID, txid string) {
 		return nil
 	}); err != nil {
 		msigLog.Error(err)
+	} else {
+		paymentAlert(rec, txid, alertPaymentSent, ProposalBroadcast,
+			fmt.Sprintf("The payment of %s was sent.", paymentPhrase(rec, prop)))
 	}
 	notice := &Message{Type: TypeBroadcast, WalletID: rec.Address, TxID: txid}
 	for _, p := range rec.Peers {

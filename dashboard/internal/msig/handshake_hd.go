@@ -392,6 +392,8 @@ func maybeReviewInitiatorHD(ctx context.Context, store *Store, tempID string) {
 		return
 	}
 	msigLog.Infof("HD round %q has every key; review the cosigners and activate it", rec.Label)
+	walletAlert(rec, alertActionNeeded, StatusReviewing,
+		fmt.Sprintf("Everyone joined %s. Check the cosigners' keys and sign the key set to continue.", quoted(rec)))
 }
 
 // ActivateRound is the initiator's checkpoint. Every key is in and the address
@@ -632,6 +634,8 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 		return
 	}
 	msigLog.Infof("roster for %q verified; confirm the cosigners to finish joining", rec.Label)
+	walletAlert(rec, alertActionNeeded, StatusConfirming,
+		fmt.Sprintf("%s is ready for your check. Compare the 16-word fingerprint with your cosigners, then confirm.", quoted(rec)))
 }
 
 // rosterMembersFromFrame pairs the keys of a first roster with their holders
@@ -916,6 +920,7 @@ func completeCosignerImportHD(ctx context.Context, store *Store, tempID string) 
 	// ready is recovered by the roster re-announce, which answers with the
 	// stored signature rather than a bare frame.
 	msigLog.Infof("HD shared wallet %q active at %s", rec.Label, rec.Address)
+	walletAlert(rec, alertWalletActive, StatusActive, readyDetail(rec))
 	// The set completes every member, and every member checks it against
 	// its own roster, so passing it on lets a member the initiator never
 	// sent it to finish too.

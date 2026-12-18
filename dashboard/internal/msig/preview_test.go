@@ -141,23 +141,3 @@ func TestPreviewWithNothingToSpend(t *testing.T) {
 		t.Fatalf("preview with every output claimed: %v", err)
 	}
 }
-
-// The badge counts requests waiting in the active wallet only.
-func TestIncomingApprovalsCountsTheActiveWallet(t *testing.T) {
-	sh, tempID := newSpendHarness(t, 2, "alice", "bob")
-	sh.fundIndex(t, "alice", tempID, 0, 300_000_000, 0)
-	sh.as("alice")
-	if _, err := ProposeSpend(sh.ctx, tempID, []Recipient{{Address: payeeAddress(t), Atoms: 100_000_000}}, false,
-		[]string{sh.nodeByNick("bob").uid}, "", 0, []byte("pass")); err != nil {
-		t.Fatalf("propose: %v", err)
-	}
-	sh.pump()
-	sh.as("bob")
-	if n, err := IncomingApprovals(sh.ctx); err != nil || n != 1 {
-		t.Fatalf("bob has %d approvals waiting (%v), want 1", n, err)
-	}
-	sh.as("alice")
-	if n, err := IncomingApprovals(sh.ctx); err != nil || n != 0 {
-		t.Fatalf("the proposer has %d approvals waiting (%v), want 0", n, err)
-	}
-}

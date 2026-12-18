@@ -292,6 +292,7 @@ func inboundInvite(ctx context.Context, m *Manager, msg *Message, frame *Frame, 
 		return
 	}
 	msigLog.Infof("invite %q (%d-of-%d) received from %s", msg.Label, msg.M, msg.N, fromNick)
+	walletAlert(rec, alertInviteReceived, StatusInvited, fmt.Sprintf("%s invited you to %s.", fromNick, quoted(rec)))
 }
 
 func inboundHandshake(ctx context.Context, m *Manager, msg *Message, frame *Frame, fromUID, fromNick string, now time.Time) {
@@ -472,6 +473,7 @@ func inboundReady(store *Store, rec *WalletRecord, msg *Message, fromUID string,
 		return
 	}
 	msigLog.Infof("shared wallet %q active at %s", updated.Label, updated.Address)
+	walletAlert(updated, alertWalletActive, StatusActive, readyDetail(updated))
 	// Everyone signed; hand each cosigner the full set so they can finish.
 	fanOutAttestSet(store, updated)
 }
