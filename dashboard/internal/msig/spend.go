@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"decred.org/dcrwallet/v5/wallet/txrules"
+	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/txscript/v4/stdaddr"
 	"github.com/decred/dcrd/wire"
@@ -96,63 +97,35 @@ func requireActive(store *Store, rec *WalletRecord) error {
 	return nil
 }
 
-// ProposeSpend builds, self-signs and dispatches a spend from a shared
-// wallet. The queue lists the cosigners asked to sign, in order; it must
-// hold at least m-1 entries. With sendAll the whole spendable balance
-// sweeps to a single recipient: the amount is computed here as the input
-// sum minus the fee and any amount in the request is ignored. Change
-// pays a fresh internal ladder index; the dedicated account signs.
-func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, sendAll bool, queueUIDs []string, note string, hopTTL time.Duration, passphrase []byte) (*Proposal, error) {
-	defer utils.Zero(passphrase)
-	network, err := networkSeam(ctx)
-	if err != nil {
-		return nil, err
-	}
-	store, rec := manager(network).Route(walletID, nil)
-	if rec == nil {
-		return nil, fmt.Errorf("unknown shared wallet %s", walletID)
-	}
-	if err := requireActive(store, rec); err != nil {
-		return nil, err
-	}
+// checkRecipients refuses a payment without a recipient, and a send-all
+// to more than one.
+func checkRecipients(recipients []Recipient, sendAll bool) error {
 	if len(recipients) == 0 {
-		return nil, fmt.Errorf("no recipients")
+		return fmt.Errorf("no recipients")
 	}
 	if sendAll && len(recipients) != 1 {
-		return nil, utils.ErrSendAllSingleRecipient
+		return utils.ErrSendAllSingleRecipient
 	}
-	if len(note) > MaxNoteLen {
-		return nil, fmt.Errorf("note exceeds %d characters", MaxNoteLen)
-	}
-	if rec.ManualTransport() {
-		// The human ferries the request; deadlines would only re-route
-		// behind their back.
-		hopTTL = 0
-	} else {
-		if hopTTL == 0 {
-			hopTTL = DefaultHopTTL
-		}
-		if hopTTL < minHopTTL || hopTTL > maxHopTTL {
-			return nil, fmt.Errorf("signing window must be between 1 and 24 hours")
-		}
-	}
-	if len(queueUIDs) < rec.M-1 {
-		return nil, fmt.Errorf("pick at least %d cosigner(s) to reach %d signatures", rec.M-1, rec.M)
-	}
-	queue := make([]*QueueHop, 0, len(queueUIDs))
-	seen := make(map[string]bool)
-	for _, uid := range queueUIDs {
-		p := rec.peerByUID(uid)
-		if p == nil {
-			return nil, fmt.Errorf("unknown cosigner in the signing queue")
-		}
-		if seen[uid] {
-			return nil, fmt.Errorf("duplicate cosigner in the signing queue")
-		}
-		seen[uid] = true
-		queue = append(queue, &QueueHop{UID: uid, Nick: p.Nick, State: HopPending})
-	}
+	return nil
+}
 
+// spendPlan is a payment's inputs, recipients and change address, picked
+// from this node's view of the shared funds but not yet built.
+type spendPlan struct {
+	rec         *WalletRecord
+	params      *chaincfg.Params
+	selected    []UTXO
+	recipients  []Recipient
+	changeIndex uint32
+	changeAddr  string
+	sizeScript  []byte
+	tip         int64
+}
+
+// planSpend picks a payment's inputs and change address. With importChange
+// the change rung is imported first, as a payment about to be signed needs;
+// without it the wallet and the store are left exactly as they are.
+func planSpend(ctx context.Context, store *Store, rec *WalletRecord, recipients []Recipient, sendAll, importChange bool) (*spendPlan, error) {
 	if !rec.HD || rec.OwnHD == nil {
 		return nil, fmt.Errorf("this shared wallet predates the HD ladder; recreate it")
 	}
@@ -222,7 +195,12 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	changeAddr := rec.Address
 	var changeIndex uint32
 	if !sendAll {
-		if changeIndex, changeAddr, err = peekChangeIndex(ctx, store, rec); err != nil {
+		if importChange {
+			changeIndex, changeAddr, err = peekChangeIndex(ctx, store, rec)
+		} else {
+			changeIndex, changeAddr, err = changeAddressOf(store, rec)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -233,6 +211,154 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	tip, err := tipHeightSeam(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the chain tip: %v", err)
+	}
+	return &spendPlan{
+		rec: rec, params: params, selected: selected, recipients: recipients,
+		changeIndex: changeIndex, changeAddr: changeAddr, sizeScript: sizeScript, tip: tip,
+	}, nil
+}
+
+// build makes the planned payment's transaction, expiring bump blocks past
+// the standard request lifetime.
+func (p *spendPlan) build(bump uint32) (*wire.MsgTx, int64, int64, error) {
+	return BuildSpend(BuildSpendParams{
+		UTXOs: p.selected, Recipients: p.recipients, ChangeAddress: p.changeAddr,
+		RedeemScript: p.sizeScript, ChainParams: p.params,
+		Expiry: uint32(p.tip+RequestExpiryBlocks) + bump,
+	})
+}
+
+// finish checks a built payment the way a cosigner will, so nothing goes out
+// that a cosigner refuses, and lists what it spends and pays.
+func (p *spendPlan) finish(tx *wire.MsgTx, change int64) ([]ProposalInput, []ProposalOutput, error) {
+	var totalIn int64
+	for _, u := range p.selected {
+		totalIn += u.Atoms
+	}
+	if err := checkPlainPayment(tx, totalIn, p.rec.M, len(p.sizeScript)); err != nil {
+		return nil, nil, err
+	}
+	if err := checkPaymentExpiry(tx, p.tip); err != nil {
+		return nil, nil, err
+	}
+	inputs := make([]ProposalInput, 0, len(p.selected))
+	for _, u := range p.selected {
+		inputs = append(inputs, ProposalInput{TxID: u.TxID, Vout: u.Vout, Tree: u.Tree, Atoms: u.Atoms, Address: u.Address})
+	}
+	outputs := make([]ProposalOutput, 0, len(p.recipients)+1)
+	for _, r := range p.recipients {
+		outputs = append(outputs, ProposalOutput{Address: r.Address, Atoms: r.Atoms})
+	}
+	if change > 0 {
+		outputs = append(outputs, ProposalOutput{Address: p.changeAddr, Atoms: change, IsChange: true})
+	}
+	return inputs, outputs, nil
+}
+
+// SpendPreview is a payment as it would be built now: what it spends, what
+// it pays, its fee, and the total that leaves the shared funds.
+type SpendPreview struct {
+	Inputs     []ProposalInput  `json:"inputs"`
+	Outputs    []ProposalOutput `json:"outputs"`
+	FeeAtoms   int64            `json:"feeAtoms"`
+	TotalAtoms int64            `json:"totalAtoms"`
+}
+
+// PreviewSpend builds a payment the way ProposeSpend would, so its fee can
+// be shown before the passphrase. Nothing is signed, stored or reserved.
+func PreviewSpend(ctx context.Context, walletID string, recipients []Recipient, sendAll bool) (*SpendPreview, error) {
+	network, err := networkSeam(ctx)
+	if err != nil {
+		return nil, err
+	}
+	store, rec := manager(network).Route(walletID, nil)
+	if rec == nil {
+		return nil, fmt.Errorf("unknown shared wallet %s", walletID)
+	}
+	if err := requireActive(store, rec); err != nil {
+		return nil, err
+	}
+	if err := checkRecipients(recipients, sendAll); err != nil {
+		return nil, err
+	}
+	plan, err := planSpend(ctx, store, rec, recipients, sendAll, false)
+	if err != nil {
+		return nil, err
+	}
+	tx, fee, change, err := plan.build(0)
+	if err != nil {
+		return nil, err
+	}
+	inputs, outputs, err := plan.finish(tx, change)
+	if err != nil {
+		return nil, err
+	}
+	total := fee
+	for _, o := range outputs {
+		if !o.IsChange {
+			total += o.Atoms
+		}
+	}
+	return &SpendPreview{Inputs: inputs, Outputs: outputs, FeeAtoms: fee, TotalAtoms: total}, nil
+}
+
+// ProposeSpend builds, self-signs and dispatches a spend from a shared
+// wallet. The queue lists the cosigners asked to sign, in order; it must
+// hold at least m-1 entries. With sendAll the whole spendable balance
+// sweeps to a single recipient: the amount is computed here as the input
+// sum minus the fee and any amount in the request is ignored. Change
+// pays a fresh internal ladder index; the dedicated account signs.
+func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, sendAll bool, queueUIDs []string, note string, hopTTL time.Duration, passphrase []byte) (*Proposal, error) {
+	defer utils.Zero(passphrase)
+	network, err := networkSeam(ctx)
+	if err != nil {
+		return nil, err
+	}
+	store, rec := manager(network).Route(walletID, nil)
+	if rec == nil {
+		return nil, fmt.Errorf("unknown shared wallet %s", walletID)
+	}
+	if err := requireActive(store, rec); err != nil {
+		return nil, err
+	}
+	if err := checkRecipients(recipients, sendAll); err != nil {
+		return nil, err
+	}
+	if len(note) > MaxNoteLen {
+		return nil, fmt.Errorf("note exceeds %d characters", MaxNoteLen)
+	}
+	if rec.ManualTransport() {
+		// The human ferries the request; deadlines would only re-route
+		// behind their back.
+		hopTTL = 0
+	} else {
+		if hopTTL == 0 {
+			hopTTL = DefaultHopTTL
+		}
+		if hopTTL < minHopTTL || hopTTL > maxHopTTL {
+			return nil, fmt.Errorf("signing window must be between 1 and 24 hours")
+		}
+	}
+	if len(queueUIDs) < rec.M-1 {
+		return nil, fmt.Errorf("pick at least %d cosigner(s) to reach %d signatures", rec.M-1, rec.M)
+	}
+	queue := make([]*QueueHop, 0, len(queueUIDs))
+	seen := make(map[string]bool)
+	for _, uid := range queueUIDs {
+		p := rec.peerByUID(uid)
+		if p == nil {
+			return nil, fmt.Errorf("unknown cosigner in the signing queue")
+		}
+		if seen[uid] {
+			return nil, fmt.Errorf("duplicate cosigner in the signing queue")
+		}
+		seen[uid] = true
+		queue = append(queue, &QueueHop{UID: uid, Nick: p.Nick, State: HopPending})
+	}
+
+	plan, err := planSpend(ctx, store, rec, recipients, sendAll, true)
+	if err != nil {
+		return nil, err
 	}
 	// The request expires RequestExpiryBlocks past the tip. A payment
 	// identical to one already tried here, a retry within the same block,
@@ -246,11 +372,7 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 		if bump > expirySlackBlocks {
 			return nil, fmt.Errorf("this payment was just tried; try again after the next block")
 		}
-		tx, fee, change, err = BuildSpend(BuildSpendParams{
-			UTXOs: selected, Recipients: recipients, ChangeAddress: changeAddr,
-			RedeemScript: sizeScript, ChainParams: params,
-			Expiry: uint32(tip+RequestExpiryBlocks) + bump,
-		})
+		tx, fee, change, err = plan.build(bump)
 		if err != nil {
 			return nil, err
 		}
@@ -259,32 +381,13 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 			break
 		}
 	}
-	// Never send what a cosigner's own check would refuse.
-	var totalIn int64
-	for _, u := range selected {
-		totalIn += u.Atoms
-	}
-	if err := checkPlainPayment(tx, totalIn, rec.M, len(sizeScript)); err != nil {
-		return nil, err
-	}
-	if err := checkPaymentExpiry(tx, tip); err != nil {
+	inputs, outputs, err := plan.finish(tx, change)
+	if err != nil {
 		return nil, err
 	}
 	rawBytes, err := tx.Bytes()
 	if err != nil {
 		return nil, err
-	}
-
-	inputs := make([]ProposalInput, 0, len(selected))
-	for _, u := range selected {
-		inputs = append(inputs, ProposalInput{TxID: u.TxID, Vout: u.Vout, Tree: u.Tree, Atoms: u.Atoms, Address: u.Address})
-	}
-	outputs := make([]ProposalOutput, 0, len(recipients)+1)
-	for _, r := range recipients {
-		outputs = append(outputs, ProposalOutput{Address: r.Address, Atoms: r.Atoms})
-	}
-	if change > 0 {
-		outputs = append(outputs, ProposalOutput{Address: changeAddr, Atoms: change, IsChange: true})
 	}
 
 	prevs, err := prevInputsFor(rec, inputs)
@@ -313,8 +416,8 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 
 	err = store.UpdateProposal(rec.TempID, txid, true, func(r *WalletRecord, p *Proposal) error {
 		if change > 0 {
-			if c := cursorFor(r, BranchInternal); c.Next <= changeIndex {
-				c.Next = changeIndex + 1
+			if c := cursorFor(r, BranchInternal); c.Next <= plan.changeIndex {
+				c.Next = plan.changeIndex + 1
 			}
 		}
 		p.Role = RoleInitiator

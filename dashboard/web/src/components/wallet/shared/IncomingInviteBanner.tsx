@@ -75,7 +75,13 @@ export const IncomingInviteBanner = ({ onChanged }: { onChanged: () => void }) =
             action = item.needsSwitch ? (
               switchWallet
             ) : (
-              <InviteActions tempId={item.tempId} manual={item.transport === 'manual'} onChanged={changed} />
+              <InviteActions
+                tempId={item.tempId}
+                label={item.label}
+                inviter={item.initiatorNick || 'the sender'}
+                manual={item.transport === 'manual'}
+                onChanged={changed}
+              />
             );
             break;
           case 'activate':

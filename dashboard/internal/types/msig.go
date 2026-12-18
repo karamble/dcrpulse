@@ -47,6 +47,14 @@ type MsigRecipient struct {
 	AmountAtoms int64  `json:"amountAtoms"`
 }
 
+// MsigPreviewRequest asks what a shared wallet payment would spend and cost,
+// without signing anything.
+type MsigPreviewRequest struct {
+	WalletID   string          `json:"walletId"`
+	Recipients []MsigRecipient `json:"recipients"`
+	SendAll    bool            `json:"sendAll,omitempty"`
+}
+
 // MsigProposeRequest builds, self-signs and dispatches a shared wallet
 // payment. QueueUIDs lists the cosigners to ask, in order. SendAll sweeps
 // the wallet's whole spendable balance to a single recipient, whose

@@ -24,6 +24,7 @@ import { useMsigEvents } from './useMsigEvents';
 import { formatAtomsDcr } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
 import { Alert } from '../../common/Alert';
+import { passphraseRejected } from './passphraseRejected';
 import { Modal } from '../../common/Modal';
 import { Spinner } from '../../common/Spinner';
 import { StatusBadge } from '../../common/StatusBadge';
@@ -190,8 +191,9 @@ export const SharedWalletsPage = () => {
       setRestoreCard(null);
       await load();
     } catch (e: any) {
+      if (passphraseRejected(e)) throw e;
+      setRestoreCard(null);
       setErr(apiError(e, 'Could not restore from that file'));
-      throw e;
     }
   };
 

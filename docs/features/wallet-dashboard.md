@@ -21,7 +21,7 @@ The Wallet area is organized as a hub with a left-hand sidebar. The **Overview**
 - **Governance** - see [Governance](governance.md)
 - **Lightning** - see [Lightning](lightning.md)
 - **Accounts** - account management
-- **MultiSig Wallet** - see [Shared Wallets](shared-wallets.md)
+- **Shared Wallets** - see [Shared Wallets](shared-wallets.md)
 - **Timestamp** - see [Timestamp](timestamp.md)
 - **Settings** - wallet, privacy, logs, themes, security, and Tor settings
 - **Switch Wallet** - see [Multiple Wallets](multi-wallet.md)

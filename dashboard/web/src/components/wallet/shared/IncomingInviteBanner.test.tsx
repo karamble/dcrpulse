@@ -20,7 +20,7 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
 });
 
 import { IncomingInviteBanner } from './IncomingInviteBanner';
-import { acceptMsigInvite } from '../../../services/msigApi';
+import { acceptMsigInvite, declineMsigInvite } from '../../../services/msigApi';
 
 afterEach(() => {
   cleanup();
@@ -131,5 +131,48 @@ describe('IncomingInviteBanner accepting', () => {
   it('stays put for an invitation that travels over Bison Relay', async () => {
     await accept('');
     expect(screen.getByTestId('where').textContent).toBe('/wallet/shared');
+  });
+});
+
+describe('IncomingInviteBanner declining', () => {
+  it('asks first and sends the reason to the sender', async () => {
+    const card = await show(item({}));
+    fireEvent.click(card.getByRole('button', { name: 'Decline' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Decline this invitation?' }));
+    expect(dialog.getByText(/This ends the setup of household for everyone\. alice would have to start again\./)).toBeTruthy();
+    const reason = dialog.getByLabelText('Reason, sent to alice (optional)') as HTMLInputElement;
+    expect(reason.maxLength).toBe(200);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(declineMsigInvite).not.toHaveBeenCalled();
+
+    fireEvent.click(card.getByRole('button', { name: 'Decline' }));
+    const again = within(screen.getByRole('dialog', { name: 'Decline this invitation?' }));
+    fireEvent.change(again.getByLabelText('Reason, sent to alice (optional)'), { target: { value: 'not now' } });
+    fireEvent.click(again.getByRole('button', { name: 'Decline invitation' }));
+    await waitFor(() => expect(declineMsigInvite).toHaveBeenCalledWith('round-1', 'not now'));
+  });
+});
+
+describe('IncomingInviteBanner accept failures', () => {
+  const tryAccept = async () => {
+    const card = await show(item({}));
+    fireEvent.click(card.getByRole('button', { name: 'Accept' }));
+    fireEvent.change(screen.getByLabelText('Wallet passphrase'), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    return card;
+  };
+
+  it('keeps the dialog open on a wrong passphrase', async () => {
+    vi.mocked(acceptMsigInvite).mockRejectedValueOnce({ response: { status: 401, data: 'Wrong passphrase' } });
+    await tryAccept();
+    expect(await screen.findByText('Wrong passphrase')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Join the shared wallet' })).toBeTruthy();
+  });
+
+  it('closes the dialog and shows any other failure in the banner', async () => {
+    vi.mocked(acceptMsigInvite).mockRejectedValueOnce({ response: { status: 400, data: 'this invite can no longer be accepted' } });
+    const card = await tryAccept();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Join the shared wallet' })).toBeNull());
+    expect(card.getByRole('alert').textContent).toContain('this invite can no longer be accepted');
   });
 });

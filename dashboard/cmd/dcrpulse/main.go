@@ -700,6 +700,7 @@ func main() {
 	api.HandleFunc("/msig/wallets/restore", handlers.MsigRestoreHandler).Methods("POST")
 	api.HandleFunc("/msig/hide", handlers.MsigHideHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/propose", handlers.MsigProposeHandler).Methods("POST")
+	api.HandleFunc("/msig/proposals/preview", handlers.MsigPreviewHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/sign", handlers.MsigSignHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/reject", handlers.MsigRejectHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/abort", handlers.MsigAbortHandler).Methods("POST")

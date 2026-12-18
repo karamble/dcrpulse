@@ -323,12 +323,32 @@ func peekChangeIndex(ctx context.Context, store *Store, rec *WalletRecord) (uint
 	if !ok {
 		return 0, "", fmt.Errorf("unknown shared wallet %s", rec.TempID)
 	}
-	c := cursorValue(fresh.Int)
-	index := min(c.Next, c.LastUsed+GapInt-1)
+	index := changeIndexFor(fresh)
 	if _, err := ensureWindowImported(ctx, store, rec.TempID); err != nil {
 		return 0, "", err
 	}
 	fresh, _ = store.Wallet(rec.TempID)
+	entry, err := entryAt(fresh, BranchInternal, index)
+	if err != nil {
+		return 0, "", err
+	}
+	return index, entry.Address, nil
+}
+
+// changeIndexFor is the internal index the next payment's change goes to.
+func changeIndexFor(rec *WalletRecord) uint32 {
+	c := cursorValue(rec.Int)
+	return min(c.Next, c.LastUsed+GapInt-1)
+}
+
+// changeAddressOf names the next payment's change address as peekChangeIndex
+// would, without importing anything, for a payment only being previewed.
+func changeAddressOf(store *Store, rec *WalletRecord) (uint32, string, error) {
+	fresh, ok := store.Wallet(rec.TempID)
+	if !ok {
+		return 0, "", fmt.Errorf("unknown shared wallet %s", rec.TempID)
+	}
+	index := changeIndexFor(fresh)
 	entry, err := entryAt(fresh, BranchInternal, index)
 	if err != nil {
 		return 0, "", err

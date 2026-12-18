@@ -139,3 +139,16 @@ describe('SharedWalletCreateWizard landing', () => {
     );
   });
 });
+
+describe('SharedWalletCreateWizard failures', () => {
+  it('closes the passphrase dialog and shows a failure that is not the passphrase', async () => {
+    vi.mocked(createMsigWallet).mockRejectedValueOnce({ response: { status: 400, data: 'this wallet is still discovering its accounts' } });
+    await toReview(['bob']);
+    fireEvent.click(screen.getByRole('button', { name: 'Send invitations' }));
+    fireEvent.change(screen.getByLabelText('Wallet passphrase'), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create and invite' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create the shared wallet' })).toBeNull());
+    expect(screen.getByText('this wallet is still discovering its accounts')).toBeTruthy();
+    expect(screen.getByTestId('where').textContent).toBe('/wallet/shared');
+  });
+});

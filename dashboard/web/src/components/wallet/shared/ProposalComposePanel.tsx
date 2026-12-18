@@ -2,30 +2,62 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Loader2, Send } from 'lucide-react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { Check, Loader2, Send, X } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
-import { MsigWallet, msigMemberName, proposeMsigSpend } from '../../../services/msigApi';
-import { parseDcrAmount } from '../../../utils/amounts';
+import { AddressGroups } from '../../AddressGroups';
+import {
+  MsigSpendPreview,
+  MsigWallet,
+  msigMemberName,
+  previewMsigSpend,
+  proposeMsigSpend,
+} from '../../../services/msigApi';
+import { validateAddress } from '../../../services/api';
+import { formatAtomsDcr, parseDcrAmount } from '../../../utils/amounts';
 import { apiError } from '../../../utils/apiError';
+import { formatDuration } from '../../../utils/date';
+import { useLatestRequest } from '../../../hooks/useLatestRequest';
 import { Alert } from '../../common/Alert';
 import { CardHeader } from '../../common/CardHeader';
+import { passphraseRejected } from './passphraseRejected';
 
-// A request expires after 288 blocks (about 24 hours), so no cosigner's
-// window may be longer.
+// The backend caps one cosigner's window at 24 hours, so no choice is longer.
 const TTL_CHOICES = [
   { label: '1 hour', secs: 3600 },
   { label: '6 hours', secs: 21600 },
   { label: '24 hours', secs: 86400 },
 ];
 
+const VALIDATE_DEBOUNCE_MS = 400;
+const PREVIEW_DEBOUNCE_MS = 500;
+
+type AddressCheck = { state: 'idle' | 'checking' | 'valid' } | { state: 'invalid'; message: string };
+type Preview =
+  | { state: 'idle' | 'loading' }
+  | { state: 'ready'; data: MsigSpendPreview }
+  | { state: 'error'; message: string };
+
+const SummaryRow = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex justify-between gap-3">
+    <span className="text-muted-foreground">{label}</span>
+    <span className="text-right">{children}</span>
+  </div>
+);
+
 // ProposalComposePanel builds a payment from a shared wallet and sends it
 // to the chosen cosigners for approval.
 export const ProposalComposePanel = ({
   wallet,
+  spendableAtoms,
+  expiry = {},
   onProposed,
 }: {
   wallet: MsigWallet;
+  // spendableAtoms is the balance not already committed to a pending payment.
+  spendableAtoms?: number;
+  // expiry is how many blocks a request lives and the network's seconds per block.
+  expiry?: { blocks?: number; blockSeconds?: number };
   onProposed: () => void;
 }) => {
   const ids = { address: useId(), amount: useId(), ttl: useId(), note: useId(), queue: useId() };
@@ -35,6 +67,11 @@ export const ProposalComposePanel = ({
   const [note, setNote] = useState('');
   const [ttl, setTtl] = useState(86400);
   const [queue, setQueue] = useState<string[]>(() => wallet.peers.map((p) => p.uid));
+  const [addrCheck, setAddrCheck] = useState<AddressCheck>({ state: 'idle' });
+  const [preview, setPreview] = useState<Preview>({ state: 'idle' });
+  const [success, setSuccess] = useState<string | null>(null);
+  const validation = useLatestRequest();
+  const previewing = useLatestRequest();
 
   // The record's peer list can grow (a re-announced roster fills in
   // missing cosigners) or lose entries; keep the queue inside it while
@@ -48,31 +85,85 @@ export const ProposalComposePanel = ({
     });
   }, [wallet.peers]);
   const [askPass, setAskPass] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseDcrAmount(amount), [amount]);
   const manual = wallet.transport === 'manual';
   const needed = wallet.m - 1;
   const enough = queue.length >= needed;
-  const valid = address.trim().length > 0 && (sendAll || parsed.error === null) && enough;
+  const recipient = address.trim();
+  const amountOk = sendAll || parsed.error === null;
+
+  // The address is checked against the node as it is typed, after a pause.
+  useEffect(() => {
+    if (!recipient) {
+      validation.cancel();
+      setAddrCheck({ state: 'idle' });
+      return;
+    }
+    setAddrCheck({ state: 'checking' });
+    const current = validation.start();
+    const timer = window.setTimeout(async () => {
+      try {
+        const r = await validateAddress(recipient);
+        if (!current()) return;
+        setAddrCheck(r.isValid ? { state: 'valid' } : { state: 'invalid', message: 'Not a Decred address for this network' });
+      } catch {
+        if (current()) setAddrCheck({ state: 'invalid', message: 'Could not check the address' });
+      }
+    }, VALIDATE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [recipient, validation]);
+
+  // Once the payment is complete, the backend builds it without signing, so
+  // the fee and total are known before the passphrase.
+  const atoms = sendAll ? 0 : parsed.atoms;
+  const ready = addrCheck.state === 'valid' && amountOk;
+  useEffect(() => {
+    if (!ready) {
+      previewing.cancel();
+      setPreview({ state: 'idle' });
+      return;
+    }
+    setPreview({ state: 'loading' });
+    const current = previewing.start();
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await previewMsigSpend(wallet.tempId, [{ address: recipient, amountAtoms: atoms }], sendAll);
+        if (current()) setPreview({ state: 'ready', data });
+      } catch (e: any) {
+        if (current()) setPreview({ state: 'error', message: apiError(e, 'Could not work out the fee') });
+      }
+    }, PREVIEW_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready, recipient, atoms, sendAll, wallet.tempId, spendableAtoms, previewing]);
+
+  const valid = ready && enough && preview.state === 'ready';
+  const names = queue.map((uid) => msigMemberName(wallet.peers.find((p) => p.uid === uid) ?? { uid }));
+  const ttlLabel = TTL_CHOICES.find((c) => c.secs === ttl)?.label ?? '';
+  const lifetime =
+    expiry.blocks && expiry.blockSeconds ? formatDuration(expiry.blocks * expiry.blockSeconds) : null;
 
   const toggle = (uid: string) => {
     setQueue((prev) => (prev.includes(uid) ? prev.filter((u) => u !== uid) : [...prev, uid]));
   };
 
   const submit = async (passphrase: string) => {
-    setBusy(true);
     setErr(null);
     try {
       await proposeMsigSpend(
         wallet.tempId,
-        [{ address: address.trim(), amountAtoms: sendAll ? 0 : parsed.atoms }],
+        [{ address: recipient, amountAtoms: atoms }],
         sendAll,
         queue,
         note.trim(),
         manual ? 0 : ttl,
         passphrase,
+      );
+      setSuccess(
+        manual
+          ? `Payment created. Hand it to ${names[0]} from the Coordination card.`
+          : `Payment created. It went to ${names[0]} for approval.`,
       );
       setAddress('');
       setAmount('');
@@ -81,16 +172,23 @@ export const ProposalComposePanel = ({
       setAskPass(false);
       onProposed();
     } catch (e: any) {
+      if (passphraseRejected(e)) throw e;
+      setAskPass(false);
       setErr(apiError(e, 'Could not create the payment'));
-      throw e;
-    } finally {
-      setBusy(false);
     }
   };
+
+  const sweep = preview.state === 'ready' ? preview.data.outputs.find((o) => !o.isChange) : undefined;
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
       <CardHeader icon={Send} title="Send from this wallet" as="h2" />
+
+      {success && (
+        <Alert tone="success" role="status">
+          {success}
+        </Alert>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
@@ -101,13 +199,29 @@ export const ProposalComposePanel = ({
             id={ids.address}
             type="text"
             value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="Dc..."
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setSuccess(null);
+            }}
+            placeholder="Ds... or Dc..."
             className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono text-sm focus:outline-none focus:border-primary"
           />
+          {addrCheck.state === 'valid' && (
+            <p className="mt-1 text-xs text-success flex items-center gap-1">
+              <Check className="h-3 w-3" aria-hidden="true" />
+              Valid address
+            </p>
+          )}
+          {addrCheck.state === 'invalid' && (
+            <p className="mt-1 text-xs text-destructive flex items-center gap-1">
+              <X className="h-3 w-3" aria-hidden="true" />
+              {addrCheck.message}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">Plain Ds or Dc addresses only.</p>
         </div>
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
             <label htmlFor={ids.amount} className="block text-sm font-medium">
               Amount (DCR)
             </label>
@@ -126,7 +240,10 @@ export const ProposalComposePanel = ({
             type="text"
             inputMode="decimal"
             value={sendAll ? '' : amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              setSuccess(null);
+            }}
             disabled={sendAll}
             placeholder={sendAll ? 'Entire spendable balance' : '0.00000000'}
             className="w-full px-3 py-2 rounded-lg bg-background border border-border focus:outline-none focus:border-primary disabled:opacity-50"
@@ -134,11 +251,19 @@ export const ProposalComposePanel = ({
           {!sendAll && amount.trim() !== '' && parsed.error && (
             <p className="text-xs text-destructive mt-1">{parsed.error}</p>
           )}
+          {spendableAtoms !== undefined && (
+            <p className="text-xs text-muted-foreground mt-1">Available: {formatAtomsDcr(spendableAtoms)}</p>
+          )}
+          {sendAll && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Sends everything not already committed to a pending payment, minus the fee.
+            </p>
+          )}
         </div>
         {!manual && (
           <div>
             <label htmlFor={ids.ttl} className="block text-sm font-medium mb-1">
-              Give cosigners
+              Time each cosigner has to answer
             </label>
             <select
               id={ids.ttl}
@@ -172,13 +297,23 @@ export const ProposalComposePanel = ({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        A payment request expires after 288 blocks (about 24 hours). Cosigners who have not
-        signed by then have to be asked again with a new request.
+        {manual
+          ? lifetime
+            ? `Hand the request over and import the answers within about ${lifetime}, or it expires.`
+            : 'Hand the request over and import the answers soon, or it expires.'
+          : lifetime
+            ? `A payment request expires about ${lifetime} after you create it. If it has not collected ${wallet.m} signatures by then, create it again.`
+            : `A payment request expires if it does not collect ${wallet.m} signatures in time. Create it again then.`}
       </p>
 
       <div>
-        <p id={ids.queue} className="text-sm font-medium mb-2">
-          Ask these cosigners, in order (need {needed})
+        <p id={ids.queue} className="text-sm font-medium">
+          Who to ask, in order
+        </p>
+        <p className="text-xs text-muted-foreground mb-2">
+          {manual
+            ? `The request goes to the first person. If they decline, it moves to the next. You need ${needed}; extra people are backups.`
+            : `The request goes to the first person. If they decline or do not answer in time, it moves to the next. You need ${needed}; extra people are backups.`}
         </p>
         <div role="group" aria-labelledby={ids.queue} className="space-y-1">
           {wallet.peers.map((p) => {
@@ -213,16 +348,36 @@ export const ProposalComposePanel = ({
         )}
       </div>
 
+      {preview.state === 'loading' && (
+        <p role="status" className="text-sm text-muted-foreground flex items-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          Working out the fee...
+        </p>
+      )}
+      {preview.state === 'ready' && (
+        <div className="p-4 rounded-lg bg-background border border-border/50 space-y-1 text-sm">
+          {sendAll && sweep && <SummaryRow label="Sends">{formatAtomsDcr(sweep.atoms)}</SummaryRow>}
+          <SummaryRow label="Network fee">{formatAtomsDcr(preview.data.feeAtoms)}</SummaryRow>
+          <SummaryRow label="Total from the shared funds">
+            <span className="font-semibold">{formatAtomsDcr(preview.data.totalAtoms)}</span>
+          </SummaryRow>
+        </div>
+      )}
+      {preview.state === 'error' && (
+        <Alert tone="warning" size="sm">
+          {preview.message}
+        </Alert>
+      )}
+
       {err && <Alert tone="error">{err}</Alert>}
 
       <button
         type="button"
         onClick={() => setAskPass(true)}
-        disabled={!valid || busy}
+        disabled={!valid}
         className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
       >
-        {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-        Create payment
+        Review and sign
       </button>
 
       <PassphraseModal
@@ -233,7 +388,26 @@ export const ProposalComposePanel = ({
         busyLabel="Signing..."
         onSubmit={submit}
         onClose={() => setAskPass(false)}
-      />
+      >
+        {preview.state === 'ready' && (
+          <div className="space-y-3 p-4 rounded-lg bg-background border border-border text-sm">
+            <div className="space-y-1">
+              <p className="text-muted-foreground">To</p>
+              <AddressGroups value={recipient} wrap className="text-xs" />
+            </div>
+            <SummaryRow label="Amount">
+              {sendAll ? `Everything available (${formatAtomsDcr(sweep?.atoms ?? 0)})` : formatAtomsDcr(atoms)}
+            </SummaryRow>
+            <SummaryRow label="Network fee">{formatAtomsDcr(preview.data.feeAtoms)}</SummaryRow>
+            <SummaryRow label="Total from the shared funds">
+              <span className="font-semibold">{formatAtomsDcr(preview.data.totalAtoms)}</span>
+            </SummaryRow>
+            <SummaryRow label="Asked in order">{names.join(', then ')}</SummaryRow>
+            {!manual && <SummaryRow label="Each has">{ttlLabel} to answer</SummaryRow>}
+            {note.trim() && <SummaryRow label="Note">{note.trim()}</SummaryRow>}
+          </div>
+        )}
+      </PassphraseModal>
     </div>
   );
 };

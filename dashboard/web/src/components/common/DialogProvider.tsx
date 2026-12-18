@@ -9,6 +9,8 @@ export interface ConfirmOptions {
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  // cancelLabel replaces "Cancel" where it would read like the action itself.
+  cancelLabel?: string;
   tone?: 'default' | 'danger';
 }
 
@@ -72,6 +74,7 @@ export const DialogProvider = ({ children }: { children: ReactNode }) => {
           title={current.opts.title}
           body={current.opts.body}
           confirmLabel={current.opts.confirmLabel}
+          cancelLabel={current.opts.cancelLabel}
           tone={current.opts.tone}
           alertOnly={current.alertOnly}
           onConfirm={() => current.settle(true)}

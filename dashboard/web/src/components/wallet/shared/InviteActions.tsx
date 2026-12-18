@@ -4,45 +4,45 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
 import { PassphraseModal } from '../PassphraseModal';
 import { acceptMsigInvite, declineMsigInvite } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { Alert } from '../../common/Alert';
+import { DeclineModal } from './DeclineModal';
+import { passphraseRejected } from './passphraseRejected';
 
 // InviteActions answers one shared wallet invitation. Accepting creates the
 // wallet's dedicated account, so it asks for the passphrase; declining never does.
 export const InviteActions = ({
   tempId,
+  label,
+  inviter,
   manual,
   onChanged,
 }: {
   tempId: string;
+  label: string;
+  // inviter is who sent the invitation; a decline and its reason go to them.
+  inviter: string;
   // manual invitations land on the Coordination card, where the acceptance waits.
   manual: boolean;
   onChanged: () => void;
 }) => {
   const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
   const [askPass, setAskPass] = useState(false);
+  const [askDecline, setAskDecline] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const decline = async (reason?: string) => {
-    if (busy) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await declineMsigInvite(tempId, reason);
-      onChanged();
-    } catch (e: any) {
-      setErr(apiError(e, 'Could not answer the invitation'));
-    } finally {
-      setBusy(false);
-    }
+  const decline = async (reason: string) => {
+    await declineMsigInvite(tempId, reason || undefined);
+    onChanged();
   };
 
-  // The one place a decline is asked for, so a confirmation step hooks in here.
-  const requestDecline = () => decline();
+  // The one place a decline is asked for: the dialog confirms it and takes a reason.
+  const requestDecline = () => {
+    setErr(null);
+    setAskDecline(true);
+  };
 
   const accept = async (passphrase: string) => {
     setErr(null);
@@ -52,8 +52,9 @@ export const InviteActions = ({
       onChanged();
       if (manual) navigate(`/wallet/shared/${encodeURIComponent(tempId)}#coordination`);
     } catch (e: any) {
+      if (passphraseRejected(e)) throw e;
+      setAskPass(false);
       setErr(apiError(e, 'Could not accept the invitation'));
-      throw e;
     }
   };
 
@@ -63,18 +64,15 @@ export const InviteActions = ({
         <button
           type="button"
           onClick={requestDecline}
-          disabled={busy}
-          className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm disabled:opacity-50"
+          className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm"
         >
           Decline
         </button>
         <button
           type="button"
           onClick={() => setAskPass(true)}
-          disabled={busy}
-          className="px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 inline-flex items-center gap-2"
+          className="px-3 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm inline-flex items-center gap-2"
         >
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
           Accept
         </button>
       </div>
@@ -92,6 +90,16 @@ export const InviteActions = ({
         onSubmit={accept}
         onClose={() => setAskPass(false)}
       />
+      {askDecline && (
+        <DeclineModal
+          title="Decline this invitation?"
+          body={`This ends the setup of ${label} for everyone. ${inviter} would have to start again. Nothing is shared and no account is created.`}
+          recipient={inviter}
+          confirmLabel="Decline invitation"
+          onDecline={decline}
+          onClose={() => setAskDecline(false)}
+        />
+      )}
     </div>
   );
 };

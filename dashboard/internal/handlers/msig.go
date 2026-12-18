@@ -19,9 +19,55 @@ import (
 
 // Shared wallet lookups and the list flag; tests stand in for them.
 var (
-	msigListWallets = msig.ListForActiveWallet
-	msigSetHidden   = msig.SetHidden
+	msigListWallets  = msig.ListForActiveWallet
+	msigSetHidden    = msig.SetHidden
+	msigPreviewSpend = msig.PreviewSpend
+	msigTipHeight    = services.WalletTipHeight
+	msigPending      = msig.Pending
+	msigApprovals    = msig.IncomingApprovals
 )
+
+// msigRecipients converts requested recipients, refusing any amount, or
+// total, above the coin supply.
+func msigRecipients(req []types.MsigRecipient) ([]msig.Recipient, error) {
+	recipients := make([]msig.Recipient, 0, len(req))
+	var total int64
+	for _, rc := range req {
+		total += rc.AmountAtoms
+		if rc.AmountAtoms > maxTxAtoms || total > maxTxAtoms {
+			return nil, errors.New("amount exceeds the total supply")
+		}
+		recipients = append(recipients, msig.Recipient{Address: rc.Address, Atoms: rc.AmountAtoms})
+	}
+	return recipients, nil
+}
+
+// msigProposalView adds the block its transaction expires at to a proposal.
+type msigProposalView struct {
+	*msig.Proposal
+	ExpiryHeight int64 `json:"expiryHeight,omitempty"`
+}
+
+// msigRecordView is a record whose proposals carry their expiry heights.
+type msigRecordView struct {
+	*msig.WalletRecord
+	Proposals map[string]msigProposalView `json:"proposals,omitempty"`
+}
+
+func msigRecordWithExpiry(rec *msig.WalletRecord) msigRecordView {
+	view := msigRecordView{WalletRecord: rec}
+	if len(rec.Proposals) > 0 {
+		view.Proposals = make(map[string]msigProposalView, len(rec.Proposals))
+		for txid, p := range rec.Proposals {
+			pv := msigProposalView{Proposal: p}
+			if h, ok := msig.ProposalExpiryHeight(p); ok {
+				pv.ExpiryHeight = h
+			}
+			view.Proposals[txid] = pv
+		}
+	}
+	return view
+}
 
 // msigSetupExpiresAt is when a record still in setup fails by clock, in unix
 // seconds, or 0 when it never will.
@@ -233,17 +279,36 @@ func MsigDetailHandler(w http.ResponseWriter, r *http.Request) {
 		GapExhausted bool   `json:"gapExhausted"`
 	}
 	resp := struct {
-		Record         *msig.WalletRecord    `json:"record"`
+		Record         msigRecordView        `json:"record"`
 		WalletName     string                `json:"walletName"`
 		IsActiveWallet bool                  `json:"isActiveWallet"`
 		UTXOs          []services.SharedUTXO `json:"utxos,omitempty"`
 		BalanceAtoms   int64                 `json:"balanceAtoms"`
 		Receive        *receiveInfo          `json:"receive,omitempty"`
+		// TipHeight, sent while a payment is live, and the network's block
+		// time let a request's expiry height be told in time.
+		TipHeight           int64 `json:"tipHeight,omitempty"`
+		BlockSeconds        int64 `json:"blockSeconds,omitempty"`
+		RequestExpiryBlocks int64 `json:"requestExpiryBlocks"`
 		// KeySetFingerprint is the same 16 words the list shows, so the
 		// confirm step can be compared on every member's screen.
 		KeySetFingerprint []string `json:"keySetFingerprint,omitempty"`
 		SetupExpiresAt    int64    `json:"setupExpiresAt,omitempty"`
-	}{Record: rec, WalletName: walletName, IsActiveWallet: isActive, SetupExpiresAt: msigSetupExpiresAt(rec)}
+	}{
+		Record: msigRecordWithExpiry(rec), WalletName: walletName, IsActiveWallet: isActive,
+		SetupExpiresAt: msigSetupExpiresAt(rec), RequestExpiryBlocks: msig.RequestExpiryBlocks,
+	}
+	if secs, serr := msig.TargetBlockSeconds(rec.Network); serr == nil {
+		resp.BlockSeconds = secs
+	}
+	for _, p := range rec.Proposals {
+		if p.Live() {
+			if tip, terr := msigTipHeight(ctx); terr == nil {
+				resp.TipHeight = tip
+			}
+			break
+		}
+	}
 	if rec.RosterDigest != "" {
 		resp.KeySetFingerprint = msig.KeySetFingerprint(rec.RosterDigest)
 	}
@@ -382,15 +447,19 @@ func MsigBackupHandler(w http.ResponseWriter, r *http.Request) {
 func MsigPendingHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	items, err := msig.Pending(ctx)
+	items, err := msigPending(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	// Approvals counts payment requests waiting in the active wallet, for the
+	// sidebar badge; a failure to count leaves it at zero.
+	approvals, _ := msigApprovals(ctx)
 	writeJSON(w, struct {
-		Items []msig.PendingItem `json:"items"`
-		Count int                `json:"count"`
-	}{items, len(items)})
+		Items     []msig.PendingItem `json:"items"`
+		Count     int                `json:"count"`
+		Approvals int                `json:"approvals"`
+	}{items, len(items), approvals})
 }
 
 // msigPassphraseError maps wallet unlock failures to 401 the way the
@@ -419,15 +488,10 @@ func MsigProposeHandler(w http.ResponseWriter, r *http.Request) {
 	passphrase := []byte(req.Passphrase)
 	defer utils.Zero(passphrase)
 	req.Passphrase = ""
-	recipients := make([]msig.Recipient, 0, len(req.Recipients))
-	var total int64
-	for _, rc := range req.Recipients {
-		total += rc.AmountAtoms
-		if rc.AmountAtoms > maxTxAtoms || total > maxTxAtoms {
-			http.Error(w, "amount exceeds the total supply", http.StatusBadRequest)
-			return
-		}
-		recipients = append(recipients, msig.Recipient{Address: rc.Address, Atoms: rc.AmountAtoms})
+	recipients, err := msigRecipients(req.Recipients)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
@@ -438,6 +502,31 @@ func MsigProposeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, prop)
+}
+
+// MsigPreviewHandler builds a shared wallet payment without signing or
+// storing it, so its fee and total can be shown first.
+func MsigPreviewHandler(w http.ResponseWriter, r *http.Request) {
+	if rejectWatchOnly(w, r) {
+		return
+	}
+	var req types.MsigPreviewRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	recipients, err := msigRecipients(req.Recipients)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	preview, err := msigPreviewSpend(ctx, req.WalletID, recipients, req.SendAll)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, preview)
 }
 
 // MsigSignHandler adds this wallet's signature to an incoming request.

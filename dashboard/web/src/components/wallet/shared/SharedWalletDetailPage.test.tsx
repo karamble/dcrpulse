@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { MsigDetail, MsigWallet } from '../../../services/msigApi';
@@ -18,6 +18,7 @@ vi.mock('../../../services/msigApi', async (importOriginal) => {
     getMsigDetail: vi.fn(async () => detail),
     getMsigOutbox: vi.fn(async () => []),
     refreshMsig: vi.fn(async () => {}),
+    cancelMsigRound: vi.fn(async () => {}),
   };
 });
 
@@ -35,8 +36,9 @@ vi.mock('./useMsigEvents', async (importOriginal) => {
 });
 
 import { SharedWalletDetailPage } from './SharedWalletDetailPage';
+import { DialogProvider } from '../../common/DialogProvider';
 import { useMsigEvents } from './useMsigEvents';
-import { getMsigDetail, getMsigOutbox, refreshMsig } from '../../../services/msigApi';
+import { cancelMsigRound, getMsigDetail, getMsigOutbox, refreshMsig } from '../../../services/msigApi';
 import { getBisonrelayStatus } from '../../../services/bisonrelayApi';
 import { toYMDTime } from '../../../utils/date';
 
@@ -65,17 +67,25 @@ const record = (status: string): MsigWallet => ({
   },
 });
 
-const show = (status: string, isActiveWallet: boolean, transport: '' | 'manual' = '', extra: Partial<MsigDetail> = {}) => {
+const show = (
+  status: string,
+  isActiveWallet: boolean,
+  transport: '' | 'manual' = '',
+  extra: Partial<MsigDetail> = {},
+  recordOver: Partial<MsigWallet> = {},
+) => {
   detail = {
-    record: { ...record(status), transport }, walletName: 'savings', isActiveWallet, balanceAtoms: 0,
+    record: { ...record(status), transport, ...recordOver }, walletName: 'savings', isActiveWallet, balanceAtoms: 0,
     keySetFingerprint: words, ...extra,
   };
   render(
-    <MemoryRouter initialEntries={['/wallet/shared/round-1']}>
-      <Routes>
-        <Route path="/wallet/shared/:id" element={<SharedWalletDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <DialogProvider>
+      <MemoryRouter initialEntries={['/wallet/shared/round-1']}>
+        <Routes>
+          <Route path="/wallet/shared/:id" element={<SharedWalletDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </DialogProvider>,
   );
 };
 
@@ -197,5 +207,50 @@ describe('SharedWalletDetailPage setup', () => {
     expect(card.textContent).toContain('alice');
     expect(card.textContent).toContain('Joined');
     expect(card.textContent).toContain('Invited');
+  });
+});
+
+describe('SharedWalletDetailPage payments', () => {
+  it('pins a request waiting for approval to the top', async () => {
+    show('active', true);
+    const pinned = await screen.findByText('A payment needs your approval');
+    const alert = pinned.closest('[class*="border"]') as HTMLElement;
+    expect(within(alert).getByRole('link', { name: 'Review' }).getAttribute('href')).toContain('#payments');
+    expect(document.getElementById('payments')).toBeTruthy();
+  });
+
+  it('does not pin a request this wallet cannot answer now', async () => {
+    show('active', false);
+    expect(await screen.findByText('This shared wallet belongs to wallet savings')).toBeTruthy();
+    expect(screen.queryByText('A payment needs your approval')).toBeNull();
+  });
+
+  it('offers the balance not committed to a pending payment', async () => {
+    show('active', true, '', {
+      balanceAtoms: 500_000_000,
+      utxos: [
+        { txid: 'aa'.repeat(32), vout: 0, tree: 0, atoms: 300_000_000, confirmations: 6 },
+        { txid: 'bb'.repeat(32), vout: 0, tree: 0, atoms: 200_000_000, confirmations: 6, locked: true },
+      ],
+    });
+    expect(await screen.findByText('Available: 3.00000000 DCR')).toBeTruthy();
+  });
+});
+
+describe('SharedWalletDetailPage cancel setup', () => {
+  it('asks before cancelling and keeps waiting when told to', async () => {
+    show('inviting', true, '', {}, { role: 'initiator' });
+    const button = await screen.findByRole('button', { name: /Cancel setup/ });
+    fireEvent.click(button);
+    const dialog = within(screen.getByRole('dialog', { name: 'Cancel the setup of household?' }));
+    expect(dialog.getByText(/Every invited cosigner is told it is cancelled/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep waiting' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel the setup of household?' })).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cancelMsigRound).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Cancel setup/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Cancel the setup of household?' })).getByRole('button', { name: 'Cancel setup' }));
+    await waitFor(() => expect(cancelMsigRound).toHaveBeenCalledWith('round-1'));
   });
 });

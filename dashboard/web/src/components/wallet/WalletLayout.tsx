@@ -5,6 +5,7 @@ import { listWallets } from '../../services/api';
 import { WalletSetup } from '../WalletSetup';
 import { WalletSelection } from '../../pages/WalletSelection';
 import { Spinner } from '../common/Spinner';
+import { SharedWalletsBadge } from './shared/SharedWalletsBadge';
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-3 px-3 py-2 rounded-lg transition-colors shrink-0 whitespace-nowrap ${
@@ -106,9 +107,10 @@ export const WalletLayout = () => {
             <span>Accounts</span>
           </NavLink>
           {!isWatchOnly && (
-            <NavLink to="/wallet/shared" accessKey="h" title="MultiSig Wallet (access key h)" className={navItemClass}>
+            <NavLink to="/wallet/shared" accessKey="h" title="Shared Wallets (access key h)" className={navItemClass}>
               <UsersRound className="h-4 w-4" />
-              <span>MultiSig Wallet</span>
+              <span>Shared Wallets</span>
+              <SharedWalletsBadge />
             </NavLink>
           )}
           <NavLink to="/wallet/timestamp" accessKey="i" title="Timestamp (access key i)" className={navItemClass}>

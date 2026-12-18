@@ -1,9 +1,19 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { ConfirmRosterCard } from './ConfirmRosterCard';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MsigWallet } from '../../../services/msigApi';
 
-afterEach(cleanup);
+vi.mock('../../../services/msigApi', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../services/msigApi')>();
+  return { ...mod, confirmMsigRoster: vi.fn(async () => {}), activateMsigRound: vi.fn(async () => {}) };
+});
+
+import { ConfirmRosterCard } from './ConfirmRosterCard';
+import { confirmMsigRoster } from '../../../services/msigApi';
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const now = Math.floor(Date.now() / 1000);
 const words = [
@@ -79,5 +89,30 @@ describe('ConfirmRosterCard copy per role', () => {
     expect(screen.getByText('aardvark')).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm and sign' })).toBeNull();
+  });
+});
+
+describe('ConfirmRosterCard signing failures', () => {
+  const sign = () => {
+    renderCard('confirming', words);
+    fireEvent.click(screen.getByLabelText('I compared all 16 words with every cosigner, and they match.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and sign' }));
+    fireEvent.change(screen.getByLabelText('Wallet passphrase'), { target: { value: 'pass' } });
+    const buttons = screen.getAllByRole('button', { name: 'Confirm and sign' });
+    fireEvent.click(buttons[buttons.length - 1]);
+  };
+
+  it('keeps the dialog open on a wrong passphrase', async () => {
+    vi.mocked(confirmMsigRoster).mockRejectedValueOnce({ response: { status: 401, data: 'Wrong passphrase' } });
+    sign();
+    expect(await screen.findByText('Wrong passphrase')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Confirm the key set' })).toBeTruthy();
+  });
+
+  it('closes the dialog and shows any other failure on the card', async () => {
+    vi.mocked(confirmMsigRoster).mockRejectedValueOnce({ response: { status: 400, data: 'this wallet is not waiting to be confirmed' } });
+    sign();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm the key set' })).toBeNull());
+    expect(screen.getByRole('alert').textContent).toContain('this wallet is not waiting to be confirmed');
   });
 });

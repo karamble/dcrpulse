@@ -1,9 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('./api', () => ({
+  default: { get: vi.fn(async () => ({ data: { items: [], count: 2, approvals: 3 } })) },
+}));
+
 import {
+  getMsigAttention,
   type MsigWallet,
   msigFailReason,
   msigFrameTypeLabel,
+  msigHopLabel,
   msigMemberName,
+  msigPaymentReason,
+  msigProposalLabel,
+  msigProposalNote,
   msigMemberState,
   msigStatusLabel,
   msigTone,
@@ -47,6 +57,8 @@ describe('msigTone', () => {
     ['broadcast', 'success'],
     ['pending_import', 'warning'],
     ['incoming', 'warning'],
+    ['invalid', 'warning'],
+    ['ready', 'warning'],
     ['failed', 'destructive'],
     ['declined', 'destructive'],
     ['aborted', 'destructive'],
@@ -137,5 +149,60 @@ describe('msigWaitingFor', () => {
       },
     });
     expect(msigWaitingFor(w).map((x) => `${x.name}: ${x.what}`)).toEqual(['carol: their answer to a payment request']);
+  });
+});
+
+describe('payment status copy', () => {
+  it.each([
+    ['collecting', 'Waiting for approvals'],
+    ['ready', 'Signed, not sent yet'],
+    ['invalid', 'A signature did not check out'],
+    ['broadcast', 'Sent'],
+    ['superseded', 'Replaced'],
+    ['declined', 'You declined'],
+  ])('labels %s as %s', (status, label) => {
+    expect(msigProposalLabel(status)).toBe(label);
+  });
+
+  it('explains the statuses that need it', () => {
+    expect(msigProposalNote('ready')).toBe('All signatures are in, but sending did not go through. Try again.');
+    expect(msigProposalNote('broadcast')).toBe('Waiting for the first confirmation.');
+    expect(msigProposalNote('collecting')).toBeNull();
+  });
+
+  it('reads a cosigner who let the time run out plainly', () => {
+    expect(msigHopLabel('timeout')).toBe('Did not answer in time');
+  });
+});
+
+describe('msigPaymentReason', () => {
+  const r = (reason: string, status = 'failed', role = 'initiator') => msigPaymentReason({ reason, status, role });
+
+  it('says what this member did', () => {
+    expect(r('cancelled locally', 'aborted')).toBe('You cancelled this payment.');
+    expect(r('no cosigner left to ask')).toBe('No cosigner left to ask. Create it again and pick other cosigners.');
+  });
+
+  it('names who withdrew a request', () => {
+    expect(r('withdrawn by alice', 'aborted', 'cosigner')).toBe('alice withdrew this payment request.');
+  });
+
+  it('leaves out what the status line already says', () => {
+    expect(r('the payment request expired unmined', 'expired')).toBeNull();
+    expect(r('another payment spent these funds first', 'superseded')).toBeNull();
+    expect(msigPaymentReason({ status: 'collecting', role: 'initiator' })).toBeNull();
+  });
+
+  it('keeps the detail of a bad signature and a declining cosigner own words', () => {
+    expect(r('invalid signatures: input 0 carries a malformed signature', 'invalid')).toBe(
+      'The signatures did not check out: input 0 carries a malformed signature',
+    );
+    expect(r('wrong amount', 'declined', 'cosigner')).toBe('Your reason: wrong amount');
+  });
+});
+
+describe('getMsigAttention', () => {
+  it('adds the setup steps and the payment requests waiting on this user', async () => {
+    expect(await getMsigAttention()).toBe(5);
   });
 });

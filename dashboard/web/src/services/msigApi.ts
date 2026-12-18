@@ -78,6 +78,8 @@ export interface MsigProposal {
   fromNick?: string;
   createdAt: number;
   updatedAt: number;
+  // The block height at which the transaction can no longer be mined.
+  expiryHeight?: number;
 }
 
 export interface MsigOwnHDKey {
@@ -153,6 +155,11 @@ export interface MsigDetail {
   // The key set's 16 words, present once the key set is settled.
   keySetFingerprint?: string[];
   setupExpiresAt?: number;
+  // The chain tip, sent while a payment is live, and the network's seconds per block.
+  tipHeight?: number;
+  blockSeconds?: number;
+  // How many blocks past the tip a new payment request stays valid.
+  requestExpiryBlocks?: number;
 }
 
 export interface MsigPendingItem {
@@ -306,6 +313,13 @@ export const getMsigPending = async (): Promise<MsigPendingItem[]> => {
   return data.items ?? [];
 };
 
+// getMsigAttention counts what waits on this user: setup steps across every
+// wallet plus payment requests waiting in the active one.
+export const getMsigAttention = async (): Promise<number> => {
+  const { data } = await api.get('/msig/pending');
+  return (data.count ?? 0) + (data.approvals ?? 0);
+};
+
 export const refreshMsig = async (): Promise<void> => {
   await api.post('/msig/refresh');
 };
@@ -335,6 +349,24 @@ export const proposeMsigSpend = async (
   return data;
 };
 
+export interface MsigSpendPreview {
+  inputs: MsigProposalInput[];
+  outputs: MsigProposalOutput[];
+  feeAtoms: number;
+  // What leaves the shared funds: the recipients plus the fee.
+  totalAtoms: number;
+}
+
+// previewMsigSpend builds a payment without signing or storing it.
+export const previewMsigSpend = async (
+  walletId: string,
+  recipients: MsigRecipient[],
+  sendAll: boolean,
+): Promise<MsigSpendPreview> => {
+  const { data } = await api.post<MsigSpendPreview>('/msig/proposals/preview', { walletId, recipients, sendAll });
+  return data;
+};
+
 export const signMsigProposal = async (
   walletId: string,
   txid: string,
@@ -358,13 +390,13 @@ export const rebroadcastMsigProposal = async (walletId: string, txid: string): P
 export const msigProposalLabel = (status: string): string => {
   switch (status) {
     case 'collecting':
-      return 'Collecting signatures';
+      return 'Waiting for approvals';
     case 'ready':
-      return 'Ready to broadcast';
+      return 'Signed, not sent yet';
     case 'invalid':
-      return 'Needs corrected signatures';
+      return 'A signature did not check out';
     case 'broadcast':
-      return 'Broadcast';
+      return 'Sent';
     case 'confirmed':
       return 'Confirmed';
     case 'incoming':
@@ -372,18 +404,51 @@ export const msigProposalLabel = (status: string): string => {
     case 'signed':
       return 'You approved';
     case 'declined':
-      return 'Declined';
+      return 'You declined';
     case 'failed':
       return 'Failed';
     case 'aborted':
       return 'Cancelled';
     case 'superseded':
-      return 'Superseded';
+      return 'Replaced';
     case 'expired':
       return 'Expired';
     default:
       return status;
   }
+};
+
+// msigProposalNote explains in one line what a payment status means for the user.
+export const msigProposalNote = (status: string): string | null => {
+  switch (status) {
+    case 'ready':
+      return 'All signatures are in, but sending did not go through. Try again.';
+    case 'invalid':
+      return 'Cancel it and create the payment again.';
+    case 'broadcast':
+      return 'Waiting for the first confirmation.';
+    case 'superseded':
+      return 'These funds were spent by a different payment, so this one can never go through.';
+    case 'expired':
+      return 'It can no longer go through. Create it again if it is still needed.';
+    default:
+      return null;
+  }
+};
+
+// msigPaymentReason turns why a payment stopped into a sentence, or null when
+// the status line already says it.
+export const msigPaymentReason = (p: { status: string; role: string; reason?: string }): string | null => {
+  const reason = p.reason ?? '';
+  if (!reason) return null;
+  if (reason === 'cancelled locally') return 'You cancelled this payment.';
+  if (reason === 'no cosigner left to ask') return 'No cosigner left to ask. Create it again and pick other cosigners.';
+  if (reason === 'the payment request expired unmined') return null;
+  if (reason === 'another payment spent these funds first') return null;
+  if (reason.startsWith('withdrawn by ')) return `${reason.slice('withdrawn by '.length)} withdrew this payment request.`;
+  if (reason.startsWith('invalid signatures: ')) return `The signatures did not check out: ${reason.slice('invalid signatures: '.length)}`;
+  if (p.status === 'declined' && p.role === 'cosigner') return `Your reason: ${reason}`;
+  return reason;
 };
 
 export const msigHopLabel = (state: string): string => {
@@ -397,7 +462,7 @@ export const msigHopLabel = (state: string): string => {
     case 'declined':
       return 'Declined';
     case 'timeout':
-      return 'No answer';
+      return 'Did not answer in time';
     default:
       return state;
   }
@@ -486,6 +551,8 @@ export const msigTone = (status: string): 'success' | 'warning' | 'destructive' 
       return 'success';
     case 'pending_import':
     case 'incoming':
+    case 'invalid':
+    case 'ready':
       return 'warning';
     case 'failed':
     case 'declined':

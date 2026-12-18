@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"decred.org/dcrwallet/v5/wallet/txrules"
 	"decred.org/dcrwallet/v5/wallet/txsizes"
@@ -225,6 +226,25 @@ func checkPaymentExpiry(tx *wire.MsgTx, tip int64) error {
 		return fmt.Errorf("this payment stays valid for longer than %d blocks", RequestExpiryBlocks)
 	}
 	return nil
+}
+
+// ProposalExpiryHeight is the block height at which a proposal's transaction
+// can no longer be mined, read from the transaction; false when it has none.
+func ProposalExpiryHeight(p *Proposal) (int64, bool) {
+	tx, err := DecodeTxHex(p.RawTx)
+	if err != nil || tx.Expiry == wire.NoExpiryValue {
+		return 0, false
+	}
+	return int64(tx.Expiry), true
+}
+
+// TargetBlockSeconds is the network's target time between blocks.
+func TargetBlockSeconds(network string) (int64, error) {
+	params, err := paramsForNetwork(network)
+	if err != nil {
+		return 0, err
+	}
+	return int64(params.TargetTimePerBlock / time.Second), nil
 }
 
 // txExpired is dcrd's consensus rule (blockchain IsExpiredTx): a block at

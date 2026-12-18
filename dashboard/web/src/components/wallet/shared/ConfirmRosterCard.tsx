@@ -7,6 +7,8 @@ import { ShieldCheck } from 'lucide-react';
 import { KeyEnds } from '../../AddressGroups';
 import { PassphraseModal } from '../PassphraseModal';
 import { Alert } from '../../common/Alert';
+import { apiError } from '../../../utils/apiError';
+import { passphraseRejected } from './passphraseRejected';
 import { CardHeader } from '../../common/CardHeader';
 import { KeySetFingerprint } from './KeySetFingerprint';
 import {
@@ -33,6 +35,7 @@ export const ConfirmRosterCard = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const checkId = useId();
 
   // Reviewing is the initiator's turn, confirming the cosigner's.
@@ -67,13 +70,20 @@ export const ConfirmRosterCard = ({
       };
 
   const submit = async (passphrase: string) => {
-    if (isInitiator) {
-      await activateMsigRound(rec.tempId, passphrase);
-    } else {
-      await confirmMsigRoster(rec.tempId, passphrase);
+    setErr(null);
+    try {
+      if (isInitiator) {
+        await activateMsigRound(rec.tempId, passphrase);
+      } else {
+        await confirmMsigRoster(rec.tempId, passphrase);
+      }
+      setOpen(false);
+      onDone();
+    } catch (e: any) {
+      if (passphraseRejected(e)) throw e;
+      setOpen(false);
+      setErr(apiError(e, 'Could not sign the key set'));
     }
-    setOpen(false);
-    onDone();
   };
 
   return (
@@ -101,6 +111,8 @@ export const ConfirmRosterCard = ({
           The 16-word fingerprint did not load. Refresh the page before you confirm.
         </Alert>
       )}
+
+      {err && <Alert tone="error">{err}</Alert>}
 
       {canAct && (
         <>

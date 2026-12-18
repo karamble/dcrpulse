@@ -15,6 +15,7 @@ import { createMsigWallet, MsigInvitee } from '../../../services/msigApi';
 import { apiError } from '../../../utils/apiError';
 import { displayNick } from '../../bisonrelay/bisonrelayNick';
 import { Alert } from '../../common/Alert';
+import { passphraseRejected } from './passphraseRejected';
 import { Modal } from '../../common/Modal';
 import { CardHeader } from '../../common/CardHeader';
 import { Spinner } from '../../common/Spinner';
@@ -142,8 +143,9 @@ export const SharedWalletCreateWizard = ({
       onClose();
       navigate(`/wallet/shared/${encodeURIComponent(rec.tempId)}${manual ? '#coordination' : ''}`);
     } catch (e: any) {
+      if (passphraseRejected(e)) throw e;
+      setAskPass(false);
       setErr(apiError(e, 'Could not send the invitations'));
-      throw e;
     }
   };
 

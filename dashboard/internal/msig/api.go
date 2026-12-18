@@ -444,6 +444,28 @@ func SharedAccounts(ctx context.Context) map[uint32]bool {
 	return out
 }
 
+// IncomingApprovals counts the payment requests waiting for this wallet's
+// approval, in the active wallet only: only it can approve.
+func IncomingApprovals(ctx context.Context) (int, error) {
+	network, err := networkSeam(ctx)
+	if err != nil {
+		return 0, err
+	}
+	s, err := manager(network).StoreFor(activeWalletSeam())
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, rec := range s.Wallets() {
+		for _, p := range rec.Proposals {
+			if p.Status == ProposalIncoming {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
 // Pending lists open invites and deferred imports across all wallets.
 func Pending(ctx context.Context) ([]PendingItem, error) {
 	network, err := networkSeam(ctx)

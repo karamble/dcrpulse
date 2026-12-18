@@ -16,7 +16,7 @@ its own, and no address ever needs to be reused.
 
 ## Using them
 
-The MultiSig Wallet entry in the wallet sidebar lists your shared
+The Shared Wallets entry in the wallet sidebar lists your shared
 wallets. Creating one takes three steps: name it, choose how many
 signatures each payment needs and how the wallet coordinates, pick the
 Bison Relay contacts who hold the other keys (or name them, on a

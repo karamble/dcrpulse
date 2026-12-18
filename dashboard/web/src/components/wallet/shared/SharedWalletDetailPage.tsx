@@ -33,6 +33,7 @@ import { apiError } from '../../../utils/apiError';
 import { downloadBlob } from '../../../utils/files';
 import { toYMDTime } from '../../../utils/date';
 import { Alert } from '../../common/Alert';
+import { useConfirm } from '../../common/DialogProvider';
 import { BigAmount } from '../../common/BigAmount';
 import { CardHeader } from '../../common/CardHeader';
 import { Spinner } from '../../common/Spinner';
@@ -52,6 +53,7 @@ export const SharedWalletDetailPage = () => {
   const [refreshKey, setRefreshKey] = useState(0);
   const [brReady, setBrReady] = useState(true);
   const { hash } = useLocation();
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -118,6 +120,14 @@ export const SharedWalletDetailPage = () => {
 
   const cancel = async () => {
     if (busy) return;
+    const ok = await confirm({
+      title: `Cancel the setup of ${detail?.record.label ?? 'this shared wallet'}?`,
+      body: 'Every invited cosigner is told it is cancelled. To try again you start a new shared wallet.',
+      confirmLabel: 'Cancel setup',
+      cancelLabel: 'Keep waiting',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await cancelMsigRound(id);
@@ -147,6 +157,9 @@ export const SharedWalletDetailPage = () => {
   const ended = rec.status === 'failed' || rec.status === 'declined';
   const fingerprint = detail.keySetFingerprint ?? [];
   const proposals = Object.values(rec.proposals ?? {}).sort((a, b) => b.createdAt - a.createdAt);
+  const awaitingApproval = proposals.some((p) => p.status === 'incoming');
+  const utxos = detail.utxos ?? [];
+  const committedAtoms = utxos.filter((u) => u.locked).reduce((sum, u) => sum + u.atoms, 0);
 
   return (
     <div className="space-y-6">
@@ -193,7 +206,7 @@ export const SharedWalletDetailPage = () => {
             className="px-3 py-2 rounded-lg border border-border hover:bg-muted/30 text-sm inline-flex items-center gap-2 disabled:opacity-50"
           >
             <XCircle className="h-4 w-4" />
-            Cancel round
+            Cancel setup
           </button>
         )}
       </div>
@@ -233,6 +246,23 @@ export const SharedWalletDetailPage = () => {
 
       {err && <Alert tone="error">{err}</Alert>}
 
+      {active && canAct && awaitingApproval && (
+        <Alert
+          tone="warning"
+          title="A payment needs your approval"
+          action={
+            <Link
+              to="#payments"
+              className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted/30 text-sm whitespace-nowrap"
+            >
+              Review
+            </Link>
+          }
+        >
+          Check what it pays before you approve or decline it.
+        </Alert>
+      )}
+
       {rec.failReason && (
         <Alert tone="error" size="lg" icon={null}>{msigFailReason(rec.failReason)}</Alert>
       )}
@@ -261,14 +291,9 @@ export const SharedWalletDetailPage = () => {
               {(detail.utxos ?? []).length} unspent output
               {(detail.utxos ?? []).length === 1 ? '' : 's'}
             </p>
-            {(detail.utxos ?? []).some((u) => u.locked) && (
+            {committedAtoms > 0 && (
               <p className="text-xs text-warning mt-1">
-                {formatAtomsDcr(
-                  (detail.utxos ?? [])
-                    .filter((u) => u.locked)
-                    .reduce((sum, u) => sum + u.atoms, 0),
-                )}{' '}
-                committed to pending payments
+                {formatAtomsDcr(committedAtoms)} committed to pending payments
               </p>
             )}
             {(detail.utxos ?? []).length > 0 && (
@@ -313,7 +338,13 @@ export const SharedWalletDetailPage = () => {
           <CardHeader icon={ListChecks} title="Setup" as="h2" />
           <SetupProgress rec={rec} canAct={canAct} />
           {rec.status === 'invited' && canAct && (
-            <InviteActions tempId={rec.tempId} manual={rec.transport === 'manual'} onChanged={load} />
+            <InviteActions
+              tempId={rec.tempId}
+              label={rec.label}
+              inviter={msigMemberName(rec.peers.find((p) => p.uid === rec.initiatorUid) ?? rec.peers[0] ?? {}) || 'the sender'}
+              manual={rec.transport === 'manual'}
+              onChanged={load}
+            />
           )}
           {detail.setupExpiresAt ? (
             <p className="text-xs text-muted-foreground">
@@ -332,13 +363,24 @@ export const SharedWalletDetailPage = () => {
       )}
 
       {active && canAct && (
-        <ProposalComposePanel wallet={rec} onProposed={load} />
+        <ProposalComposePanel
+          wallet={rec}
+          spendableAtoms={detail.balanceAtoms - committedAtoms}
+          expiry={{ blocks: detail.requestExpiryBlocks, blockSeconds: detail.blockSeconds }}
+          onProposed={load}
+        />
       )}
 
       {active && (
-        <div className="space-y-3">
+        <div id="payments" className="space-y-3 scroll-mt-4">
           <p className="text-sm font-medium">Payments</p>
-          <ProposalList wallet={rec} proposals={proposals} canAct={canAct} onChanged={load} />
+          <ProposalList
+            wallet={rec}
+            proposals={proposals}
+            canAct={canAct}
+            chain={{ tipHeight: detail.tipHeight, blockSeconds: detail.blockSeconds }}
+            onChanged={load}
+          />
         </div>
       )}
 
