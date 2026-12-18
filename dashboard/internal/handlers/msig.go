@@ -6,8 +6,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -33,15 +31,14 @@ func MsigWalletsHandler(w http.ResponseWriter, r *http.Request) {
 		*msig.WalletRecord
 		BalanceAtoms *int64 `json:"balanceAtoms,omitempty"`
 		// KeySetFingerprint hashes the signed roster digest, so every
-		// node of the same wallet renders the same value.
-		KeySetFingerprint string `json:"keySetFingerprint,omitempty"`
+		// node of the same wallet renders the same words.
+		KeySetFingerprint []string `json:"keySetFingerprint,omitempty"`
 	}
 	entries := make([]walletEntry, 0, len(wallets))
 	for _, rec := range wallets {
 		entry := walletEntry{WalletRecord: rec}
 		if rec.RosterDigest != "" {
-			sum := sha256.Sum256([]byte(rec.RosterDigest))
-			entry.KeySetFingerprint = hex.EncodeToString(sum[:4])
+			entry.KeySetFingerprint = msig.KeySetFingerprint(rec.RosterDigest)
 		}
 		if rec.Address != "" && rec.Status == msig.StatusActive {
 			var total int64

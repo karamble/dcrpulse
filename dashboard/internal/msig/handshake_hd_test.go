@@ -54,11 +54,15 @@ func newHDHarness(t *testing.T, names ...string) *hdHarness {
 	}
 
 	origCreate, origXpub, origSync, origAccounts := createAccountSeam, accountXpubSeam, syncBranchSeam, accountsSeam
-	origSign := signMessageSeam
+	origSign, origOwnUID := signMessageSeam, ownUIDSeam
 	t.Cleanup(func() {
 		createAccountSeam, accountXpubSeam, syncBranchSeam, accountsSeam = origCreate, origXpub, origSync, origAccounts
-		signMessageSeam = origSign
+		signMessageSeam, ownUIDSeam = origSign, origOwnUID
 	})
+	// Each node's Bison Relay identity is the uid the harness delivers it by.
+	ownUIDSeam = func(ctx context.Context) (string, error) {
+		return h.current.uid, nil
+	}
 	// Only the signing half is faked. Verification runs the real code, so a
 	// forged or misdirected attestation fails these tests the way it would
 	// fail in production.
@@ -640,21 +644,55 @@ func TestExpiredOutboxFrameRetired(t *testing.T) {
 // legitimately builds.
 func (hd *hdHarness) deliverRoster(t *testing.T, tempID, initiator, to string, m, n int, xpubs []string) {
 	t.Helper()
+	hd.deliverRosterWith(t, tempID, initiator, to, m, n, xpubs, nil)
+}
+
+// deliverRosterWith is deliverRoster with the holder tuples passed through
+// adjust first; the initiator signs whatever pairing the adjusted tuples name.
+func (hd *hdHarness) deliverRosterWith(t *testing.T, tempID, initiator, to string, m, n int, xpubs []string, adjust func([]RosterPeer) []RosterPeer) {
+	t.Helper()
 	params := chaincfg.SimNetParams()
 	address, err := WalletIDForRoster(m, xpubs, params)
 	if err != nil {
 		t.Fatalf("derive wallet id: %v", err)
 	}
-	digest := AttestRosterMessage("simnet", tempID, m, n, address, xpubs)
-	hd.as(initiator)
 	init := hd.record(initiator, tempID)
+	// Each key is paired with the node holding it; a stranger's key gets an
+	// identity of its own.
+	holder := func(x string) string {
+		for _, nd := range hd.nodes {
+			s, err := manager("simnet").StoreFor(nd.wallet)
+			if err != nil {
+				continue
+			}
+			if r, ok := s.Wallet(tempID); ok && r.OwnHD != nil && r.OwnHD.Xpub == x {
+				return nd.uid
+			}
+		}
+		return strings.Repeat("ee", 32)
+	}
+	var peers []RosterPeer
+	for _, x := range xpubs {
+		if x != init.OwnHD.Xpub {
+			peers = append(peers, RosterPeer{UID: holder(x), Xpub: x})
+		}
+	}
+	if adjust != nil {
+		peers = adjust(peers)
+	}
+	members := []RosterMember{{Xpub: init.OwnHD.Xpub, UID: hd.nodeByNick(initiator).uid}}
+	for _, p := range peers {
+		members = append(members, RosterMember{Xpub: p.Xpub, UID: p.UID})
+	}
+	digest := AttestRosterMessage("simnet", tempID, m, n, address, members)
+	hd.as(initiator)
 	sig, err := signMessageSeam(hd.ctx, init.OwnHD.Account, "", digest, []byte("wallet-pass"))
 	if err != nil {
 		t.Fatalf("sign roster: %v", err)
 	}
 	payload, err := EncodeMessage(&Message{
 		Type: TypeRoster, Ver: ProtoHD, TempID: tempID, Label: "hd drill",
-		M: m, N: n, Network: "simnet", Xpubs: xpubs, Address: address, Attest: sig,
+		M: m, N: n, Network: "simnet", Xpubs: xpubs, Address: address, Attest: sig, Peers: peers,
 	})
 	if err != nil {
 		t.Fatalf("encode: %v", err)

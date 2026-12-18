@@ -5,7 +5,6 @@ package services
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,17 +81,7 @@ func (m *communityJoinManager) localIdentity(ctx context.Context) (string, error
 	if err != nil {
 		return "", err
 	}
-	var id struct {
-		Identity string `json:"identity"`
-	}
-	if err := json.Unmarshal(raw, &id); err != nil {
-		return "", err
-	}
-	b, err := base64.StdEncoding.DecodeString(id.Identity)
-	if err != nil || len(b) != 32 {
-		return "", fmt.Errorf("malformed local BR identity")
-	}
-	return hex.EncodeToString(b), nil
+	return decodeLocalIdentity(raw)
 }
 func (m *communityJoinManager) load() (*CommunityJoin, error) {
 	raw, err := os.ReadFile(m.path)

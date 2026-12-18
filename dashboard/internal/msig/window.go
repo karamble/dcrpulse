@@ -21,6 +21,7 @@ var (
 	accountXpubSeam    = services.GetAccountExtendedPubKey
 	syncBranchSeam     = services.SyncAccountAddressIndex
 	signMessageSeam    = services.SignMsigMessage
+	ownUIDSeam         = services.LocalBRUID
 	accountsSeam       = services.FetchAllAccounts
 	listUTXOsMultiSeam = func(ctx context.Context, addresses []string) ([]UTXO, error) {
 		rows, err := services.ListSharedUTXOs(ctx, addresses)

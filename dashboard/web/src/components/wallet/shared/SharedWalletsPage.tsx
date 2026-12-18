@@ -275,13 +275,14 @@ export const SharedWalletsPage = () => {
                   {msigStatusLabel(wlt.status)}
                 </span>
               </div>
-              {wlt.address ? (
+              {/* An address is only safe to pay once every cosigner confirmed it. */}
+              {wlt.status === 'active' && wlt.address ? (
                 <p className="mt-3 text-xs font-mono text-muted-foreground break-all">{wlt.address}</p>
-              ) : (
+              ) : wlt.status !== 'failed' && wlt.status !== 'declined' ? (
                 <p className="mt-3 text-xs text-muted-foreground">
                   Address appears once every cosigner confirms.
                 </p>
-              )}
+              ) : null}
               {wlt.failReason && (
                 <p className="mt-2 text-xs text-destructive">{wlt.failReason}</p>
               )}

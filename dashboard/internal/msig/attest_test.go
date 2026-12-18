@@ -16,38 +16,48 @@ import (
 // wire contract: change it and every attestation already in flight stops
 // verifying, so a deliberate edit has to come here first.
 func TestAttestDigestGolden(t *testing.T) {
-	xpubs := []string{"xpubB", "xpubA", "xpubC"}
-	got := AttestRosterMessage("simnet", "00aabbcc", 2, 3, "DsAddr", xpubs)
+	members := []RosterMember{{"xpubB", "uidB"}, {"xpubA", "uidA"}, {"xpubC", "uidC"}}
+	got := AttestRosterMessage("simnet", "00aabbcc", 2, 3, "DsAddr", members)
 	want := strings.Join([]string{
-		"dcrpulse-msig-attest-v1",
+		"dcrpulse-msig-attest-v2",
 		"simnet",
 		"00aabbcc",
 		"2-of-3",
 		"DsAddr",
-		"xpubA", "xpubB", "xpubC",
+		"xpubA uidA", "xpubB uidB", "xpubC uidC",
 	}, "\n")
 	if got != want {
 		t.Fatalf("roster digest drifted:\n got %q\nwant %q", got, want)
 	}
 	// Order of the input must not change the digest: every participant
 	// derives the same string from the same key set.
-	if other := AttestRosterMessage("simnet", "00aabbcc", 2, 3, "DsAddr", []string{"xpubC", "xpubA", "xpubB"}); other != got {
+	reordered := []RosterMember{{"xpubC", "uidC"}, {"xpubA", "uidA"}, {"xpubB", "uidB"}}
+	if other := AttestRosterMessage("simnet", "00aabbcc", 2, 3, "DsAddr", reordered); other != got {
 		t.Fatalf("digest depends on input order")
 	}
-	// The identity tuples are deliberately outside the digest, so nothing a
-	// nick or uid says can ever be laundered into something signed.
-	if strings.Contains(got, "nick") || strings.Contains(got, "uid") {
-		t.Fatalf("digest carries identity claims: %q", got)
+	// Who holds a key is part of what is signed: the same keys under other
+	// holders are a different roster.
+	swapped := []RosterMember{{"xpubA", "uidB"}, {"xpubB", "uidA"}, {"xpubC", "uidC"}}
+	if other := AttestRosterMessage("simnet", "00aabbcc", 2, 3, "DsAddr", swapped); other == got {
+		t.Fatalf("digest ignores who holds which key")
 	}
 
-	pop := AttestPoPMessage("simnet", "00aabbcc", "xpubA")
-	if pop != "dcrpulse-msig-attest-pop-v1\nsimnet\n00aabbcc\nxpubA" {
+	pop := AttestPoPMessage("simnet", "00aabbcc", "uidI", "uidA", "xpubA")
+	if pop != "dcrpulse-msig-attest-pop-v2\nsimnet\n00aabbcc\nuidI\nuidA\nxpubA" {
 		t.Fatalf("proof-of-possession digest drifted: %q", pop)
 	}
-	// The two must never collide, or a proof of possession could be
-	// replayed as a roster commitment.
-	if strings.HasPrefix(pop, attestRosterPrefix+"\n") {
-		t.Fatalf("the two attestation messages share a prefix")
+	invite := AttestInviteMessage("simnet", "00aabbcc", "uidI", "xpubI")
+	if invite != "dcrpulse-msig-attest-invite-v2\nsimnet\n00aabbcc\nuidI\nxpubI" {
+		t.Fatalf("invite digest drifted: %q", invite)
+	}
+	// The three must never collide, or one proof could be replayed as another.
+	for _, s := range []string{pop, invite} {
+		if strings.HasPrefix(s, attestRosterPrefix+"\n") {
+			t.Fatalf("an attestation message shares the roster prefix: %q", s)
+		}
+	}
+	if strings.HasPrefix(pop, attestInvitePrefix+"\n") || strings.HasPrefix(invite, attestPoPPrefix+"\n") {
+		t.Fatalf("the invite and accept proofs share a prefix")
 	}
 }
 

@@ -285,6 +285,10 @@ type WalletRecord struct {
 	CreatedAt     int64   `json:"createdAt"`
 	UpdatedAt     int64   `json:"updatedAt"`
 
+	// OwnUID is this node's Bison Relay identity, signed into its proofs and
+	// the roster. Empty on the manual transport, which has no shared ids.
+	OwnUID string `json:"ownUid,omitempty"`
+
 	Proposals      map[string]*Proposal      `json:"proposals,omitempty"`
 	BroadcastHints map[string]*BroadcastHint `json:"broadcastHints,omitempty"`
 	HintAdmissions map[string][]int64        `json:"hintAdmissions,omitempty"`

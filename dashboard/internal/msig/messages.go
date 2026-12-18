@@ -314,6 +314,14 @@ func ValidateMessage(m *Message) error {
 			if err := validPeerTuples(m.Peers, false); err != nil {
 				return fmt.Errorf("invite: %v", err)
 			}
+			// The initiator's proof that it holds the key it offers and sends
+			// the invite itself. Mandatory, like the accept's.
+			if m.Attest == "" {
+				return fmt.Errorf("invite: missing proof of possession")
+			}
+			if err := validAttestField(m.Attest); err != nil {
+				return fmt.Errorf("invite: %v", err)
+			}
 		} else if !validPubKey(m.PubKey) {
 			return fmt.Errorf("invite: malformed pubkey")
 		}

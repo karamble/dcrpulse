@@ -76,12 +76,28 @@ export const ConfirmRosterCard = ({
         ))}
       </ul>
 
-      {rec.keySetFingerprint && (
-        <p className="text-xs text-muted-foreground">
-          Key set fingerprint{' '}
-          <span className="font-mono text-foreground">{rec.keySetFingerprint}</span>.
-          Every cosigner's screen shows the same value.
-        </p>
+      {rec.keySetFingerprint && rec.keySetFingerprint.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Key set fingerprint</p>
+          <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {rec.keySetFingerprint.map((word, i) => (
+              <li
+                key={`${word}-${i}`}
+                className="flex items-baseline gap-2 px-2 py-1 rounded-md bg-background/40 border border-border/40"
+              >
+                <span className="text-[10px] text-muted-foreground w-4 text-right">{i + 1}</span>
+                <span className="font-mono text-sm">{word}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            These {rec.keySetFingerprint.length} words summarise this exact list of keys and who holds
+            them. They are not a wallet seed and restore nothing, so never type them anywhere.
+            Compare them with every cosigner over a channel you trust, such as a call or in person.
+            Every cosigner's screen must show the same words; if a single word differs, do not
+            confirm.
+          </p>
+        </div>
       )}
 
       {error && <p className="text-xs text-destructive">{error}</p>}

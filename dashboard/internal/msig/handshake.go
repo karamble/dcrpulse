@@ -209,20 +209,37 @@ func inboundInvite(ctx context.Context, m *Manager, msg *Message, frame *Frame, 
 		msigLog.Errorf("open store: %v", err)
 		return
 	}
-	fresh, err := store.MarkProcessed(frame.MID, now)
-	if err != nil {
-		msigLog.Warnf("journal: %v", err)
-		return
-	}
-	if !fresh {
-		return
-	}
+	// An invite is checked before it is journaled, so a forwarded or forged
+	// copy is dropped without using up anything the real invite needs.
 	if msg.Network != network {
 		msigLog.Warnf("dropping cross-network invite from %s (%s)", fromNick, msg.Network)
 		return
 	}
 	if msg.Ver != ProtoHD {
 		msigLog.Warnf("dropping pre-HD invite from %s; the peer must upgrade", fromNick)
+		return
+	}
+	params, err := paramsForNetwork(msg.Network)
+	if err != nil {
+		msigLog.Error(err)
+		return
+	}
+	// The proof names the identity the initiator sends from, so an invite
+	// passed on by anyone else does not verify.
+	inviter := fromUID
+	if imported {
+		inviter = ""
+	}
+	if err := VerifyAttest(msg.Xpub, AttestInviteMessage(msg.Network, msg.TempID, inviter, msg.Xpub), msg.Attest, params); err != nil {
+		msigLog.Warnf("dropping invite from %s: it was not signed by its sender (%v)", fromNick, err)
+		return
+	}
+	fresh, err := store.MarkProcessed(frame.MID, now)
+	if err != nil {
+		msigLog.Warnf("journal: %v", err)
+		return
+	}
+	if !fresh {
 		return
 	}
 	if _, exists := store.Wallet(msg.TempID); exists {
@@ -266,6 +283,12 @@ func inboundHandshake(ctx context.Context, m *Manager, msg *Message, frame *Fram
 	store, rec := m.Route(msg.TempID, match)
 	if rec == nil {
 		msigLog.Warnf("%s frame for unknown round %s from %s, left for catch-up", msg.Type, msg.TempID, fromNick)
+		return
+	}
+	// Only the round's own members are journaled; anyone else's frame is
+	// dropped before it can use up an id.
+	if rec.Role == RoleInitiator && rec.peerByUID(fromUID) == nil {
+		msigLog.Warnf("%s frame for %s from %s, who is not in the round", msg.Type, msg.TempID, fromNick)
 		return
 	}
 	fresh, err := store.MarkProcessed(frame.MID, now)

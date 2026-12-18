@@ -101,7 +101,7 @@ export interface MsigWallet {
   updatedAt: number;
   proposals?: Record<string, MsigProposal>;
   balanceAtoms?: number;
-  keySetFingerprint?: string;
+  keySetFingerprint?: string[];
 }
 
 export interface MsigUTXO {

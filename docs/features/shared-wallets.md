@@ -175,15 +175,14 @@ in strictly ascending string order, which doubles as duplicate
 rejection. The roster's optional `peers` list carries one
 `{uid, nick, xpub}` tuple per invitee so every cosigner learns the full
 membership, not only the initiator it heard the invite from. The
-tuples are initiator-asserted routing hints and never key material:
-funds stay bound to the xpubs and signatures verify per key, so a wrong
-identity mapping cannot redirect a payment. It can still misrepresent
-who is in the wallet, which is why the roster is not enough on its own
-and every participant signs a cosigner attestation before the wallet can
-receive funds (see "Cosigner attestation" below).
-Receivers ignore tuples for keys outside the roster; on the manual
-transport they discard the sender-local ids entirely and mint their
-own. Rosters without the field remain valid (older builds). Schemes are capped at 8 participants - the network itself
+tuples are never key material: funds stay bound to the xpubs and
+signatures verify per key, so a wrong identity mapping cannot redirect
+a payment. On Bison Relay the roster must name exactly one holder for
+every key but the initiator's, and the pairs are part of what every
+participant signs in its cosigner attestation before the wallet can
+receive funds (see "Cosigner attestation" below). On the manual
+transport receivers discard the sender-local ids entirely and mint
+their own. Schemes are capped at 8 participants - the network itself
 allows more, but the serial signing relay becomes impractical first.
 A handshake frame carrying both the historical single-key
 fields and the extended-key fields is invalid - receivers must reject
@@ -199,15 +198,20 @@ The initiator is the hub. Cosigners need a Bison Relay connection to the
 initiator only, not to each other.
 
 1. The initiator creates its dedicated account, records the round and
-   sends `invite` with the account's xpub to each participant. The
-   invite also names who else is being invited, so an invitee can see
-   the membership it is being asked to join.
+   sends `invite` with the account's xpub to each participant, each
+   under its own message id. The invite carries a signature by that key
+   naming the identity it is sent from, so a copy forwarded by anyone
+   else is dropped. It also names who else is being invited, so an
+   invitee can see the membership it is being asked to join.
 2. A participant answers `accept` with its own freshly created account's
    xpub and a signature proving it holds that key, or `decline`. The
-   account is created only on acceptance, so declining costs nothing. An
-   xpub already present in the round fails it: two participants on one
-   key would collapse the threshold. An accept without the proof fails
-   the round rather than settling on a key nobody demonstrably has.
+   proof names the initiator it answers and the participant itself, so
+   an accept relayed by anyone else, or meant for another initiator,
+   fails the round. The account is created only on acceptance, so
+   declining costs nothing. An xpub already present in the round fails
+   it: two participants on one key would collapse the threshold. An
+   accept without the proof fails the round rather than settling on a
+   key nobody demonstrably has.
 3. Once every participant has accepted, the initiator sorts the xpub set
    and derives the wallet id, then stops. Nothing is imported or
    announced until the initiator reviews the cosigners and signs the key
@@ -216,7 +220,9 @@ initiator only, not to each other.
 4. Each cosigner independently verifies the roster: the m, n, network
    and label must match the invite; its own xpub and the initiator's
    must be present; the wallet id must re-derive byte-identically from
-   the xpub set; and the initiator's signature over it must check out.
+   the xpub set; every other key must have exactly one named holder,
+   no identity named twice, and its own key must be named under its own
+   identity; and the initiator's signature over it must check out.
    Any mismatch fails the round permanently. On success it records the
    peer tuples and stops, waiting for its own holder to confirm the
    cosigners and sign, which sends `ready` with that signature.
@@ -239,26 +245,32 @@ ignored rather than allowed to end it.
 Step 2's proof and steps 3 to 5's signatures are the same primitive:
 each participant signs with child (0,0) of its own account xpub, the one
 key every other participant can derive from the roster alone. Signatures
-are dcrwallet `signmessage` compact signatures, so `dcrctl verifymessage`
-checks them out of band. The signed string covers the network, the round,
-the threshold, the derived address and the key set in canonical order.
-The identity tuples are deliberately outside it: signing an
-initiator-asserted claim about who holds a key would launder it into
-something that looks verified.
+are dcrwallet `signmessage` compact signatures for a compressed key, so
+`dcrctl verifymessage` checks them out of band. The signed roster string
+covers the network, the round, the threshold, the derived address and
+each key paired with the Bison Relay identity said to hold it, ordered
+by key. Every member checks the pair naming itself before it signs, so
+in a roster everyone signed, each pairing was confirmed by that key's
+holder. On the manual transport there are no shared identities and the
+pairs carry none; there the person you hand frames to is the identity.
 
 The guarantee is exactly this: **every key in the roster is held by
-someone who signed off on this exact key set.** That closes a roster
-seeded with a key nobody holds, a roster that lifts a third party's
-published xpub without their involvement, a split view where different
-cosigners are shown different key sets, and tampering by a courier or
-relay holding no key in the roster.
+someone who signed off on this exact key set and these holders.** That
+closes a roster seeded with a key nobody holds, a roster that lifts a
+third party's published xpub without their involvement, a split view
+where different cosigners are shown different key sets, and tampering
+or relaying by anyone holding no key in the roster.
 
 It does **not** prove the holders are distinct people, and it does not
 close a roster whose other slots are keys the initiator controls
-outright - those sign happily. Only confirming a cosigner's key with
-that person, over a channel that does not pass through the initiator,
-closes that one. The confirmation step exists to prompt exactly that,
-and the wallet hands out no receive address until it is done.
+outright - those sign happily, under whatever identities the initiator
+names. Only comparing the key-set fingerprint with each cosigner, over a
+channel that does not pass through the initiator, closes that one. The
+fingerprint is 16 words of the PGP word list over the signed roster
+string (128 bits, so no two rosters can be ground to the same words).
+The words are not a seed and restore nothing. The confirmation step
+shows them to prompt exactly that comparison, and the wallet hands out
+no receive address until it is done.
 
 A decline, a cancel or an expiry fails the round. Restarting means a new
 round with a new tempId and a new dedicated account; accounts are never
@@ -420,10 +432,12 @@ protocol state proves the counterpart acted on them.
 
 ## Trust model
 
-On Bison Relay the transport authenticates peers, so the identity
-carries no keys of its own: a frame is accepted only from the round's
-initiator, from a member of the named wallet, or from the cosigner
-currently holding the baton, as the message type requires. On the
+On Bison Relay the transport authenticates peers: a frame is accepted
+only from the round's initiator, from a member of the named wallet, or
+from the cosigner currently holding the baton, as the message type
+requires. Because Bison Relay authenticates who delivered a frame, not
+who wrote it, the handshake's signatures also name the identities
+involved, so a frame passed on by someone else does not verify. On the
 manual transport that sender identity comes from the hand-over itself -
 whoever gave you the blob is who you attribute it to - while everything
 that guards funds stays cryptographic and is verified identically on
