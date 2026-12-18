@@ -55,10 +55,16 @@ func newHDHarness(t *testing.T, names ...string) *hdHarness {
 
 	origCreate, origXpub, origSync, origAccounts := createAccountSeam, accountXpubSeam, syncBranchSeam, accountsSeam
 	origSign, origOwnUID := signMessageSeam, ownUIDSeam
+	origCoinType, origDiscovering := coinTypeSeam, walletDiscoveringSeam
 	t.Cleanup(func() {
 		createAccountSeam, accountXpubSeam, syncBranchSeam, accountsSeam = origCreate, origXpub, origSync, origAccounts
 		signMessageSeam, ownUIDSeam = origSign, origOwnUID
+		coinTypeSeam, walletDiscoveringSeam = origCoinType, origDiscovering
 	})
+	// Every node derives under the same coin type, the one the harness's
+	// key paths use, and none is discovering accounts.
+	coinTypeSeam = func(context.Context) (uint32, error) { return 42, nil }
+	walletDiscoveringSeam = func() bool { return false }
 	// Each node's Bison Relay identity is the uid the harness delivers it by.
 	ownUIDSeam = func(ctx context.Context) (string, error) {
 		return h.current.uid, nil

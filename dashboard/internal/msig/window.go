@@ -15,6 +15,13 @@ import (
 	"decred.org/dcrwallet/v5/wallet/udb"
 )
 
+// Coin type and account discovery seams: until discovery ends the wallet's
+// coin type may still change, and with it every account key.
+var (
+	coinTypeSeam          = services.WalletCoinType
+	walletDiscoveringSeam = services.WalletAccountDiscoveryRunning
+)
+
 // HD wallet seams, mirroring the handshake ones.
 var (
 	createAccountSeam  = services.CreateAccount
@@ -22,7 +29,7 @@ var (
 	syncBranchSeam     = services.SyncAccountAddressIndex
 	signMessageSeam    = services.SignMsigMessage
 	ownUIDSeam         = services.LocalBRUID
-	accountsSeam       = services.FetchAllAccounts
+	accountsSeam       = services.WalletAccounts
 	listUTXOsMultiSeam = func(ctx context.Context, addresses []string) ([]UTXO, error) {
 		rows, err := services.ListSharedUTXOs(ctx, addresses)
 		if err != nil {

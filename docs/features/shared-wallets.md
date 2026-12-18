@@ -408,10 +408,18 @@ this version therefore destroys ladder state - keep backup cards.
 The wallet database holds the imported scripts but cannot enumerate
 them, name cosigners or survive a seed restore, which is why the
 registry exists. A backup card exports one record without device-local
-data, stamped with its `cardVersion` and `derivationScheme`. Restoring
-it proves ownership by extended-key equality - the same seed always
+data or payments, stamped with its `cardVersion` (3), its
+`derivationScheme` and the `coinType` the wallet derived its key under.
+Only a wallet every member confirmed can be exported. A restore first
+checks the card: it refuses while the wallet is still discovering its
+accounts, refuses a card from another coin type (that seed can never
+derive the card's key), and re-verifies every member's signature over
+the card's key set and holders, so a card altered by anyone is refused.
+The restored record's roster digest, and with it the key-set
+fingerprint, is recomputed rather than taken from the card. Restoring
+then proves ownership by extended-key equality - the same seed always
 derives the same account xpub - locating the account by scanning every
-account of the wallet, which survives renames and renumbering. Only when
+seed account of the wallet, which survives renames and renumbering. Only when
 no account matches (a fresh wallet from the same seed) are accounts
 recreated sequentially up to the card's number, which requires the
 wallet passphrase; an xpub mismatch after recreation means the wrong

@@ -17,6 +17,11 @@ import (
 // Creating or accepting therefore needs the wallet passphrase once, to
 // create the dedicated account; declining never does.
 
+// errDiscoveryRunning refuses to create a shared wallet's account while the
+// wallet still discovers its accounts: a new account then would keep the
+// wallet on a coin type its seed would not restore to.
+var errDiscoveryRunning = fmt.Errorf("this wallet is still discovering its accounts; try again once discovery has finished")
+
 // sanitizeAccountName builds the dedicated account's name from the
 // wallet label and round id: unique per round, self-describing, and
 // clear of the reserved names.
@@ -114,6 +119,9 @@ func CreateSharedWalletHD(ctx context.Context, label string, m int, invitees []I
 	if err != nil {
 		return nil, err
 	}
+	if walletDiscoveringSeam() {
+		return nil, errDiscoveryRunning
+	}
 	// On Bison Relay the invite and the roster name this wallet's identity,
 	// so it is read before anything is created.
 	var ownUID string
@@ -193,6 +201,9 @@ func AcceptInviteHD(ctx context.Context, id string, passphrase []byte) error {
 	}
 	if rec.Status != StatusInvited {
 		return fmt.Errorf("this invite can no longer be accepted")
+	}
+	if walletDiscoveringSeam() {
+		return errDiscoveryRunning
 	}
 	var ownUID string
 	if !rec.ManualTransport() {

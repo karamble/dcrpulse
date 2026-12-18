@@ -51,17 +51,20 @@ func Detail(ctx context.Context, id string) (*WalletRecord, string, bool, error)
 // recovers nothing (the roster lives only here), and the xpubs recover
 // nothing without the exact derivation procedure, so the card names its
 // scheme and a restore refuses schemes it does not implement — deriving
-// any other way would rebuild the wrong wallet. Proposals and journals
-// are device-local and deliberately excluded.
+// any other way would rebuild the wrong wallet. Payments and journals
+// are device-local and deliberately excluded. CoinType is the coin type
+// the wallet derived its own key under; a wallet deriving under another
+// one can never reproduce that key.
 type BackupCard struct {
 	CardVersion      int           `json:"cardVersion"`
 	DerivationScheme string        `json:"derivationScheme"`
 	WalletName       string        `json:"walletName"`
 	ExportedAt       int64         `json:"exportedAt"`
+	CoinType         uint32        `json:"coinType"`
 	Record           *WalletRecord `json:"record"`
 }
 
-const backupCardVersion = 2
+const backupCardVersion = 3
 
 // ErrRestoreNeedsPassphrase asks the caller to re-run the restore with
 // the wallet passphrase: the card's dedicated account does not exist yet
@@ -85,14 +88,23 @@ func ExportBackupCard(ctx context.Context, id string) (*BackupCard, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !rec.HD || rec.Address == "" || len(rec.Xpubs) == 0 || rec.OwnHD == nil {
+	// Only a wallet every member confirmed is backed up: its card carries the
+	// signatures a restore checks the key set against.
+	if !rec.HD || rec.Status != StatusActive || rec.Address == "" || len(rec.Xpubs) == 0 ||
+		rec.OwnHD == nil || len(rec.Attests) == 0 {
 		return nil, fmt.Errorf("shared wallet %q has not activated yet; nothing to back up", rec.Label)
 	}
+	coinType, err := coinTypeSeam(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions = nil, nil, nil
 	return &BackupCard{
 		CardVersion:      backupCardVersion,
 		DerivationScheme: DerivationScheme,
 		WalletName:       walletName,
 		ExportedAt:       time.Now().Unix(),
+		CoinType:         coinType,
 		Record:           rec,
 	}, nil
 }
@@ -162,6 +174,25 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	if derived != rec.Address {
 		return nil, fmt.Errorf("the backup roster does not derive its recorded address")
 	}
+	// The wallet's coin type decides which key its seed derives for the
+	// card's account. Refuse before any account is created while it may
+	// still change, or when it is not the card's.
+	if walletDiscoveringSeam() {
+		return nil, fmt.Errorf("this wallet is still discovering its accounts; restore the card once discovery has finished")
+	}
+	coinType, err := coinTypeSeam(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if coinType != card.CoinType {
+		return nil, fmt.Errorf("this backup comes from a wallet deriving its keys under coin type %d, but this wallet derives under coin type %d and its seed can never produce the backup's key; restore the card into a wallet that derives under coin type %d",
+			card.CoinType, coinType, card.CoinType)
+	}
+	// Every member signed this exact key set and these holders. A card whose
+	// roster was altered after the fact carries no valid set for it.
+	if err := VerifyRosterAttests(rec, rec.Attests, params); err != nil {
+		return nil, fmt.Errorf("the backup's key set is not the one its members signed: %v", err)
+	}
 	store, err := manager(network).StoreFor(activeWalletSeam())
 	if err != nil {
 		return nil, err
@@ -195,6 +226,23 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	restored.Status = StatusActive
 	restored.FailReason = ""
 	restored.OwnHD.Account = account
+	// The digest the fingerprint is drawn from, and the signatures shown per
+	// member, come from the verified set, not from the card's own fields.
+	members, err := rosterMembers(restored)
+	if err != nil {
+		return nil, err
+	}
+	restored.RosterDigest = AttestRosterMessage(restored.Network, restored.TempID, restored.M, restored.N, restored.Address, members)
+	restored.OwnAttest = ""
+	if a, ok := attestFor(restored.Attests, restored.OwnHD.Xpub); ok {
+		restored.OwnAttest = a.Sig
+	}
+	for _, p := range restored.Peers {
+		p.AttestSig = ""
+		if a, ok := attestFor(restored.Attests, p.Xpub); ok {
+			p.AttestSig = a.Sig
+		}
+	}
 	// Import everything from scratch; the card's cursors only widen the
 	// window, they are not trusted as import state.
 	if restored.Ext != nil {
@@ -264,6 +312,10 @@ func locateAccountByXpub(ctx context.Context, xpub string) (uint32, error) {
 		return 0, err
 	}
 	for _, a := range accounts {
+		// Only seed accounts prove the key comes from this wallet's seed.
+		if a.AccountNumber >= udb.ImportedAddrAccount {
+			continue
+		}
 		got, err := accountXpubSeam(ctx, a.AccountNumber)
 		if err != nil {
 			continue
@@ -282,11 +334,16 @@ func highestNormalAccount(ctx context.Context) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	highest := uint32(0)
+	highest, seen := uint32(0), false
 	for _, a := range accounts {
-		if a.AccountNumber < 1<<31 && a.AccountNumber > highest {
-			highest = a.AccountNumber
+		if a.AccountNumber < udb.ImportedAddrAccount {
+			seen = true
+			highest = max(highest, a.AccountNumber)
 		}
+	}
+	// A wallet always has account 0, so a list without it is no answer.
+	if !seen {
+		return 0, fmt.Errorf("the wallet listed no accounts")
 	}
 	return highest, nil
 }

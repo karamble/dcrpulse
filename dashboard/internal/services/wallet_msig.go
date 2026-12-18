@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"decred.org/dcrwallet/v5/rpc/walletrpc"
+	"decred.org/dcrwallet/v5/wallet/udb"
 	"github.com/decred/dcrd/dcrutil/v4"
 
 	"dcrpulse/internal/rpc"
+	"dcrpulse/internal/types"
 	"dcrpulse/internal/utils"
 )
 
@@ -296,4 +298,45 @@ func SyncAccountAddressIndex(ctx context.Context, accountName string, branch, in
 	}
 	_, err := rpc.WalletClient.RawRequest(ctx, "accountsyncaddressindex", params)
 	return err
+}
+
+// WalletAccounts lists the wallet's seed accounts through gRPC, failing
+// when the wallet does not answer instead of reporting no accounts. The
+// imported account and xpub-imported accounts are left out: none of them
+// is derived from the seed.
+func WalletAccounts(ctx context.Context) ([]types.AccountInfo, error) {
+	if rpc.WalletGrpcClient == nil {
+		return nil, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	resp, err := rpc.WalletGrpcClient.Accounts(ctx, &walletrpc.AccountsRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("list accounts: %w", err)
+	}
+	out := make([]types.AccountInfo, 0, len(resp.Accounts))
+	for _, a := range resp.Accounts {
+		if a.AccountNumber >= udb.ImportedAddrAccount {
+			continue
+		}
+		out = append(out, types.AccountInfo{AccountName: a.AccountName, AccountNumber: a.AccountNumber})
+	}
+	return out, nil
+}
+
+// WalletCoinType reports the coin type the wallet derives its accounts under.
+func WalletCoinType(ctx context.Context) (uint32, error) {
+	if rpc.WalletGrpcClient == nil {
+		return 0, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	resp, err := rpc.WalletGrpcClient.CoinType(ctx, &walletrpc.CoinTypeRequest{})
+	if err != nil {
+		return 0, fmt.Errorf("read the wallet's coin type: %w", err)
+	}
+	return resp.CoinType, nil
+}
+
+// WalletAccountDiscoveryRunning reports whether the wallet is still
+// discovering its accounts or addresses, while its coin type may still
+// change.
+func WalletAccountDiscoveryRunning() bool {
+	return RestoreDiscoveryActive() || GetSyncSnapshot().Phase == SyncPhaseDiscoverAddresses
 }
