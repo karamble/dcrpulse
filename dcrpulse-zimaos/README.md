@@ -41,6 +41,12 @@ variable other than `$AppID`, and its scripts and health checks use none.
 | 8750 | Agents MCP server, silent until switched on in Settings > MCP |
 | 8751 | Bison Relay MCP bridge, silent until switched on in Bison Relay > Settings > MCP |
 
+## Host names
+
+The dashboard answers to IP addresses and `.local` names. To open it under
+another name, such as `zimaos.lan` from your router, put that name into
+`DASHBOARD_ALLOWED_HOSTS` in the app's settings (comma separated).
+
 ## Store assets
 
 The icon and screenshots come from [`../store-assets/`](../store-assets/).

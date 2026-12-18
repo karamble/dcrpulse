@@ -260,6 +260,9 @@ services:
       - set -a && . /secrets/rpc.env && set +a && exec ./dcrpulse
     environment:
       PORT: "8735"
+      # Extra host names the dashboard answers to, comma separated. IP
+      # addresses and .local names work without it.
+      DASHBOARD_ALLOWED_HOSTS: ""
       # No MCP listener binds until it is switched on in Settings > MCP.
       MCP_ENABLE: "false"
       MCP_BIND: 0.0.0.0
@@ -290,6 +293,11 @@ services:
       - target: 8090
         published: "8750"
         protocol: tcp
+    x-casaos:
+      envs:
+        - container: DASHBOARD_ALLOWED_HOSTS
+          description:
+            en_US: Extra host names the dashboard answers to, comma separated, for example zimaos.lan. IP addresses and .local names work without it.
     volumes:
       - type: bind
         source: /DATA/AppData/$AppID
