@@ -24,6 +24,7 @@ import (
 	"dcrpulse/internal/types"
 	"dcrpulse/internal/utils"
 
+	walletjson "decred.org/dcrwallet/v5/rpc/jsonrpc/types"
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"decred.org/dcrwallet/v5/wallet"
 	"github.com/decred/dcrd/chaincfg/chainhash"
@@ -39,8 +40,14 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, walletStatusTimeout)
 	defer cancel()
 
-	// getinfo also serves as a "wallet is loaded" probe.
-	walletInfo, err := rpc.WalletClient.GetInfo(ctx)
+	// getinfo also serves as a "wallet is loaded" probe. It is read as
+	// dcrwallet's own result: while dcrwallet runs against dcrd, its "version"
+	// field holds dcrd's version and the wallet's own is in "walletversion".
+	var walletInfo walletjson.InfoResult
+	raw, err := rpc.WalletClient.RawRequest(ctx, "getinfo", nil)
+	if err == nil {
+		err = json.Unmarshal(raw, &walletInfo)
+	}
 	if err != nil {
 		return &types.WalletStatus{
 			Status:      "no_wallet",
@@ -127,9 +134,9 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 		syncProgress = 0
 	}
 
-	major := walletInfo.Version / 1000000
-	minor := (walletInfo.Version / 10000) % 100
-	patch := (walletInfo.Version / 100) % 100
+	major := walletInfo.WalletVersion / 1000000
+	minor := (walletInfo.WalletVersion / 10000) % 100
+	patch := (walletInfo.WalletVersion / 100) % 100
 
 	return &types.WalletStatus{
 		Status:           status,

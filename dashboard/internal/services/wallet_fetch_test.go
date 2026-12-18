@@ -123,3 +123,40 @@ func TestDashboardDataReportsACutShortFetch(t *testing.T) {
 		t.Fatal("Accounts is nil; the JSON would say null instead of []")
 	}
 }
+
+// Against a dcrd link, dcrwallet's getinfo puts dcrd's version in "version"
+// and its own in "walletversion"; the status must show the wallet's own.
+func TestFetchWalletStatusShowsTheWalletsOwnVersion(t *testing.T) {
+	withDcrdClient(t, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string          `json:"method"`
+			ID     json.RawMessage `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method != "getinfo" {
+			rpcError(w, req.ID)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"result":{"version":2020000,"walletversion":2010700},"error":null,"id":%s}`, req.ID)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := rpcclient.New(&rpcclient.ConnConfig{
+		Host: strings.TrimPrefix(srv.URL, "http://"), User: "u", Pass: "p",
+		HTTPPostMode: true, DisableTLS: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	withWalletClient(t, c)
+
+	st, err := FetchWalletStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != "v2.1.7" {
+		t.Fatalf("Version = %q, want the wallet's own v2.1.7", st.Version)
+	}
+}
