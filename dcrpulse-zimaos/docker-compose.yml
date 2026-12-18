@@ -48,6 +48,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-dcrd:sha-e9f7870@sha256:e54aaecf9461e16eafb23fcb8154974c1141361df26fbf65ed92a3d3cd374aac
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 5m
     entrypoint:
       - /bin/sh
@@ -92,6 +94,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-dcrwallet:sha-e9f7870@sha256:0edd3d12f445ac18ff564567a3833a16a39387674b031aad44616b27f4681480
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 1m
     entrypoint:
       - /bin/sh
@@ -133,6 +137,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-dcrlnd:sha-e9f7870@sha256:d2bc4f792dbf384af333b89b3bcbb9ea66d815661c9355c75a75c90b8affcfe4
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 1m
     environment:
       DCRWALLET_HOST: dcrwallet
@@ -174,6 +180,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-brclientd:sha-e9f7870@sha256:818659d1bc5914f865b4c04e101b5a4fbf2f5a26fe9771b5c1ee1f8534919e2c
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 1m
     environment:
       TOR_PROXY_IP: tor
@@ -207,6 +215,8 @@ services:
     hostname: dcrdex
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 1m
     entrypoint:
       - /bin/sh
@@ -241,6 +251,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-dashboard:sha-e9f7870@sha256:183d593dcb1e0db9ff1f2816e09250eed85bea390871461f2095e33764c26c6a
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     stop_grace_period: 90s
     entrypoint:
       - /bin/sh
@@ -309,6 +321,8 @@ services:
     image: ghcr.io/karamble/dcrpulse-tor:sha-e9f7870@sha256:bcc7a1c72084cd59d8debde635b8e58955af0dbf5b33f5678d0d54957a05d951
     user: "1000:1000"
     restart: unless-stopped
+    networks:
+      - dcrpulse
     environment:
       HOME: /tmp
     volumes:
@@ -322,6 +336,12 @@ services:
         condition: service_started
       dcrlnd:
         condition: service_started
+
+# Without a network of its own ZimaOS starts the containers on Docker's default
+# bridge, where they cannot find each other by service name.
+networks:
+  dcrpulse:
+    driver: bridge
 
 x-casaos:
   id: org.decredcommunity.dcrpulse
