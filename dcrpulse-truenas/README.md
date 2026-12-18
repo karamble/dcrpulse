@@ -53,8 +53,9 @@ The TrueNAS UI exposes:
 - **Wallet address gap limit** – default `20`, dcrwallet's own.
 - **Transaction index** (`--txindex`) – on by default, required for the block explorer.
 - **Lightning testnet** toggle.
-- **Web UI port** (default `8080`) and **dcrd P2P port** (default `9108`).
-- **Agents MCP port** (default `8090`) and **Bison Relay MCP bridge port** (default `8891`).
+- **Web UI port** (default `30735`) and **dcrd P2P port** (default `9108`, Decred's
+  standard peer port).
+- **Agents MCP port** (default `30750`) and **Bison Relay MCP bridge port** (default `30751`).
   Both are published, but nothing listens on them until MCP is switched on in the
   dashboard.
 - **Storage** – six datasets (blockchain+wallet data, dcrlnd, brclientd, dcrdex,
