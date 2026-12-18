@@ -266,7 +266,7 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	if scanFrom < 0 {
 		scanFrom = 0
 	}
-	rescanSeam(scanFrom)
+	requestRescan(store, restored.TempID, scanFrom)
 	out, _ := store.Wallet(restored.TempID)
 	return out, nil
 }

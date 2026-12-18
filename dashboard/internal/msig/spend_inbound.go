@@ -157,7 +157,7 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 			if from < 0 {
 				from = 0
 			}
-			rescanSeam(from)
+			requestRescan(store, rec.TempID, from)
 			if fresh, ok := store.Wallet(rec.TempID); ok {
 				rec = fresh
 			}

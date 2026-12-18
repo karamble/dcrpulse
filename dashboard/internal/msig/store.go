@@ -296,9 +296,20 @@ type WalletRecord struct {
 	// the roster. Empty on the manual transport, which has no shared ids.
 	OwnUID string `json:"ownUid,omitempty"`
 
+	// PendingRescan is a wallet rescan this shared wallet still needs; it
+	// stays until a pass that started after the request ran to its end.
+	PendingRescan *RescanRequest `json:"pendingRescan,omitempty"`
+
 	Proposals      map[string]*Proposal      `json:"proposals,omitempty"`
 	BroadcastHints map[string]*BroadcastHint `json:"broadcastHints,omitempty"`
 	HintAdmissions map[string][]int64        `json:"hintAdmissions,omitempty"`
+}
+
+// RescanRequest is a wallet rescan from From that a shared wallet needs,
+// asked for at RequestedAt (unix nanoseconds).
+type RescanRequest struct {
+	From        int64 `json:"from"`
+	RequestedAt int64 `json:"requestedAt"`
 }
 
 // Terminal reports whether the record can never progress again.
@@ -469,6 +480,10 @@ func cloneRecord(r *WalletRecord) *WalletRecord {
 	if r.Int != nil {
 		ic := *r.Int
 		c.Int = &ic
+	}
+	if r.PendingRescan != nil {
+		pc := *r.PendingRescan
+		c.PendingRescan = &pc
 	}
 	if r.Proposals != nil {
 		c.Proposals = make(map[string]*Proposal, len(r.Proposals))

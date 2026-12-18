@@ -199,6 +199,7 @@ func runSweep(ctx context.Context) {
 			msigLog.Warnf("prune journal: %v", err)
 		}
 		sweepProposals(sctx, s)
+		settleRescans(sctx, s, now)
 	}
 	ResumePending(sctx)
 	catchUpKnownPeers(sctx, m)

@@ -340,3 +340,31 @@ func WalletCoinType(ctx context.Context) (uint32, error) {
 func WalletAccountDiscoveryRunning() bool {
 	return RestoreDiscoveryActive() || GetSyncSnapshot().Phase == SyncPhaseDiscoverAddresses
 }
+
+// AddressesReceived reports which of the given addresses ever received
+// anything, spent or not, from the wallet's own transaction history
+// (getreceivedbyaddress counts every credit the wallet recorded).
+func AddressesReceived(ctx context.Context, addrs []string) (map[string]bool, error) {
+	if rpc.WalletClient == nil {
+		return nil, fmt.Errorf("wallet RPC client not initialized")
+	}
+	used := make(map[string]bool)
+	for _, a := range addrs {
+		addr, err := json.Marshal(a)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := rpc.WalletClient.RawRequest(ctx, "getreceivedbyaddress", []json.RawMessage{addr, json.RawMessage("0")})
+		if err != nil {
+			return nil, fmt.Errorf("received by %s: %w", a, err)
+		}
+		var amount float64
+		if err := json.Unmarshal(raw, &amount); err != nil {
+			return nil, fmt.Errorf("received by %s: %w", a, err)
+		}
+		if amount > 0 {
+			used[a] = true
+		}
+	}
+	return used, nil
+}

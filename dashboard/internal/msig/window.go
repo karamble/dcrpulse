@@ -453,23 +453,7 @@ func observeUsage(ctx context.Context, store *Store, rec *WalletRecord, utxos []
 	}
 	prevExtImported := cursorValue(rec.Ext).ImportedThrough
 	prevIntImported := cursorValue(rec.Int).ImportedThrough
-	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
-		ec := cursorFor(r, BranchExternal)
-		if ec.LastUsed < extUsed {
-			ec.LastUsed = extUsed
-		}
-		if ec.Next < extUsed {
-			ec.Next = extUsed
-		}
-		ic := cursorFor(r, BranchInternal)
-		if ic.LastUsed < intUsed {
-			ic.LastUsed = intUsed
-		}
-		if ic.Next < intUsed {
-			ic.Next = intUsed
-		}
-		return nil
-	}); err != nil {
+	if err := markUsed(store, rec.TempID, extUsed, intUsed); err != nil {
 		return
 	}
 	if _, err := ensureWindowImported(ctx, store, rec.TempID); err != nil {
@@ -485,7 +469,7 @@ func observeUsage(ctx context.Context, store *Store, rec *WalletRecord, utxos []
 			from = 0
 		}
 		msigLog.Warnf("%q used indices beyond the imported window; rescanning from %d", rec.Label, from)
-		rescanSeam(from)
+		requestRescan(store, rec.TempID, from)
 	}
 }
 

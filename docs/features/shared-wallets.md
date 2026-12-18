@@ -237,7 +237,10 @@ initiator only, not to each other.
    itself, so a cosigner takes it from any member of the round, and each
    cosigner that turns active passes it on to the other cosigners: an
    initiator that withholds it from one member cannot strand that
-   member.
+   member. A cosigner records the chain height at which it verified the
+   roster as the wallet's creation height - no address exists before
+   every member confirmed - and rescans from there when it activates,
+   so funds paid in between are found.
 
 A cosigner that has verified a roster holds that roster. It accepts a
 byte-identical one again purely to fill in missing peer identities and,
@@ -386,10 +389,13 @@ only signature scripts may differ between hops.
   membership is per wallet. Frames addressed to a record whose wallet is
   not active are persisted and surfaced as "switch to that wallet";
   steps that need wallet keys - activation, ladder imports, window
-  top-ups - resume automatically after the switch. Frames a wallet sends
-  while it is not active wait in its outbox, and the signing deadlines
-  of its payments do not run out, until it is active again: only the
-  active wallet's Bison Relay identity is online.
+  top-ups - resume automatically after the switch. A rescan a shared
+  wallet needs is recorded until a rescan that started after the request
+  has run to its end, so one lost to a restart or an error is asked for
+  again; a request made while another rescan runs always gets its own
+  pass. Frames a wallet sends while it is not active wait in its outbox,
+  and the signing deadlines of its payments do not run out, until it is
+  active again: only the active wallet's Bison Relay identity is online.
 - A contact may hold at most 3 open invites to a wallet, and a wallet at
   most 20 in total; further invites are dropped. An invite that was
   never accepted is deleted 7 days after it ended, declined, cancelled
@@ -426,7 +432,10 @@ wallet passphrase; an xpub mismatch after recreation means the wrong
 seed and fails the restore. The ladder windows are then re-imported and
 one deferred rescan bounded by the recorded creation height recovers the
 history. Cursors on a stale card only widen the initial window; later
-usage is rediscovered from the chain.
+usage is rediscovered from the chain: once the rescan has run, every
+address the wallet saw paid, spent or not (dcrwallet's own history,
+`getreceivedbyaddress`), counts as used, the window grows a gap past
+the last one, and a further rescan follows until a full gap is unused.
 
 Sequential recreation is bounded by dcrwallet's unused-account gap
 limit: the wallet refuses a new account while the last 10 accounts have

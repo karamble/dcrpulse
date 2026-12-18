@@ -47,7 +47,10 @@ func startRescanViaGrpc(beginHeight int32) {
 		return
 	}
 	for {
-		rescanStream(beginHeight)
+		started := time.Now()
+		if rescanStream(beginHeight) {
+			services.RecordRescanCompleted(int64(beginHeight), started)
+		}
 		next, again := services.EndRescan()
 		if !again {
 			return
@@ -56,11 +59,12 @@ func startRescanViaGrpc(beginHeight int32) {
 	}
 }
 
-// rescanStream initiates a blockchain rescan using gRPC and broadcasts progress
-func rescanStream(beginHeight int32) {
+// rescanStream initiates a blockchain rescan using gRPC and broadcasts progress.
+// It reports whether the rescan ran to its end.
+func rescanStream(beginHeight int32) bool {
 	if rpc.WalletGrpcClient == nil {
 		wlltLog.Error("Cannot start gRPC rescan: gRPC client not initialized")
-		return
+		return false
 	}
 
 	ctx := context.Background()
@@ -71,8 +75,9 @@ func rescanStream(beginHeight int32) {
 	stream, err := rpc.WalletGrpcClient.Rescan(ctx, req)
 	if err != nil {
 		wlltLog.Errorf("Failed to start gRPC rescan: %v", err)
-		return
+		return false
 	}
+	completed := false
 
 	wlltLog.Info("gRPC rescan stream started - broadcasting progress updates")
 
@@ -81,6 +86,7 @@ func rescanStream(beginHeight int32) {
 		update, err := stream.Recv()
 		if err == io.EOF {
 			wlltLog.Info("gRPC rescan stream completed")
+			completed = true
 			break
 		}
 		if err != nil {
@@ -97,6 +103,7 @@ func rescanStream(beginHeight int32) {
 
 	services.MarkRescanFinished()
 	wlltLog.Info("Rescan completed - all transactions imported")
+	return completed
 }
 
 // Pending rescan tracking is now in services package

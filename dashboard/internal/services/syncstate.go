@@ -233,8 +233,9 @@ var (
 )
 
 // BeginRescan reserves the single rescan slot. Returns true if the caller should
-// run a rescan now, false if one is already in flight (the request is coalesced;
-// a lower begin height is remembered for one follow-up pass).
+// run a rescan now, false if one is already in flight. A request made while one
+// runs always gets one follow-up pass, from the lowest height asked for: the
+// running pass may already be past where newly watched addresses need it.
 func BeginRescan(from int64) bool {
 	if from < 0 {
 		from = 0
@@ -242,13 +243,55 @@ func BeginRescan(from int64) bool {
 	rescanRunMu.Lock()
 	defer rescanRunMu.Unlock()
 	if rescanBusy {
-		if from < rescanFrom && (!rescanQueued || from < rescanNext) {
+		if !rescanQueued || from < rescanNext {
 			rescanQueued, rescanNext = true, from
 		}
 		return false
 	}
 	rescanBusy, rescanFrom = true, from
 	return true
+}
+
+// RescanBusy reports whether a rescan is running.
+func RescanBusy() bool {
+	rescanRunMu.Lock()
+	defer rescanRunMu.Unlock()
+	return rescanBusy
+}
+
+// rescanPass is one rescan that ran to its end.
+type rescanPass struct {
+	from      int64
+	startedAt time.Time
+}
+
+// rescanDone keeps the most recent completed passes, newest last.
+var rescanDone []rescanPass
+
+const rescanDoneKept = 32
+
+// RecordRescanCompleted notes a rescan pass that ran to its end.
+func RecordRescanCompleted(from int64, startedAt time.Time) {
+	rescanRunMu.Lock()
+	defer rescanRunMu.Unlock()
+	rescanDone = append(rescanDone, rescanPass{from: from, startedAt: startedAt})
+	if len(rescanDone) > rescanDoneKept {
+		rescanDone = rescanDone[len(rescanDone)-rescanDoneKept:]
+	}
+}
+
+// RescanCoveredSince reports whether a pass that started after since, from
+// height from or lower, ran to its end: everything watched by since was
+// then scanned from there.
+func RescanCoveredSince(from int64, since time.Time) bool {
+	rescanRunMu.Lock()
+	defer rescanRunMu.Unlock()
+	for _, p := range rescanDone {
+		if p.startedAt.After(since) && p.from <= from {
+			return true
+		}
+	}
+	return false
 }
 
 // EndRescan releases the slot. If a lower begin height was requested while the

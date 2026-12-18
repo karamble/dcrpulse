@@ -586,10 +586,18 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 		fail(fmt.Sprintf("the initiator's signature over this roster is not valid: %v", err))
 		return
 	}
+	// The wallet's history starts here at the latest: no address can be
+	// handed out before this member confirms, which comes after this.
+	tip, err := tipHeightSeam(ctx)
+	if err != nil {
+		msigLog.Warnf("roster for %q held back: read the chain tip: %v", rec.Label, err)
+		return
+	}
 	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
 		if r.Status != StatusAccepted || r.Role != RoleCosigner || r.InitiatorUID != fromUID {
 			return fmt.Errorf("round no longer accepts a first roster")
 		}
+		r.CreatedHeight = tip
 		// Attestations belong to a key set, so writing one clears them. The
 		// switch above means this only ever runs on a record that has none;
 		// keeping it here puts the invariant where the write is rather than
@@ -887,7 +895,11 @@ func completeCosignerImportHD(ctx context.Context, store *Store, tempID string) 
 		return
 	}
 	err = store.UpdateWallet(tempID, func(r *WalletRecord) error {
-		r.CreatedHeight = tip
+		// The height taken when the roster verified stays: funds may have
+		// arrived since, and the scan below has to start before them.
+		if r.CreatedHeight == 0 {
+			r.CreatedHeight = tip
+		}
 		r.Status = StatusActive
 		return nil
 	})
@@ -896,6 +908,9 @@ func completeCosignerImportHD(ctx context.Context, store *Store, tempID string) 
 		return
 	}
 	rec, _ = store.Wallet(tempID)
+	// The ladder was imported only now, after the initiator may already have
+	// handed out addresses and been paid; scan from the roster's height.
+	requestRescan(store, tempID, rec.CreatedHeight-1)
 	// No ready is sent here: ConfirmRoster already sent it, carrying the
 	// signature that made this import possible in the first place. A lost
 	// ready is recovered by the roster re-announce, which answers with the
