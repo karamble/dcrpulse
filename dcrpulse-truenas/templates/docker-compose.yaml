@@ -32,9 +32,11 @@
   "--rpccert=" ~ values.consts.dcrd_rpc_cert,
   "--rpckey=" ~ values.consts.dcrd_rpc_key,
 ]) %}
+{# In SPV mode dcrd is deliberately not running, which is healthy too. #}
 {% do dcrd.healthcheck.set_custom_test([
   "CMD-SHELL",
-  "echo | timeout 5 openssl s_client -connect 127.0.0.1:" ~ values.consts.dcrd_rpc_port ~
+  "grep -q '.spv.:true' /app-data/dcrd/control-state.json 2>/dev/null && exit 0;" ~
+  " echo | timeout 5 openssl s_client -connect 127.0.0.1:" ~ values.consts.dcrd_rpc_port ~
   " -quiet -verify_quiet >/dev/null 2>&1 && exit 0;" ~
   " tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE" ~
   " 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters'" ~
@@ -82,8 +84,12 @@
    the shared volume by the dcrwallet entrypoint (which always starts first). #}
 {% do dcrlnd.add_storage(values.consts.app_data_dir, data_ro) %}
 {% do dcrlnd.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
+{% do dcrlnd.add_storage(values.consts.tor_mount_dir, tor_ro) %}
 {% do dcrlnd.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
 {% do perms.add_or_skip_action("dcrlnd", values.storage.dcrlnd, perms_config) %}
+{# Tor starts after the two daemons whose onion services it hosts. #}
+{% do tor.depends.add_dependency(values.consts.dcrd_container_name, "service_started") %}
+{% do tor.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
 
 {# ============================== brclientd (Bison Relay) ============================== #}
 {% set brclientd = tpl.add_container(values.consts.brclientd_container_name, "brclientd_image") %}
@@ -96,6 +102,8 @@
 {% do brclientd.add_storage(values.consts.app_data_dir, data_ro) %}
 {% do brclientd.add_storage(values.consts.dcrlnd_dir, dcrlnd_ro) %}
 {% do brclientd.add_storage(values.consts.brclientd_dir, values.storage.brclientd) %}
+{# The Bison Relay MCP bridge binds only while it is enabled in Bison Relay > Settings > MCP. #}
+{% do brclientd.add_port(values.network.mcp_bridge_port, {"container_port": values.consts.mcp_bridge_port}) %}
 {% do brclientd.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
 {% do perms.add_or_skip_action("brclientd", values.storage.brclientd, perms_config) %}
 
@@ -122,6 +130,9 @@
 {% do dashboard.set_grace_period(90) %}
 {% do dashboard.healthcheck.disable() %}
 {% do dashboard.environment.add_env("PORT", values.consts.dashboard_port) %}
+{% do dashboard.environment.add_env("MCP_ENABLE", "false") %}
+{% do dashboard.environment.add_env("MCP_BIND", "0.0.0.0") %}
+{% do dashboard.environment.add_env("MCP_PORT", values.consts.mcp_agents_port) %}
 {% do dashboard.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dashboard.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {% do dashboard.environment.add_env("TOR_CONTROL_PORT", values.consts.tor_control_port) %}
@@ -138,8 +149,6 @@
 {% do dashboard.environment.add_env("DCRWALLET_RPC_CERT", values.consts.dcrd_rpc_cert) %}
 {% do dashboard.environment.add_env("DCRLND_HOST", values.consts.dcrlnd_container_name) %}
 {% do dashboard.environment.add_env("DCRLND_GRPC_PORT", values.consts.dcrlnd_grpc_port) %}
-{% do dashboard.environment.add_env("DCRLND_TLS_CERT", values.consts.dcrlnd_tls_cert) %}
-{% do dashboard.environment.add_env("DCRLND_MACAROON", values.consts.dcrlnd_macaroon) %}
 {% do dashboard.environment.add_env("BRCLIENTD_HOST", values.consts.brclientd_container_name) %}
 {% do dashboard.environment.add_env("BRCLIENTD_PORT", values.consts.brclientd_port) %}
 {% do dashboard.environment.add_env("BRCLIENTD_STATUS_PORT", values.consts.brclientd_status_port) %}
@@ -148,9 +157,7 @@
 {% do dashboard.environment.add_env("DCRDEX_RPC_PORT", values.consts.dcrdex_rpc_port) %}
 {% do dashboard.environment.add_env("DCRDEX_RPC_USER", values.decred.rpc_user) %}
 {% do dashboard.environment.add_env("DCRDEX_RPC_PASS", values.decred.rpc_password) %}
-{% do dashboard.environment.add_env("DCRDEX_RPC_CERT", values.consts.dcrdex_rpc_cert) %}
 {% do dashboard.environment.add_env("DCRDEX_WS_PORT", values.consts.dcrdex_ws_port) %}
-{% do dashboard.environment.add_env("DCRDEX_WS_CERT", values.consts.dcrdex_ws_cert) %}
 {% do dashboard.add_storage(values.consts.app_data_dir, values.storage.data) %}
 {% do dashboard.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
 {% do dashboard.add_storage(values.consts.brclientd_dir, brclientd_ro) %}
@@ -158,6 +165,8 @@
 {% do dashboard.add_storage(values.consts.dashboard_data_dir, values.storage.dashboard) %}
 {% do dashboard.add_storage(values.consts.tor_mount_dir, tor_ro) %}
 {% do dashboard.add_port(values.network.web_port, {"container_port": values.consts.dashboard_port}) %}
+{# The agents MCP server: no listener binds until it is switched on in Settings > MCP. #}
+{% do dashboard.add_port(values.network.mcp_agents_port, {"container_port": values.consts.mcp_agents_port}) %}
 {% do dashboard.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
 {% do dashboard.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
 {# Listed so compose stops the dashboard, and with it the wallet work it runs, before these daemons. #}
@@ -180,7 +189,8 @@
 
 {# ============================== Portal / notes ============================== #}
 {% do tpl.portals.add(values.network.web_port, {"name": "Web UI", "scheme": "http", "path": "/"}) %}
-{% do tpl.notes.add_info("The initial blockchain sync takes several hours and needs roughly 15GB+ of disk space. Progress is visible on the dashboard.") %}
+{% do tpl.notes.add_info("The initial blockchain sync takes several hours and needs around 30 GB of disk space. Progress is visible on the dashboard.") %}
 {% do tpl.notes.add_info("No wallet exists after install - create or restore one from the dashboard web UI. Lightning, DCRDEX and Bison Relay stay idle until you set them up there.") %}
+{% do tpl.notes.add_info("The two MCP ports stay silent until MCP is switched on in the dashboard (Settings > MCP, and Bison Relay > Settings > MCP for the bridge).") %}
 
 {{ tpl.render() | tojson }}

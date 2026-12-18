@@ -7,7 +7,7 @@ TZ: UTC
 decred:
   rpc_user: decred
   rpc_password: decredtestpass
-  gap_limit: 400
+  gap_limit: 20
   txindex_enabled: true
   ln_testnet: false
 
@@ -18,6 +18,12 @@ network:
   p2p_port:
     bind_mode: published
     port_number: 39108
+  mcp_agents_port:
+    bind_mode: published
+    port_number: 38090
+  mcp_bridge_port:
+    bind_mode: published
+    port_number: 38891
 
 ix_volumes:
   data: /opt/tests/mnt/data

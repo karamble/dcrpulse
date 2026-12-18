@@ -53,13 +53,14 @@ questions:
         - variable: gap_limit
           label: Wallet Address Gap Limit
           description: |
-            Number of consecutive unused addresses the wallet monitors during discovery.
-            Higher values find funds at higher address indices at the cost of more memory
-            and longer rescans. Common values: 100 (fast), 400 (recommended), 1000 (thorough).
+            How many consecutive unused addresses the wallet watches and will hand out.
+            20 is dcrwallet's own default and what Decrediton ships. For a restored wallet
+            with funds at higher address indices, run Settings > Wallet > Address discovery
+            with a larger one-shot gap instead of raising this.
           schema:
             type: int
             required: true
-            default: 400
+            default: 20
             min: 1
         - variable: txindex_enabled
           label: Enable Transaction Index
@@ -160,6 +161,102 @@ questions:
                 schema:
                   type: int
                   default: 9108
+                  min: 1
+                  max: 65535
+                  required: true
+              - variable: host_ips
+                label: Host IPs
+                description: IPs on the host to bind this port
+                schema:
+                  type: list
+                  show_if: [["bind_mode", "=", "published"]]
+                  default: []
+                  items:
+                    - variable: host_ip
+                      label: Host IP
+                      schema:
+                        type: string
+                        required: true
+                        $ref:
+                          - definitions/node_bind_ip
+        - variable: mcp_agents_port
+          label: Agents MCP Port
+          description: |
+            The port for the dashboard's MCP server for AI agents. Nothing listens on it
+            until the server is switched on in the dashboard under Settings > MCP.
+          schema:
+            type: dict
+            attrs:
+              - variable: bind_mode
+                label: Port Bind Mode
+                description: |
+                  The port bind mode.</br>
+                  - Publish: The port will be published on the host for external access.</br>
+                  - Expose: The port will be exposed for inter-container communication.</br>
+                  - None: The port will not be exposed or published.
+                schema:
+                  type: string
+                  default: "published"
+                  enum:
+                    - value: "published"
+                      description: Publish port on the host for external access
+                    - value: "exposed"
+                      description: Expose port for inter-container communication
+                    - value: ""
+                      description: None
+              - variable: port_number
+                label: Port Number
+                schema:
+                  type: int
+                  default: 8090
+                  min: 1
+                  max: 65535
+                  required: true
+              - variable: host_ips
+                label: Host IPs
+                description: IPs on the host to bind this port
+                schema:
+                  type: list
+                  show_if: [["bind_mode", "=", "published"]]
+                  default: []
+                  items:
+                    - variable: host_ip
+                      label: Host IP
+                      schema:
+                        type: string
+                        required: true
+                        $ref:
+                          - definitions/node_bind_ip
+        - variable: mcp_bridge_port
+          label: Bison Relay MCP Bridge Port
+          description: |
+            The port for the Bison Relay MCP bridge. Nothing listens on it until the bridge
+            is switched on in the dashboard under Bison Relay > Settings > MCP.
+          schema:
+            type: dict
+            attrs:
+              - variable: bind_mode
+                label: Port Bind Mode
+                description: |
+                  The port bind mode.</br>
+                  - Publish: The port will be published on the host for external access.</br>
+                  - Expose: The port will be exposed for inter-container communication.</br>
+                  - None: The port will not be exposed or published.
+                schema:
+                  type: string
+                  default: "published"
+                  enum:
+                    - value: "published"
+                      description: Publish port on the host for external access
+                    - value: "exposed"
+                      description: Expose port for inter-container communication
+                    - value: ""
+                      description: None
+              - variable: port_number
+                label: Port Number
+                schema:
+                  type: int
+                  default: 8891
                   min: 1
                   max: 65535
                   required: true
