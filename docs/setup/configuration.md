@@ -346,7 +346,7 @@ Access the UI at `http://127.0.0.1:8080` on the machine running the stack.
 Set `DASHBOARD_HOST_BIND=0.0.0.0` to reach the dashboard from another device, but enable the app password first: the API drives the wallet, speaks plain HTTP, and has no other gate. An SSH tunnel or a TLS reverse proxy is the better answer. The dashboard logs a warning at startup when it is published beyond loopback with no password set.
 
 ### `DASHBOARD_ALLOWED_HOSTS`
-**Description**: Extra host names the dashboard answers to, comma separated. It already answers to IP addresses, `localhost`, single-label names (container and compose service names) and `.local`/`.onion` names, which covers direct, LAN, Umbrel and CasaOS access. A public domain has to be named here, otherwise the request is refused with `403 host not served by this dashboard`.
+**Description**: Extra host names the dashboard answers to, comma separated. It already answers to IP addresses, `localhost`, single-label names (container and compose service names) and `.local`/`.onion` names, which covers direct, LAN, Umbrel, ZimaOS and TrueNAS access. A public domain has to be named here, otherwise the request is refused with `403 host not served by this dashboard`.
 
 **Default**: unset
 
@@ -444,7 +444,7 @@ Every service resolves to a published image, so an unedited checkout pulls all s
 Run `docker compose pull` before `up` to move a `latest` deployment forward; compose keeps the image it already has otherwise. Building a service yourself overwrites the tag it resolves to here, so set the tag first (for example `BRCLIENTD_IMAGE_TAG=dev`) to keep a local build separate from the published image.
 
 ### `APP_DATA_DIR`
-**Description**: Location of the shared application-data volume. For app-store integrations (Umbrel, Start9, CasaOS) this can point at a managed path.
+**Description**: Location of the shared application-data volume. For app-store integrations (Umbrel, ZimaOS, TrueNAS) this can point at a managed path.
 
 **Default**: empty / `app-data`, which maps to the Docker named volume `dcrpulse_app-data`.
 

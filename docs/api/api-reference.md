@@ -12,7 +12,7 @@ The frontend and the API are served by the same Go process, so the API is same-o
 /api
 ```
 
-In local development the dashboard listens on `http://localhost:8080` by default (override with the `PORT` environment variable), so the absolute base URL is `http://localhost:8080/api`. In a packaged deployment (Umbrel, CasaOS, or a reverse proxy) the host and scheme are whatever the proxy exposes; set `TRUSTED_PROXY=true` so the backend honors `X-Forwarded-Host` / `X-Forwarded-Proto` when validating same-origin requests.
+In local development the dashboard listens on `http://localhost:8080` by default (override with the `PORT` environment variable), so the absolute base URL is `http://localhost:8080/api`. In a packaged deployment (Umbrel, ZimaOS, TrueNAS, or a reverse proxy) the host and scheme are whatever the proxy exposes; set `TRUSTED_PROXY=true` so the backend honors `X-Forwarded-Host` / `X-Forwarded-Proto` when validating same-origin requests.
 
 The backend also requires RPC credentials to reach the underlying daemons (`dcrd`, `dcrwallet`, and, when enabled, `dcrlnd`, `brclientd`, and `dcrdex`); these are configured via environment variables, never exposed to the frontend.
 
@@ -1622,7 +1622,7 @@ Most endpoints are not rate limited (the dashboard is single-user). A token-buck
 - **Credentials stay server-side.** RPC credentials for the daemons are read from environment variables and never exposed to the frontend.
 
 ### Deployment notes
-- Behind a reverse proxy (Umbrel, CasaOS), set `TRUSTED_PROXY=true` so `X-Forwarded-Host` / `X-Forwarded-Proto` are honored for the same-origin check and for secure-cookie detection.
+- Behind a reverse proxy (Umbrel), set `TRUSTED_PROXY=true` so `X-Forwarded-Host` / `X-Forwarded-Proto` are honored for the same-origin check and for secure-cookie detection.
 - Terminate TLS at the proxy so session cookies are issued with the `Secure` flag.
 - Enable the app-password gate if the dashboard is reachable beyond localhost.
 

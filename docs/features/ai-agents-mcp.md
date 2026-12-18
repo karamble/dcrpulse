@@ -29,10 +29,10 @@ The security model has five layers:
   the offending agent; a one-click freeze blocks all agents; and you can require a
   Bison Relay approval before every fund move.
 
-The listener is bound to localhost by default. The CasaOS app definition never
-publishes it. The Umbrel one does: it sets `MCP_BIND=0.0.0.0` and publishes host
-port `8750` for the agents server and `8751` for the Bison Relay bridge, so both
-answer on every interface of the Umbrel host once you switch them on.
+The listener is bound to localhost by default. The Umbrel and ZimaOS apps set
+`MCP_BIND=0.0.0.0` and publish host port `8750` for the agents server and `8751`
+for the Bison Relay bridge; the TrueNAS app publishes `8090` and `8891`. In all
+three both answer on every interface of the host once you switch them on.
 
 ## Enabling the server
 

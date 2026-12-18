@@ -23,7 +23,7 @@ nothing is built on the TrueNAS host.
 ## Layout
 
 This is the native TrueNAS app format (not a runnable `docker-compose.yml` like the
-CasaOS / Umbrel packaging). The compose file is a Jinja2 template that the TrueNAS
+ZimaOS / Umbrel packaging). The compose file is a Jinja2 template that the TrueNAS
 renderer turns into a real compose file using the values the user picks in the UI.
 
 ```

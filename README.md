@@ -141,7 +141,8 @@ dcrpulse/
 ├── dcrdex/            # DCRDEX (bisonw) Docker setup
 ├── tor/               # Tor proxy Docker setup
 ├── dcrpulse-umbrel/   # Umbrel app package
-├── dcrpulse-casaos/   # CasaOS app package
+├── dcrpulse-zimaos/   # ZimaOS app package
+├── dcrpulse-truenas/  # TrueNAS app package
 ├── store-assets/      # Icon and screenshots for the TrueNAS and ZimaOS stores
 ├── umbrel-widget/     # Umbrel home-screen widget
 ├── docs/              # Documentation
