@@ -12,7 +12,7 @@ description: |-
 
   Run the chain, hold the coins, stake them, trade them, and talk to people, all from one dashboard on hardware you own. No custodians. No accounts. Your keys, your node.
 
-  The node syncs the full chain with transaction indexing. The wallet is a real wallet: multiple wallets, accounts, and a privacy mixer that shuffles your coins in with everyone else's. Buy tickets and stake through a VSP in a few clicks, or let the autobuyer handle it. Open Lightning channels and pay invoices. Trade peer to peer on DCRDEX without handing custody to anyone. Message, post and tip over Bison Relay. And watch blocks, mempool and the treasury in an explorer that is genuinely nice to read.
+  The node syncs the full chain with transaction indexing. The wallet is a real wallet: multiple wallets, accounts, and a privacy mixer that shuffles your coins in with everyone else's. Buy tickets and stake through a VSP in a few clicks, or let the autobuyer handle it. Open Lightning channels and pay invoices. Trade peer to peer on DCRDEX without handing custody to anyone. Message, post, tip and call over Bison Relay. And watch blocks, mempool and the treasury in an explorer that is genuinely nice to read.
 
   Everything beyond the node is optional. Start as a node and an explorer, and switch the rest on when you want it.
 
@@ -22,6 +22,8 @@ description: |-
 
   - Multi-wallet dcrwallet with accounts, xpub import and watch-only
 
+  - Shared wallets: m-of-n multisig, set up and signed over Bison Relay
+
   - Staking with VSP support and an automatic ticket buyer
 
   - CoinShuffle++ privacy mixer
@@ -30,7 +32,7 @@ description: |-
 
   - DCRDEX for non-custodial trading and market making
 
-  - Bison Relay for encrypted messaging, posts and tipping
+  - Bison Relay for encrypted messaging, posts, tips, and voice and video calls
 
   - Block explorer with mempool and treasury monitoring
 
@@ -55,7 +57,7 @@ releaseNotes: |-
 
   Your existing node and wallet data are preserved and adopted automatically - no resync and no re-import. The wallet you set up in v1 is a full seed wallet: with its private passphrase you can now send, stake and mix from it. Accounts you imported from an xpub stay watch-only.
 
-  New in this release: multi-wallet management, staking, the privacy mixer, Lightning, DCRDEX, Bison Relay with messaging and voice and video calls, and an optional Tor proxy that routes the whole stack through Tor. These features are idle until you set each one up, so your node and wallet keep working exactly as before until then.
+  New in this release: multi-wallet management, shared m-of-n wallets, staking, the privacy mixer, Lightning, DCRDEX, Bison Relay with messaging and voice and video calls, and an optional Tor proxy that routes the whole stack through Tor. These features are idle until you set each one up, so your node and wallet keep working exactly as before until then.
 
   Resource use increases with the new services.
 

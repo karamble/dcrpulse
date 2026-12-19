@@ -374,7 +374,7 @@ x-casaos:
 
       Run the chain, hold the coins, stake them, trade them, and talk to people, all from one dashboard on hardware you own. No custodians. No accounts. Your keys, your node.
 
-      The node syncs the full chain with transaction indexing. The wallet is a real wallet: multiple wallets, accounts, and a privacy mixer that shuffles your coins in with everyone else's. Buy tickets and stake through a VSP in a few clicks, or let the autobuyer handle it. Open Lightning channels and pay invoices. Trade peer to peer on DCRDEX without handing custody to anyone. Message, post and tip over Bison Relay. And watch blocks, mempool and the treasury in an explorer that is genuinely nice to read.
+      The node syncs the full chain with transaction indexing. The wallet is a real wallet: multiple wallets, accounts, and a privacy mixer that shuffles your coins in with everyone else's. Buy tickets and stake through a VSP in a few clicks, or let the autobuyer handle it. Open Lightning channels and pay invoices. Trade peer to peer on DCRDEX without handing custody to anyone. Message, post, tip and call over Bison Relay. And watch blocks, mempool and the treasury in an explorer that is genuinely nice to read.
 
       Everything beyond the node is optional. Start as a node and an explorer, and switch the rest on when you want it.
 
@@ -382,11 +382,12 @@ x-casaos:
 
       - Full dcrd node with transaction indexing
       - Multi-wallet dcrwallet with accounts, xpub import and watch-only
+      - Shared wallets: m-of-n multisig, set up and signed over Bison Relay
       - Staking with VSP support and an automatic ticket buyer
       - CoinShuffle++ privacy mixer
       - Lightning Network through dcrlnd
       - DCRDEX for non-custodial trading and market making
-      - Bison Relay for encrypted messaging, posts and tipping
+      - Bison Relay for encrypted messaging, posts, tips, and voice and video calls
       - Block explorer with mempool and treasury monitoring
       - Optional Tor routing for the whole stack
       - Optional MCP interfaces for AI agents, off by default

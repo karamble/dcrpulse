@@ -27,9 +27,9 @@ wallet: several of them, with accounts, xpub import and watch-only, and a mixer
 that shuffles your coins in with everyone else's. Buy tickets and stake through a
 VSP in a few clicks, or let the autobuyer do it. Open Lightning channels and pay
 invoices. Trade peer to peer on DCRDEX, and run a market maker on it if you want
-one. Message, post and tip over Bison Relay. Timestamp a file against the chain.
-And read blocks, mempool and the treasury in an explorer that is genuinely nice
-to look at.
+one. Message, post, tip and call over Bison Relay. Timestamp a file against the
+chain. And read blocks, mempool and the treasury in an explorer that is
+genuinely nice to look at.
 
 **Everything past the node is optional.** Start as a node and an explorer, and
 switch the rest on when you want it.
@@ -41,7 +41,7 @@ switch the rest on when you want it.
 - CoinShuffle++ privacy mixer
 - Lightning Network through dcrlnd
 - DCRDEX for non-custodial trading and market making
-- Bison Relay for encrypted messaging, posts and tipping
+- Bison Relay for encrypted messaging, posts, tips, and voice and video calls
 - Block explorer with mempool and treasury monitoring
 - Governance: consensus agendas, Politeia proposals and treasury policy
 - dcrtime timestamping with verifiable proofs
