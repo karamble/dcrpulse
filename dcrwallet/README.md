@@ -65,7 +65,9 @@ Set via `docker-compose.yml`:
 
 ### Build Arguments
 
-- `DCRWALLET_VERSION`: Git branch/tag to build (default: master)
+- `DCRWALLET_VERSION`: release tag to build (default: `release-v2.1.7`). The
+  build copies `deps/<DCRWALLET_VERSION>.mod` and `.sum` over the cloned
+  `go.mod` and `go.sum`; a version without its own pair does not build.
 
 Example:
 ```bash

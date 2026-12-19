@@ -17,6 +17,8 @@ RUN git clone --depth 1 --branch ${DCRWALLET_VERSION} https://github.com/decred/
 
 # Build dcrwallet
 WORKDIR /go/src/github.com/decred/dcrwallet
+COPY deps/${DCRWALLET_VERSION}.mod go.mod
+COPY deps/${DCRWALLET_VERSION}.sum go.sum
 RUN go install .
 
 # Build dcrctl for wallet commands (from dcrctl repo)
