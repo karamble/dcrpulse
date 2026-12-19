@@ -9,7 +9,10 @@ WORKDIR /root/dex/client/webserver/site
 RUN npm clean-install && npm run build
 
 FROM golang:1.27-alpine AS gobuilder
+ARG BISONW_VERSION
 COPY --from=nodebuilder /root/dex /root/dex
+COPY deps/${BISONW_VERSION}.mod /root/dex/go.mod
+COPY deps/${BISONW_VERSION}.sum /root/dex/go.sum
 WORKDIR /root/dex/client/cmd/bisonw
 RUN CGO_ENABLED=0 GOOS=linux go build
 WORKDIR /root/dex/client/cmd/bwctl
