@@ -49,5 +49,6 @@ Writes to `/app-data/dcrlnd/`:
 
 ## Build args
 
-- `DCRLND_VERSION` - git ref to clone. Defaults to upstream master in
-  the Dockerfile; the top-level compose pins this to a released tag.
+- `DCRLND_VERSION` - release tag to clone, `v0.8.1` by default. The build
+  copies `deps/<DCRLND_VERSION>.mod` and `.sum` over the cloned `go.mod`
+  and `go.sum`; a version without its own pair does not build.

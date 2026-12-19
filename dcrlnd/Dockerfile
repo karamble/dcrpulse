@@ -17,7 +17,9 @@ ARG DCRLND_VERSION=v0.8.1
 RUN git clone --depth 1 --branch ${DCRLND_VERSION} https://github.com/decred/dcrlnd.git
 
 WORKDIR /go/src/github.com/decred/dcrlnd
-RUN make && make install
+COPY deps/${DCRLND_VERSION}.mod go.mod
+COPY deps/${DCRLND_VERSION}.sum go.sum
+RUN git update-index --assume-unchanged go.mod go.sum && make && make install
 
 # Runtime stage. Mirrors the dcrwallet runtime image layout (alpine + a
 # handful of debug-friendly utilities). curl is for healthchecks; nc lets
