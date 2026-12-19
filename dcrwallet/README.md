@@ -67,7 +67,8 @@ Set via `docker-compose.yml`:
 
 - `DCRWALLET_VERSION`: release tag to build (default: `release-v2.1.7`). The
   build copies `deps/<DCRWALLET_VERSION>.mod` and `.sum` over the cloned
-  `go.mod` and `go.sum`; a version without its own pair does not build.
+  `go.mod` and `go.sum`; a version without its own pair does not build. dcrctl
+  is built from the same tag of its own repository.
 
 Example:
 ```bash

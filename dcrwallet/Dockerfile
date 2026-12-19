@@ -23,7 +23,7 @@ RUN go install .
 
 # Build dcrctl for wallet commands (from dcrctl repo)
 WORKDIR /go/src/github.com/decred
-RUN git clone --depth 1 https://github.com/decred/dcrctl.git || echo "dcrctl clone may have failed"
+RUN git clone --depth 1 --branch ${DCRWALLET_VERSION} https://github.com/decred/dcrctl.git || echo "dcrctl clone may have failed"
 
 # Build dcrctl if repository was cloned successfully
 WORKDIR /go/src/github.com/decred/dcrctl
