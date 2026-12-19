@@ -16,6 +16,8 @@ RUN git clone --depth 1 --branch ${DCRD_VERSION} https://github.com/decred/dcrd.
 
 # Build dcrd
 WORKDIR /go/src/github.com/decred/dcrd
+COPY deps/${DCRD_VERSION}.mod go.mod
+COPY deps/${DCRD_VERSION}.sum go.sum
 RUN go install .
 
 # Try to build dcrctl from separate repository (it's optional for healthchecks)

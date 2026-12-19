@@ -31,7 +31,7 @@ The multi-stage Dockerfile:
 
 ### Build Specific Version
 
-By default, builds from `master` branch. To build a specific version:
+By default, builds the `release-v2.1.7` tag. To build a specific version:
 
 **Option 1: Via environment variable**
 
@@ -52,6 +52,12 @@ docker-compose build --build-arg DCRD_VERSION=release-v2.0.6 dcrd
 cd dcrd
 docker build --build-arg DCRD_VERSION=release-v2.0.6 -t dcrd:v2.0.6 .
 ```
+
+The build copies `deps/<DCRD_VERSION>.mod` and `deps/<DCRD_VERSION>.sum` over
+the cloned `go.mod` and `go.sum`, so dcrd builds against the dependency
+versions kept there. A version without its own pair does not build: add one
+first (in a clone of that tag, `go get` the modules to raise, `go mod tidy`,
+and copy both files).
 
 ### Available Versions
 
@@ -94,7 +100,8 @@ docker build --build-arg DCRD_VERSION=release-v2.0.6 -t dcrd:v2.0.6 .
 
 ### Build Arguments
 
-- `DCRD_VERSION`: Git branch or tag to build (default: `master`)
+- `DCRD_VERSION`: release tag to build (default: `release-v2.1.7`); needs its
+  `deps/<DCRD_VERSION>.mod` and `.sum`
 
 ### Exposed Ports
 
@@ -207,7 +214,8 @@ docker system prune  # Clean up unused data
 docker build --build-arg DCRD_VERSION=abc123def456 -t dcrd:custom .
 ```
 
-Replace `abc123def456` with the actual commit hash.
+Replace `abc123def456` with the actual commit hash, and add
+`deps/abc123def456.mod` and `.sum` for it first.
 
 ## Comparison: Old Image vs Build from Source
 
