@@ -16,7 +16,6 @@ import (
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/txscript/v4/stdaddr"
-	"github.com/decred/dcrd/wire"
 
 	"dcrpulse/internal/services"
 )
@@ -60,15 +59,15 @@ func sentDeclines(t *testing.T, sh *spendHarness, txid string) []string {
 	return out
 }
 
-func TestCheckPaymentExpiry(t *testing.T) {
+func TestCheckRequestDeadline(t *testing.T) {
 	const tip = 1000
 	cases := []struct {
-		name   string
-		expiry uint32
-		want   string
+		name     string
+		deadline int64
+		want     string
 	}{
-		{"never expires", wire.NoExpiryValue, "never expires"},
-		{"expires with the next block", tip + 1, "already expired"},
+		{"no deadline", 0, "carries no deadline"},
+		{"ends with the next block", tip + 1, "already expired"},
 		{"already past", tip - 5, "already expired"},
 		{"the full lifetime", tip + RequestExpiryBlocks, ""},
 		{"within the tip slack", tip + RequestExpiryBlocks + expirySlackBlocks, ""},
@@ -76,9 +75,7 @@ func TestCheckPaymentExpiry(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tx := wire.NewMsgTx()
-			tx.Expiry = c.expiry
-			err := checkPaymentExpiry(tx, tip)
+			err := checkRequestDeadline(c.deadline, tip)
 			switch {
 			case c.want == "" && err != nil:
 				t.Fatalf("refused: %v", err)
@@ -134,7 +131,7 @@ func TestSpendWithdrawalReleasesASignedCosigner(t *testing.T) {
 	}
 }
 
-// A request whose transaction has already expired is declined on arrival and
+// A request whose deadline has already passed is declined on arrival and
 // holds nothing.
 func TestSpendRefusesAnExpiredRequest(t *testing.T) {
 	sh, tempID := newSpendHarness(t, 2, "alice", "bob", "carol")
@@ -160,14 +157,18 @@ func TestSpendRefusesAnExpiredRequest(t *testing.T) {
 	for _, in := range tx.TxIn {
 		in.SignatureScript = nil
 	}
-	tx.Expiry = 1
+	tx.TxIn[0].Sequence++
 	raw, _ := tx.Bytes()
 	signedHex, err := sh.signAs(t, sh.nodeByNick("alice"), hex.EncodeToString(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	expired := tx.TxHash().String()
-	sh.resendSignReq(t, rec.Address, expired, signedHex, "alice", "bob")
+	tip, err := tipHeightSeam(sh.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh.resendSignReqUntil(t, rec.Address, expired, signedHex, "alice", "bob", tip)
 	if _, _, ok := sh.store("bob").Proposal(tempID, expired); ok {
 		t.Fatalf("bob queued an expired request")
 	}
@@ -294,7 +295,7 @@ func TestSpendSettledRequestIsDeclined(t *testing.T) {
 	}
 }
 
-// Retrying a payment in the same block never repeats its txid.
+// Retrying a payment never repeats its txid: every request has its own nonce.
 func TestSpendRetryGetsANewTxID(t *testing.T) {
 	sh, tempID := newSpendHarness(t, 2, "alice", "bob")
 	rec := sh.record("alice", tempID)
@@ -319,8 +320,11 @@ func TestSpendRetryGetsANewTxID(t *testing.T) {
 	}
 	tx1, _ := DecodeTxHex(p1.RawTx)
 	tx2, _ := DecodeTxHex(p2.RawTx)
-	if tx2.Expiry != tx1.Expiry+1 {
-		t.Fatalf("expiries %d then %d, want the retry one block later", tx1.Expiry, tx2.Expiry)
+	if tx1.Expiry != 0 || tx2.Expiry != 0 {
+		t.Fatalf("expiries %d and %d; a payment carries none", tx1.Expiry, tx2.Expiry)
+	}
+	if tx1.TxIn[0].Sequence == tx2.TxIn[0].Sequence {
+		t.Fatalf("both requests carry nonce %d", tx1.TxIn[0].Sequence)
 	}
 }
 

@@ -81,8 +81,10 @@ export interface MsigProposal {
   fromNick?: string;
   createdAt: number;
   updatedAt: number;
-  // The block height at which the transaction can no longer be mined.
+  // The block height at which the payment request ends.
   expiryHeight?: number;
+  // The network's last refusal to take the payment, while it is not sent.
+  broadcastError?: string;
 }
 
 export interface MsigOwnHDKey {

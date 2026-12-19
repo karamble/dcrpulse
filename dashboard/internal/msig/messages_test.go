@@ -54,7 +54,7 @@ func TestMessageRoundtrips(t *testing.T) {
 			PubKeys: pks, Script: "5221aa52ae", Address: "DcSharedAddr"},
 		{Type: TypeReady, TempID: "00aabbcc", WalletID: "DcSharedAddr"},
 		{Type: TypeInviteCancel, TempID: "00aabbcc"},
-		{Type: TypeSignReq, WalletID: "DcSharedAddr", TxID: txid, RawTx: "0100", SigsHave: 1, Note: "rent"},
+		{Type: TypeSignReq, WalletID: "DcSharedAddr", TxID: txid, RawTx: "0100", SigsHave: 1, Note: "rent", Expiry: 4530},
 		{Type: TypeSig, WalletID: "DcSharedAddr", TxID: txid, RawTx: "0100"},
 		{Type: TypeSigDecline, WalletID: "DcSharedAddr", TxID: txid, Reason: "inputs in use"},
 		{Type: TypeBroadcast, WalletID: "DcSharedAddr", TxID: txid},
@@ -92,11 +92,12 @@ func TestMessageValidation(t *testing.T) {
 		{Type: TypeRoster, TempID: "00aa", Label: "l", M: 2, N: 3, Network: "mainnet", PubKeys: dup, Script: "52ae", Address: "Dc"},
 		{Type: TypeRoster, TempID: "00aa", Label: "l", M: 2, N: 3, Network: "mainnet", PubKeys: pks[:2], Script: "52ae", Address: "Dc"},
 		{Type: TypeRoster, TempID: "00aa", Label: "l", M: 2, N: 3, Network: "mainnet", PubKeys: pks, Script: "", Address: "Dc"},
-		{Type: TypeSignReq, WalletID: "Dc", TxID: "abcd", RawTx: "0100"},
-		{Type: TypeSignReq, WalletID: "", TxID: txid, RawTx: "0100"},
-		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: "GG"},
-		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: strings.Repeat("ab", MaxRawTxHex)},
-		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: "0100", SigsHave: 16},
+		{Type: TypeSignReq, WalletID: "Dc", TxID: "abcd", RawTx: "0100", Expiry: 4530},
+		{Type: TypeSignReq, WalletID: "", TxID: txid, RawTx: "0100", Expiry: 4530},
+		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: "GG", Expiry: 4530},
+		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: strings.Repeat("ab", MaxRawTxHex), Expiry: 4530},
+		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: "0100", SigsHave: 16, Expiry: 4530},
+		{Type: TypeSignReq, WalletID: "Dc", TxID: txid, RawTx: "0100"},
 		{Type: TypeSig, WalletID: "Dc", TxID: txid, RawTx: ""},
 		{Type: TypeBroadcast, WalletID: "Dc", TxID: "zz"},
 		{Type: TypeReady, TempID: "00aa", WalletID: ""},
@@ -285,6 +286,7 @@ func TestSizeCapCouplings(t *testing.T) {
 		RawTx:    strings.Repeat("ab", MaxRawTxHex/2),
 		Note:     strings.Repeat("n", MaxNoteLen),
 		SigsHave: MaxPubKeys - 1,
+		Expiry:   1 << 40,
 	}
 	payload, err := EncodeMessage(msg)
 	if err != nil {
@@ -308,7 +310,7 @@ func TestSizeCapCouplings(t *testing.T) {
 	}
 
 	over := &Message{Type: TypeSignReq, WalletID: "Dc", TxID: strings.Repeat("ab", 32),
-		RawTx: strings.Repeat("ab", MaxRawTxHex/2) + "ab"}
+		RawTx: strings.Repeat("ab", MaxRawTxHex/2) + "ab", Expiry: 4530}
 	if err := ValidateMessage(over); err == nil {
 		t.Fatalf("rawTx one step over the cap validated")
 	}

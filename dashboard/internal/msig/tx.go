@@ -32,9 +32,11 @@ import (
 // stays far below the Bison Relay message floor.
 const MaxInputs = 30
 
-// RequestExpiryBlocks is how many blocks past the tip a payment request's
-// transaction stays mineable: 288, about 24 hours at the 5-minute target, on
-// every network. Wire contract: cosigners refuse anything longer.
+// RequestExpiryBlocks is how many blocks past the tip a payment request
+// stays open: 288, about 24 hours at the 5-minute target, on every network.
+// The deadline travels with the request, not in the transaction, whose
+// coins an expiry height would lock for coinbase maturity. Wire contract:
+// cosigners refuse a deadline further out.
 const RequestExpiryBlocks = 288
 
 // expirySlackBlocks absorbs tip differences between members' nodes.
@@ -69,9 +71,9 @@ type BuildSpendParams struct {
 	RedeemScript  []byte
 	RelayFeePerKb dcrutil.Amount
 	ChainParams   *chaincfg.Params
-	// Expiry is the first block height that may no longer include the
-	// transaction.
-	Expiry uint32
+	// Nonce goes into the first input's sequence number so every request
+	// is its own transaction; version 1 transactions give it no meaning.
+	Nonce uint32
 }
 
 func redeemScriptSize(n int) int {
@@ -151,6 +153,9 @@ func checkPaymentShape(tx *wire.MsgTx) error {
 	if tx.LockTime != 0 {
 		return fmt.Errorf("this payment is time-locked")
 	}
+	if tx.Expiry != wire.NoExpiryValue {
+		return fmt.Errorf("a payment must not carry an expiry height; it would lock the recipients' coins")
+	}
 	if len(tx.TxIn) == 0 || len(tx.TxIn) > MaxInputs {
 		return fmt.Errorf("this payment must spend between 1 and %d outputs", MaxInputs)
 	}
@@ -212,30 +217,41 @@ func checkPlainPayment(tx *wire.MsgTx, totalIn int64, m, redeemLen int) error {
 	return nil
 }
 
-// checkPaymentExpiry refuses a transaction that never expires, can no longer
-// be mined after the current tip, or stays mineable for longer than a
-// payment request may. The lower bound is dcrwallet's own (createtx.go).
-func checkPaymentExpiry(tx *wire.MsgTx, tip int64) error {
-	if tx.Expiry == wire.NoExpiryValue {
-		return fmt.Errorf("this payment never expires")
+// checkRequestDeadline refuses a payment request without a deadline, one
+// whose deadline the next block reaches, or one open for longer than a
+// payment request may be.
+func checkRequestDeadline(deadline, tip int64) error {
+	if deadline <= 0 {
+		return fmt.Errorf("this payment request carries no deadline")
 	}
-	if int64(tx.Expiry) <= tip+1 {
-		return fmt.Errorf("this payment has already expired")
+	if deadline <= tip+1 {
+		return fmt.Errorf("this payment request has already expired")
 	}
-	if int64(tx.Expiry) > tip+RequestExpiryBlocks+expirySlackBlocks {
-		return fmt.Errorf("this payment stays valid for longer than %d blocks", RequestExpiryBlocks)
+	if deadline > tip+RequestExpiryBlocks+expirySlackBlocks {
+		return fmt.Errorf("this payment request stays open for longer than %d blocks", RequestExpiryBlocks)
 	}
 	return nil
 }
 
-// ProposalExpiryHeight is the block height at which a proposal's transaction
-// can no longer be mined, read from the transaction; false when it has none.
+// ProposalExpiryHeight is the block height at which a payment request ends.
+// Records from before requests carried their deadline read it from their
+// transaction's expiry; false when there is none.
 func ProposalExpiryHeight(p *Proposal) (int64, bool) {
+	if p.ExpiryHeight > 0 {
+		return p.ExpiryHeight, true
+	}
 	tx, err := DecodeTxHex(p.RawTx)
 	if err != nil || tx.Expiry == wire.NoExpiryValue {
 		return 0, false
 	}
 	return int64(tx.Expiry), true
+}
+
+// requestExpired reports whether a block at height comes at or past the
+// request's deadline.
+func requestExpired(p *Proposal, height int64) bool {
+	deadline, ok := ProposalExpiryHeight(p)
+	return ok && height >= deadline
 }
 
 // TargetBlockSeconds is the network's target time between blocks.
@@ -245,13 +261,6 @@ func TargetBlockSeconds(network string) (int64, error) {
 		return 0, err
 	}
 	return int64(params.TargetTimePerBlock / time.Second), nil
-}
-
-// txExpired is dcrd's consensus rule (blockchain IsExpiredTx): a block at
-// height may not include a transaction whose expiry it has reached. dcrd v5
-// keeps that function internal.
-func txExpired(tx *wire.MsgTx, height int64) bool {
-	return tx.Expiry != wire.NoExpiryValue && height >= int64(tx.Expiry)
 }
 
 // SelectUTXOs picks inputs covering targetAtoms plus the estimated fee,
@@ -305,7 +314,6 @@ func BuildSpend(p BuildSpendParams) (*wire.MsgTx, int64, int64, error) {
 	}
 
 	tx := wire.NewMsgTx()
-	tx.Expiry = p.Expiry
 	var totalIn int64
 	for _, u := range p.UTXOs {
 		if u.Atoms <= 0 {
@@ -318,6 +326,9 @@ func BuildSpend(p BuildSpendParams) (*wire.MsgTx, int64, int64, error) {
 		op := wire.OutPoint{Hash: *h, Index: u.Vout, Tree: u.Tree}
 		tx.AddTxIn(wire.NewTxIn(&op, u.Atoms, nil))
 		totalIn += u.Atoms
+	}
+	if p.Nonce != 0 {
+		tx.TxIn[0].Sequence = p.Nonce
 	}
 
 	var totalOut int64

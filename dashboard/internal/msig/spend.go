@@ -6,6 +6,8 @@ package msig
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"time"
@@ -218,14 +220,26 @@ func planSpend(ctx context.Context, store *Store, rec *WalletRecord, recipients 
 	}, nil
 }
 
-// build makes the planned payment's transaction, expiring bump blocks past
-// the standard request lifetime.
-func (p *spendPlan) build(bump uint32) (*wire.MsgTx, int64, int64, error) {
+// build makes the planned payment's transaction, with nonce as the first
+// input's sequence number.
+func (p *spendPlan) build(nonce uint32) (*wire.MsgTx, int64, int64, error) {
 	return BuildSpend(BuildSpendParams{
 		UTXOs: p.selected, Recipients: p.recipients, ChangeAddress: p.changeAddr,
-		RedeemScript: p.sizeScript, ChainParams: p.params,
-		Expiry: uint32(p.tip+RequestExpiryBlocks) + bump,
+		RedeemScript: p.sizeScript, ChainParams: p.params, Nonce: nonce,
 	})
+}
+
+// newNonce returns a random, non-zero sequence number for a payment.
+func newNonce() (uint32, error) {
+	var b [4]byte
+	for {
+		if _, err := rand.Read(b[:]); err != nil {
+			return 0, err
+		}
+		if n := binary.LittleEndian.Uint32(b[:]); n != 0 {
+			return n, nil
+		}
+	}
 }
 
 // finish checks a built payment the way a cosigner will, so nothing goes out
@@ -236,9 +250,6 @@ func (p *spendPlan) finish(tx *wire.MsgTx, change int64) ([]ProposalInput, []Pro
 		totalIn += u.Atoms
 	}
 	if err := checkPlainPayment(tx, totalIn, p.rec.M, len(p.sizeScript)); err != nil {
-		return nil, nil, err
-	}
-	if err := checkPaymentExpiry(tx, p.tip); err != nil {
 		return nil, nil, err
 	}
 	inputs := make([]ProposalInput, 0, len(p.selected))
@@ -355,19 +366,23 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	if err != nil {
 		return nil, err
 	}
-	// The request expires RequestExpiryBlocks past the tip. A payment
-	// identical to one already tried here, a retry within the same block,
-	// moves its expiry up a block so it never reuses that txid.
+	// A random nonce gives every request its own transaction, so a payment
+	// identical to one that ended here never reuses that txid or the
+	// approvals given on it.
 	var (
 		tx          *wire.MsgTx
 		fee, change int64
 		txid        string
 	)
-	for bump := uint32(0); ; bump++ {
-		if bump > expirySlackBlocks {
-			return nil, fmt.Errorf("this payment was just tried; try again after the next block")
+	for try := 0; ; try++ {
+		if try == 3 {
+			return nil, fmt.Errorf("could not give this payment its own transaction id; try again")
 		}
-		tx, fee, change, err = plan.build(bump)
+		nonce, err := newNonce()
+		if err != nil {
+			return nil, err
+		}
+		tx, fee, change, err = plan.build(nonce)
 		if err != nil {
 			return nil, err
 		}
@@ -426,6 +441,7 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 		p.Note = note
 		p.Queue = queue
 		p.HopTTLSecs = int64(hopTTL / time.Second)
+		p.ExpiryHeight = plan.tip + RequestExpiryBlocks
 		return nil
 	})
 	if err != nil {
@@ -444,7 +460,7 @@ func advanceProposal(store *Store, walletID, txid string) {
 		return
 	}
 	if prop.SigCount >= rec.M {
-		broadcastProposal(store, walletID, txid)
+		_ = broadcastProposal(store, walletID, txid)
 		return
 	}
 	var next *QueueHop
@@ -487,9 +503,10 @@ func advanceProposal(store *Store, walletID, txid string) {
 		expiry = time.Now().Add(ttl)
 		hopDeadline = expiry.Unix()
 	}
+	deadline, _ := ProposalExpiryHeight(prop)
 	msg := &Message{
 		Type: TypeSignReq, WalletID: rec.Address, TxID: txid,
-		RawTx: prop.RawTx, Note: prop.Note, SigsHave: prop.SigCount,
+		RawTx: prop.RawTx, Note: prop.Note, SigsHave: prop.SigCount, Expiry: deadline,
 	}
 	payload, err := EncodeMessage(msg)
 	if err != nil {
@@ -534,10 +551,10 @@ func advanceProposal(store *Store, walletID, txid string) {
 	msigLog.Infof("proposal %s sent to %s (%d/%d signatures)", txid[:12], next.Nick, prop.SigCount, rec.M)
 }
 
-func broadcastProposal(store *Store, walletID, txid string) {
+func broadcastProposal(store *Store, walletID, txid string) error {
 	rec, prop, ok := store.Proposal(walletID, txid)
 	if !ok || prop.Terminal() || prop.Status == ProposalInvalid {
-		return
+		return nil
 	}
 	// Recheck even persisted Ready records; old builds may have stored a
 	// signature count for a stack that cannot execute. Never release inputs.
@@ -565,7 +582,7 @@ func broadcastProposal(store *Store, walletID, txid string) {
 			paymentAlert(rec, txid, alertPaymentFailed, ProposalInvalid,
 				fmt.Sprintf("The payment of %s failed: its signatures do not check out.", paymentPhrase(rec, prop)))
 		}
-		return
+		return fmt.Errorf("%s", reason)
 	}
 	if err := store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 		if p.Terminal() || p.RawTx != prop.RawTx || p.Status == ProposalInvalid {
@@ -575,24 +592,48 @@ func broadcastProposal(store *Store, walletID, txid string) {
 		p.SigCount, p.SignedBy = len(signers), signers
 		return nil
 	}); err != nil {
-		return
+		return nil
 	}
 	if store.WalletName() != activeWalletSeam() {
-		return
+		return fmt.Errorf("this shared wallet belongs to wallet %q; switch to it first", store.WalletName())
 	}
 	raw, err := hex.DecodeString(prop.RawTx)
 	if err != nil {
-		return
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), walletCallTimeout)
 	defer cancel()
+	// The request's deadline is kept here, not in the transaction: past it
+	// the payment is never sent and every member is told it ended.
+	tip, err := tipHeightSeam(ctx)
+	if err != nil {
+		return fmt.Errorf("read the chain tip: %v", err)
+	}
+	if requestExpired(prop, tip+1) {
+		if store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+			if p.Terminal() {
+				return fmt.Errorf("already settled")
+			}
+			p.Status, p.Reason = ProposalExpired, "the payment request expired before it was sent"
+			return nil
+		}) == nil {
+			expiredAlert(rec, prop)
+			announceEnded(store, rec, txid, EndedExpired)
+		}
+		return fmt.Errorf("this payment request expired before it was sent")
+	}
 	sent, err := broadcastSeam(ctx, raw)
 	if err != nil {
 		msigLog.Warnf("broadcast of %s deferred: %v", txid[:12], err)
-		return
+		_ = store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
+			p.BroadcastError = err.Error()
+			return nil
+		})
+		return fmt.Errorf("the network refused this payment: %v", err)
 	}
 	if err := store.UpdateProposal(walletID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 		p.Status = ProposalBroadcast
+		p.BroadcastError = ""
 		return nil
 	}); err != nil {
 		msigLog.Error(err)
@@ -607,6 +648,7 @@ func broadcastProposal(store *Store, walletID, txid string) {
 		}
 	}
 	msigLog.Infof("proposal %s broadcast as %s", txid[:12], sent)
+	return nil
 }
 
 // RebroadcastProposal retries a fully signed proposal whose broadcast
@@ -632,11 +674,7 @@ func RebroadcastProposal(ctx context.Context, walletID, txid string) error {
 	if prop.Status != ProposalReady {
 		return fmt.Errorf("this payment is not waiting to be broadcast")
 	}
-	broadcastProposal(store, rec.TempID, txid)
-	if _, p, ok := store.Proposal(rec.TempID, txid); ok && p.Status == ProposalInvalid {
-		return fmt.Errorf("%s", p.Reason)
-	}
-	return nil
+	return broadcastProposal(store, rec.TempID, txid)
 }
 
 // AbortProposal cancels a proposal this wallet is collecting signatures
@@ -665,21 +703,29 @@ func AbortProposal(ctx context.Context, walletID, txid string) error {
 	return nil
 }
 
-// sendWithdrawals tells every cosigner the request already reached that this
-// wallet withdrew it, so their copies stop holding the funds.
+// sendWithdrawals tells every member that this wallet withdrew its request,
+// so copies stop holding the funds and nobody signs it later.
 func sendWithdrawals(store *Store, walletID, txid, reason string) {
 	rec, prop, ok := store.Proposal(walletID, txid)
 	if !ok || prop.Role != RoleInitiator {
 		return
 	}
-	for _, h := range prop.Queue {
-		if h.State == HopPending {
-			continue
-		}
-		if err := sendFrame(store, h.UID, &Message{
+	announceEnded(store, rec, txid, reason)
+}
+
+// EndedExpired is the reason an ended-request notice carries for a request
+// that reached its deadline.
+const EndedExpired = "expired"
+
+// announceEnded tells every other member that a payment request ended, so
+// none of them signs that exact transaction later: the transaction carries
+// no expiry, and approvals given on it stay valid until its coins move.
+func announceEnded(store *Store, rec *WalletRecord, txid, reason string) {
+	for _, p := range rec.Peers {
+		if err := sendFrame(store, p.UID, &Message{
 			Type: TypeAbort, WalletID: rec.Address, TxID: txid, Reason: reason,
 		}, ""); err != nil {
-			msigLog.Warnf("withdrawal to %s: %v", h.Nick, err)
+			msigLog.Warnf("ended notice to %s: %v", p.Nick, err)
 		}
 	}
 }
@@ -839,5 +885,6 @@ func verifyAgainstWallet(ctx context.Context, store *Store, rec *WalletRecord, t
 	if err != nil {
 		return fmt.Errorf("read the chain tip: %v", err)
 	}
-	return checkPaymentExpiry(tx, tip)
+	deadline, _ := ProposalExpiryHeight(prop)
+	return checkRequestDeadline(deadline, tip)
 }

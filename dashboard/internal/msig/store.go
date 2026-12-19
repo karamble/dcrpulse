@@ -229,6 +229,13 @@ type Proposal struct {
 	// AnswerBy is when a received request's relay moves past this member, in
 	// unix seconds; unset when the request is handed over by hand.
 	AnswerBy int64 `json:"answerBy,omitempty"`
+
+	// ExpiryHeight is the block height at which the request ends; the
+	// transaction itself carries no expiry, which would lock its coins.
+	ExpiryHeight int64 `json:"expiryHeight,omitempty"`
+
+	// BroadcastError is the network's last refusal to take the payment.
+	BroadcastError string `json:"broadcastError,omitempty"`
 }
 
 // Terminal reports whether a proposal can never progress again.

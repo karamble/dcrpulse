@@ -109,7 +109,7 @@ export interface MsigChain {
   blockSeconds?: number;
 }
 
-// expiryLine tells when a live request's transaction expires, in blocks and time.
+// expiryLine tells when a live request ends, in blocks and time.
 const expiryLine = (p: MsigProposal, chain: MsigChain): string | null => {
   if (!p.expiryHeight || chain.tipHeight === undefined || !chain.blockSeconds) return null;
   const left = p.expiryHeight - chain.tipHeight;
@@ -224,9 +224,18 @@ export const ProposalList = ({
         {(note || (p.role === 'cosigner' && LIVE.has(p.status)) || expiry) && (
           <div className="text-xs text-muted-foreground space-y-0.5">
             {note && <p>{note}</p>}
+            {p.role === 'cosigner' && p.status === 'signed' && (
+              <p>Waiting for {p.fromNick || 'the proposer'} to send it.</p>
+            )}
             {p.role === 'cosigner' && LIVE.has(p.status) && <p>Received {timeAgo(p.createdAt * 1000)}.</p>}
             {expiry && <p>{expiry}</p>}
           </div>
+        )}
+
+        {p.status === 'ready' && p.broadcastError && (
+          <Alert tone="warning" size="sm">
+            The network refused it: {p.broadcastError}
+          </Alert>
         )}
 
         {spent > 0 && (

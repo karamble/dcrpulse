@@ -512,7 +512,7 @@ func TestSpendForgedInputsAutoDeclined(t *testing.T) {
 	}
 	bad := &Message{
 		Type: TypeSignReq, WalletID: rec.Address, TxID: tx.TxHash().String(),
-		RawTx: hex.EncodeToString(raw),
+		RawTx: hex.EncodeToString(raw), Expiry: 4242 + RequestExpiryBlocks,
 	}
 	payload, err := EncodeMessage(bad)
 	if err != nil {
@@ -778,8 +778,19 @@ func TestSpendEightParticipants(t *testing.T) {
 // absorb it, because the id is new.
 func (sh *spendHarness) resendSignReq(t *testing.T, walletID, txid, rawTx, from, to string) {
 	t.Helper()
+	tip, err := tipHeightSeam(sh.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh.resendSignReqUntil(t, walletID, txid, rawTx, from, to, tip+RequestExpiryBlocks)
+}
+
+// resendSignReqUntil hands a payment request with the given deadline from
+// one member to another.
+func (sh *spendHarness) resendSignReqUntil(t *testing.T, walletID, txid, rawTx, from, to string, deadline int64) {
+	t.Helper()
 	payload, err := EncodeMessage(&Message{
-		Type: TypeSignReq, WalletID: walletID, TxID: txid, RawTx: rawTx,
+		Type: TypeSignReq, WalletID: walletID, TxID: txid, RawTx: rawTx, Expiry: deadline,
 	})
 	if err != nil {
 		t.Fatalf("encode: %v", err)

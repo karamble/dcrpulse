@@ -112,8 +112,13 @@ payment, which withdraws it from every cosigner holding it.
 
 A payment request expires 288 blocks after it is created, about a day
 on mainnet; one that has not collected enough signatures by then has to
-be created again. Shared wallets make plain payments to regular Ds and
-Dc addresses only.
+be created again. The deadline belongs to the request, kept by every
+member's dcrpulse, not to the transaction: a transaction with an expiry
+height locks all of its coins, the recipients' and the change, for 256
+blocks, so a payment from a shared wallet is spendable as soon as it
+confirms, like any other. If the network refuses to take a signed
+payment, its card says why, and Send now tries again. Shared wallets
+make plain payments to regular Ds and Dc addresses only.
 
 ### History
 
@@ -394,8 +399,12 @@ Any member may propose. The proposer is the hub for that payment.
    builds the transaction with change paying the next internal index,
    but never one past the last used index plus the internal gap: past
    that it reuses the window's last index rather than an address the
-   other members do not watch. The transaction expires 288 blocks past
-   the tip (about 24 hours). The proposer signs with its own account and
+   other members do not watch. The transaction carries no expiry height,
+   and a random number in its first input's sequence field, which
+   version 1 transactions give no meaning, so every request is its own
+   transaction. The request ends 288 blocks past the tip (about 24
+   hours); that deadline travels with the request. The proposer signs
+   with its own account and
    records the payment keyed by the transaction id; only then is the
    change index reserved, so a payment that fails before it uses none
    up.
@@ -406,11 +415,12 @@ Any member may propose. The proposer is the hub for that payment.
    every input must be a current unspent output of the ladder in this
    node's own view (txid, index and tree), existing signatures must
    verify per input against the keys at that input's index, and the fee
-   must lie between the relay floor and ten times it. The transaction
-   must expire, no sooner than the next block and no later than 288
+   must lie between the relay floor and ten times it. The request's
+   deadline must lie no sooner than the next block and no later than 288
    blocks (plus 12 for tip differences) past this node's tip. Only a plain
    payment is signed: a version 1 regular transaction, never a stake or
-   treasury transaction, with no lock time, distinct inputs, and outputs
+   treasury transaction, with no lock time, no expiry height, distinct
+   inputs, and outputs
    of script version 0 paying pubkey-hash (Ds) or script-hash (Dc)
    addresses above the dust limit. The proposer applies the same rule
    before sending, and the cosigner re-checks it when signing. Recipients
@@ -450,15 +460,18 @@ only signature scripts may differ between hops.
   the hop and moves to the next candidate. A queue that
   runs out fails the payment; the proposer can then re-route to other
   cosigners with a new request.
-- A request lives 288 blocks. Once the chain reaches its expiry height
-  the transaction can never be mined, so every node retires the
-  payment as expired and frees its inputs. The manual transport has no
-  hop deadlines, but the same expiry: a hand-carried request must
-  complete within the day.
-- When the proposer cancels a payment, or its queue runs out, it sends
-  `abort` to every cosigner the request reached. A cosigner retires its
-  copy, waiting or already signed, on an `abort` from the member who
-  sent the request, and from no one else.
+- A request lives 288 blocks. Once the chain reaches its deadline every
+  node retires the payment as expired and frees its inputs, unless it
+  has already been sent, and the proposer never sends it after that. The
+  manual transport has no hop deadlines, but the same lifetime: a
+  hand-carried request must complete within the day.
+- When the proposer cancels a payment, its queue runs out or its
+  deadline passes, it sends `abort` to every member, not only the ones
+  the request reached. A cosigner retires its copy, waiting or already
+  signed, on an `abort` from the member who sent the request, and from
+  no one else; a cosigner whose signature is on it passes the news on to
+  every member. A member that never held the request keeps a marker, so
+  it refuses that exact transaction if it is ever asked to sign it.
 - A retry of a payment that failed builds a new transaction id, so
   cosigners never mistake it for the old one.
 - A proposer will not build two payments spending the same output.
@@ -596,6 +609,15 @@ are all recomputed locally - at every index - and a transaction is only
 ever signed after it has been verified against this node's own view of
 the chain. Broadcast notices are courtesy signals; the local chain view
 stays authoritative.
+
+A payment transaction carries no expiry height, so a signature given on
+it stays valid on chain until its coins move. dcrpulse keeps the
+request's lifetime instead, and every member learns when a request ended
+and refuses to sign it afterwards, so an approval given on a withdrawn
+or expired request is not completed through another member. What stays
+possible is that a member holding a fully signed copy sends it later,
+outside dcrpulse, while its coins are unspent; it pays exactly what
+enough members approved.
 
 Sharing an account xpub lets every cosigner derive and watch ALL of the
 shared wallet's addresses - that is what makes independent verification

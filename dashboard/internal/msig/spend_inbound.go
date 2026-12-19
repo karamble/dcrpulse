@@ -7,6 +7,7 @@ package msig
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/decred/dcrd/txscript/v4/stdscript"
@@ -67,33 +68,100 @@ func inboundSpend(ctx context.Context, m *Manager, msg *Message, frame *Frame, f
 	}
 }
 
-// inboundAbort takes a proposer's withdrawal of a request it sent: a copy
-// still waiting here, or already signed, stops holding the funds. Only the
-// member who sent the request may withdraw it.
+// inboundAbort takes the news that a payment request ended. From the member
+// who sent it, a copy still waiting here, or already signed, stops holding
+// the funds, and a member whose signature is on it passes the news on: the
+// transaction carries no expiry, so the signature stays valid until its
+// coins move. From any other member it only keeps a marker where nothing is
+// known, so this node never signs that exact transaction later; it never
+// changes a request this node holds.
 func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNick string) {
+	expired := msg.Reason == EndedExpired
 	_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
-	if !ok || prop.Role != RoleCosigner || prop.FromUID != fromUID {
+	if !ok {
+		recordEnded(store, rec, msg.TxID, expired, fromUID, fromNick)
 		return
 	}
-	reason := "withdrawn by " + fromNick
-	unanswered := false
+	if prop.Role != RoleCosigner || prop.FromUID != fromUID {
+		return
+	}
+	status, reason := ProposalAborted, "withdrawn by "+fromNick
+	if expired {
+		status, reason = ProposalExpired, "the payment request expired"
+	}
+	unanswered, signed := false, false
 	if err := store.UpdateProposal(rec.TempID, msg.TxID, false, func(_ *WalletRecord, p *Proposal) error {
 		if p.Role != RoleCosigner || p.FromUID != fromUID ||
 			(p.Status != ProposalIncoming && p.Status != ProposalSigned) {
 			return fmt.Errorf("payment request %s is not open", msg.TxID[:12])
 		}
 		unanswered = p.Status == ProposalIncoming
-		p.Status = ProposalAborted
+		signed = p.Status == ProposalSigned
+		p.Status = status
 		p.Reason = reason
 		return nil
 	}); err != nil {
 		return
 	}
 	msigLog.Infof("payment request %s for %q %s", msg.TxID[:12], rec.Label, reason)
-	if unanswered {
+	switch {
+	case expired:
+		expiredAlert(rec, prop)
+	case unanswered:
 		paymentAlert(rec, msg.TxID, alertPaymentWithdrawn, ProposalAborted,
 			fmt.Sprintf("%s withdrew the payment request for %s.", fromNick, paymentPhrase(rec, prop)))
 	}
+	if signed {
+		announceEnded(store, rec, msg.TxID, msg.Reason)
+	}
+}
+
+// maxEndedMarkers bounds how many ended requests a wallet remembers without
+// ever having held them; the oldest go first.
+const maxEndedMarkers = 200
+
+// recordEnded keeps a marker for a payment request this node never held, so
+// a later request for that exact transaction is refused as already settled.
+func recordEnded(store *Store, rec *WalletRecord, txid string, expired bool, fromUID, fromNick string) {
+	status := ProposalAborted
+	if expired {
+		status = ProposalExpired
+	}
+	now := time.Now().Unix()
+	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
+		if r.Proposals == nil {
+			r.Proposals = make(map[string]*Proposal)
+		}
+		if _, ok := r.Proposals[txid]; ok {
+			return fmt.Errorf("already known")
+		}
+		var markers []*Proposal
+		for _, p := range r.Proposals {
+			if endedMarker(p) {
+				markers = append(markers, p)
+			}
+		}
+		if len(markers) >= maxEndedMarkers {
+			sort.Slice(markers, func(i, j int) bool { return markers[i].CreatedAt < markers[j].CreatedAt })
+			for _, p := range markers[:len(markers)-maxEndedMarkers+1] {
+				delete(r.Proposals, p.TxID)
+			}
+		}
+		r.Proposals[txid] = &Proposal{
+			TxID: txid, Role: RoleCosigner, Status: status, NoticeOnly: true,
+			FromUID: fromUID, FromNick: fromNick, Reason: "ended, as " + fromNick + " reported",
+			CreatedAt: now, UpdatedAt: now,
+		}
+		return nil
+	}); err != nil {
+		return
+	}
+	msigLog.Infof("payment request %s for %q ended, as %s reported", txid[:12], rec.Label, fromNick)
+}
+
+// endedMarker reports a record kept only so an ended request is never signed.
+func endedMarker(p *Proposal) bool {
+	return p.NoticeOnly && (p.Status == ProposalAborted || p.Status == ProposalExpired)
 }
 
 // inboundSignReq records an incoming payment request after verifying it
@@ -195,6 +263,7 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		RawTx: msg.RawTx, SigCount: len(signers), SignedBy: signers,
 		Inputs: inputs, Outputs: outputs, FeeAtoms: fee,
 		Note: msg.Note, FromUID: fromUID, FromNick: fromNick, AnswerBy: answerBy,
+		ExpiryHeight: msg.Expiry,
 	}
 	if err := verifyAgainstWallet(ctx, store, rec, tx, prop); err != nil {
 		autoDecline(err.Error())
@@ -379,7 +448,7 @@ func sweepProposals(ctx context.Context, store *Store) {
 	for _, rec := range store.Wallets() {
 		for txid, prop := range rec.Proposals {
 			if prop.Status == ProposalReady && store.WalletName() == activeWalletSeam() {
-				broadcastProposal(store, rec.TempID, txid)
+				_ = broadcastProposal(store, rec.TempID, txid)
 			}
 		}
 		if store.WalletName() == activeWalletSeam() && rec.Status == StatusActive && rec.HD {
@@ -440,15 +509,18 @@ func reconcileSpent(ctx context.Context, store *Store, rec *WalletRecord, utxos 
 			sentAlert(rec, prop, setStatus(txid, ProposalConfirmed, ""))
 			continue
 		}
-		// Past its expiry the transaction can never be mined, even if a
-		// wallet still lists it, so the request lets its funds go.
-		if tipErr == nil {
-			if tx, err := DecodeTxHex(prop.RawTx); err == nil && txExpired(tx, tip+1) {
-				if setStatus(txid, ProposalExpired, "the payment request expired unmined") != "" {
-					expiredAlert(rec, prop)
+		// Past its deadline a request that has not gone out lets its funds
+		// go, and a request carrying this node's signature is announced as
+		// ended, since its transaction carries no expiry of its own.
+		if tipErr == nil && prop.Status != ProposalBroadcast && !(lookErr == nil && seen) && requestExpired(prop, tip+1) {
+			announce := prop.Role == RoleInitiator || prop.Status == ProposalSigned
+			if setStatus(txid, ProposalExpired, "the payment request expired unmined") != "" {
+				expiredAlert(rec, prop)
+				if announce {
+					announceEnded(store, rec, txid, EndedExpired)
 				}
-				continue
 			}
+			continue
 		}
 		gone := false
 		for _, in := range prop.Inputs {

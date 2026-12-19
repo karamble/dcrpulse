@@ -98,6 +98,9 @@ type Message struct {
 	Reason   string   `json:"reason,omitempty"`
 	SigsHave int      `json:"sigsHave,omitempty"`
 
+	// Expiry is the block height at which a payment request ends.
+	Expiry int64 `json:"expiry,omitempty"`
+
 	// Peers rides the invite and the roster so every cosigner learns who
 	// is said to hold which key, not just the initiator. Routing hints
 	// only: the mapping is initiator-asserted and never guards funds,
@@ -438,6 +441,9 @@ func ValidateMessage(m *Message) error {
 	case TypeSignReq, TypeSig:
 		if !validWalletID(m.WalletID) {
 			return fmt.Errorf("%s: missing walletId", m.Type)
+		}
+		if m.Type == TypeSignReq && m.Expiry <= 0 {
+			return fmt.Errorf("%s: missing expiry", m.Type)
 		}
 		if !validTxID(m.TxID) {
 			return fmt.Errorf("%s: malformed txid", m.Type)

@@ -254,3 +254,24 @@ describe('ProposalList payments known only from their sent notice', () => {
     expect(screen.getByText('bare')).toBeTruthy();
   });
 });
+
+describe('ProposalList sending', () => {
+  it('says why the network refused a fully signed payment', () => {
+    renderList(proposal({
+      role: 'initiator', status: 'ready',
+      broadcastError: 'tried to spend transaction 56c0e606 before required maturity of 256 blocks',
+    }));
+    expect(screen.getByText(/The network refused it: tried to spend transaction 56c0e606 before required maturity/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeTruthy();
+  });
+
+  it('says a cosigner who approved waits for the proposer to send it', () => {
+    renderList(proposal({ role: 'cosigner', status: 'signed', fromNick: 'shadydee' }));
+    expect(screen.getByText('Waiting for shadydee to send it.')).toBeTruthy();
+  });
+
+  it('shows no refusal once nothing was refused', () => {
+    renderList(proposal({ role: 'initiator', status: 'ready' }));
+    expect(screen.queryByText(/The network refused it/)).toBeNull();
+  });
+});
