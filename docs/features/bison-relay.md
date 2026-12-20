@@ -26,12 +26,13 @@ Once your identity exists and the daemon is connected, the Bison Relay area is o
 - **Feed** - the social timeline (posts, hearts, comments)
 - **Files** - shared files and downloads
 - **Stats** - identity, payment, network, contact, and content analytics
+- **Realtime** - voice and video calls and group rooms
 - **Pages** - host and view markdown pages (and the storefront)
 - **Settings** - identity, connection, backups, filters, and more
 
 A **notification bell** sits at the end of the tab bar. The active tab is reflected in the URL hash (for example `#feed`, `#pages`, `#settings`), so deep links and browser back/forward work. Some tabs support subpaths such as `#feed/<author>/<post-id>` or `#pages/visit/<user-id>/index.md`.
 
-A **Realtime** voice tab also exists but is hidden from the navigation; see [Realtime Voice (RTDT)](#realtime-voice-rtdt) below.
+Calls are described in [Realtime Calls (RTDT)](#realtime-calls-rtdt) below.
 
 ---
 
@@ -313,11 +314,11 @@ The **notification bell** in the tab bar shows a badge with the unread count (ca
 
 ---
 
-## Realtime Voice (RTDT)
+## Realtime Calls (RTDT)
 
-Bison Relay includes a real-time voice feature (RTDT, real-time data transport) for 1:1 calls and group rooms with in-call text chat. **This tab is hidden from the navigation** because the upstream Bison Relay build dcrpulse ships has no audio support; it remains reachable only via the `#realtime` URL hash as an easter egg. In the shipped build, treat it as a non-functional preview surface for voice: the room and call control surfaces and in-call text chat exist, but audio is not available without an upstream Bison Relay build that provides it (and a recent Chromium- or Firefox-based browser).
+Bison Relay includes real-time calls (RTDT, real-time data transport): 1:1 calls and group rooms with voice, optional video and in-call text chat. The browser only grants the microphone and camera on a secure page, so open the dashboard over HTTPS or as `localhost`, in a recent Chromium- or Firefox-based browser.
 
-When reachable, the surface lets you start an **Instant call** with one contact or create a **New room** (capacity up to 32, optional description, and a list of contacts to invite), accept incoming call invites from a banner, and inside a session see participants, send in-call text messages, mute the mic, leave, and (as the owner/admin) invite more people, rotate access cookies, kick participants, or dissolve the room. These map to the `/api/br/rtdt/...` routes, with audio frames bridged over a WebSocket.
+The **Realtime** tab lets you start an **Instant call** with one contact, audio only or with your camera on, or create a **New room** (capacity up to 32, optional description, and a list of contacts to invite), accept incoming call invites from a banner, and inside a session see participants, send in-call text messages, mute the mic, turn the camera on or off, leave, and (as the owner/admin) invite more people, rotate access cookies, kick participants, or dissolve the room. These map to the `/api/br/rtdt/...` routes, with audio and video frames bridged over a WebSocket.
 
 ---
 
