@@ -4,7 +4,7 @@ name: dcrpulse
 # variable here is $AppID; scripts and checks below use no shell variables.
 services:
   init:
-    image: alpine:3.22@sha256:310c62b5e7ca5b08167e4384c68db0fd2905dd9c7493756d356e893909057601
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     user: "0:0"
     restart: "no"
     # Creates the app folders, hands them to the service user and writes the
@@ -45,7 +45,7 @@ services:
           create_host_path: true
 
   dcrd:
-    image: ghcr.io/karamble/dcrpulse-dcrd:sha-e9f7870@sha256:e54aaecf9461e16eafb23fcb8154974c1141361df26fbf65ed92a3d3cd374aac
+    image: ghcr.io/karamble/dcrpulse-dcrd:2.1.7@sha256:3367f482ebe08673cb611b499c1c94f75cb1bbedeb335250812ca201429b86d2
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -91,7 +91,7 @@ services:
         condition: service_completed_successfully
 
   dcrwallet:
-    image: ghcr.io/karamble/dcrpulse-dcrwallet:sha-e9f7870@sha256:0edd3d12f445ac18ff564567a3833a16a39387674b031aad44616b27f4681480
+    image: ghcr.io/karamble/dcrpulse-dcrwallet:2.1.7@sha256:c0bf19a5ac5a0f278b2691912ff788187ec0dc09891a99a419d651bf243a0c7c
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -134,7 +134,7 @@ services:
         condition: service_healthy
 
   dcrlnd:
-    image: ghcr.io/karamble/dcrpulse-dcrlnd:sha-e9f7870@sha256:d2bc4f792dbf384af333b89b3bcbb9ea66d815661c9355c75a75c90b8affcfe4
+    image: ghcr.io/karamble/dcrpulse-dcrlnd:0.8.1@sha256:0398fac1c67c7685c4d9b9c5d0a6e86f347c1738de68ca4e82b9eb093f9287a4
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -177,7 +177,7 @@ services:
         condition: service_healthy
 
   brclientd:
-    image: ghcr.io/karamble/dcrpulse-brclientd:sha-e9f7870@sha256:818659d1bc5914f865b4c04e101b5a4fbf2f5a26fe9771b5c1ee1f8534919e2c
+    image: ghcr.io/karamble/dcrpulse-brclientd:0.3.0@sha256:f49687b4fa0137ead8fb40b7d91eba1d1a2392666ebccd059fcd7440b120e961
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -211,7 +211,7 @@ services:
         condition: service_started
 
   dcrdex:
-    image: ghcr.io/karamble/dcrpulse-dcrdex:sha-e9f7870@sha256:ac98a5b60226273dd9f11b31ebd7704cf0219a54769536968cc3ddc4800914cf
+    image: ghcr.io/karamble/dcrpulse-dcrdex:1.0.6@sha256:0d1adb8ad06a19c336ab3c75e33a15bd7704d10bbcdb7d34de7e0835141803cf
     hostname: dcrdex
     user: "1000:1000"
     restart: unless-stopped
@@ -248,7 +248,7 @@ services:
         condition: service_started
 
   dashboard:
-    image: ghcr.io/karamble/dcrpulse-dashboard:sha-e9f7870@sha256:183d593dcb1e0db9ff1f2816e09250eed85bea390871461f2095e33764c26c6a
+    image: ghcr.io/karamble/dcrpulse-dashboard:2.0.0@sha256:594879a88bba067449e50b5a7142e2853900eeea99abdb14172089f6c0d6fb6a
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -326,7 +326,7 @@ services:
         condition: service_started
 
   tor:
-    image: ghcr.io/karamble/dcrpulse-tor:sha-e9f7870@sha256:bcc7a1c72084cd59d8debde635b8e58955af0dbf5b33f5678d0d54957a05d951
+    image: ghcr.io/karamble/dcrpulse-tor:0.4.9.11@sha256:0f9ac2133ad5b50b467f2a197574ecf5670bbf5deab00431fecce617766edc92
     user: "1000:1000"
     restart: unless-stopped
     networks:

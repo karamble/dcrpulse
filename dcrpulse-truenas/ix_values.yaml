@@ -1,25 +1,25 @@
 images:
   dcrd_image:
     repository: ghcr.io/karamble/dcrpulse-dcrd
-    tag: "sha-e9f7870@sha256:e54aaecf9461e16eafb23fcb8154974c1141361df26fbf65ed92a3d3cd374aac"
+    tag: "2.1.7@sha256:3367f482ebe08673cb611b499c1c94f75cb1bbedeb335250812ca201429b86d2"
   dcrwallet_image:
     repository: ghcr.io/karamble/dcrpulse-dcrwallet
-    tag: "sha-e9f7870@sha256:0edd3d12f445ac18ff564567a3833a16a39387674b031aad44616b27f4681480"
+    tag: "2.1.7@sha256:c0bf19a5ac5a0f278b2691912ff788187ec0dc09891a99a419d651bf243a0c7c"
   dcrlnd_image:
     repository: ghcr.io/karamble/dcrpulse-dcrlnd
-    tag: "sha-e9f7870@sha256:d2bc4f792dbf384af333b89b3bcbb9ea66d815661c9355c75a75c90b8affcfe4"
+    tag: "0.8.1@sha256:0398fac1c67c7685c4d9b9c5d0a6e86f347c1738de68ca4e82b9eb093f9287a4"
   brclientd_image:
     repository: ghcr.io/karamble/dcrpulse-brclientd
-    tag: "sha-e9f7870@sha256:818659d1bc5914f865b4c04e101b5a4fbf2f5a26fe9771b5c1ee1f8534919e2c"
+    tag: "0.3.0@sha256:f49687b4fa0137ead8fb40b7d91eba1d1a2392666ebccd059fcd7440b120e961"
   dcrdex_image:
     repository: ghcr.io/karamble/dcrpulse-dcrdex
-    tag: "sha-e9f7870@sha256:ac98a5b60226273dd9f11b31ebd7704cf0219a54769536968cc3ddc4800914cf"
+    tag: "1.0.6@sha256:0d1adb8ad06a19c336ab3c75e33a15bd7704d10bbcdb7d34de7e0835141803cf"
   dashboard_image:
     repository: ghcr.io/karamble/dcrpulse-dashboard
-    tag: "sha-e9f7870@sha256:183d593dcb1e0db9ff1f2816e09250eed85bea390871461f2095e33764c26c6a"
+    tag: "2.0.0@sha256:594879a88bba067449e50b5a7142e2853900eeea99abdb14172089f6c0d6fb6a"
   tor_image:
     repository: ghcr.io/karamble/dcrpulse-tor
-    tag: "sha-e9f7870@sha256:bcc7a1c72084cd59d8debde635b8e58955af0dbf5b33f5678d0d54957a05d951"
+    tag: "0.4.9.11@sha256:0f9ac2133ad5b50b467f2a197574ecf5670bbf5deab00431fecce617766edc92"
   container_utils_image:
     repository: ghcr.io/truenas/containers/container-utils
     tag: "1.1.2@sha256:6ddfdc314af9d18cfacb836ad266ef0ed91fecaa3686b20be72e464972860c08"
