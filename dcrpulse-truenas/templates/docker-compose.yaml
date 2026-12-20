@@ -130,7 +130,7 @@
 {% do perms.add_or_skip_action("dcrdex", values.storage.dcrdex, perms_config) %}
 
 {# ============================== dashboard (web UI) ============================== #}
-{% set dashboard = tpl.add_container(values.consts.dashboard_container_name, "dashboard_image") %}
+{% set dashboard = tpl.add_container(values.consts.dashboard_container_name, "image") %}
 {% do dashboard.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
 {% do dashboard.set_grace_period(90) %}
 {% do dashboard.healthcheck.disable() %}
