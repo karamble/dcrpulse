@@ -45,10 +45,10 @@ All persistent data is stored in `${APP_DATA_DIR}`:
    # Clone the Umbrel repository
    git clone https://github.com/getumbrel/umbrel.git
    cd umbrel
-   
+
    # Install dependencies
    npm install
-   
+
    # Start umbrelOS development environment (runs in background)
    npm run dev
    ```
@@ -61,7 +61,7 @@ All persistent data is stored in `${APP_DATA_DIR}`:
    # Get the container IP address
    docker inspect umbrel-dev --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
    # Example output: 172.17.0.2
-   
+
    # Access via IP: http://172.17.0.2
    ```
 
@@ -73,7 +73,7 @@ All persistent data is stored in `${APP_DATA_DIR}`:
    # Get the app store hash (changes on each fresh start)
    docker exec umbrel-dev ls /home/umbrel/umbrel/app-stores/
    # Example output: getumbrel-umbrel-apps-github-53f74447
-   
+
    # Copy files directly to the container
    rsync -av --exclude=".gitkeep" /path/to/dcrpulse/dcrpulse-umbrel/ umbrel@<container-ip>:/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-<hash>/dcrpulse/
    ```
@@ -88,7 +88,7 @@ All persistent data is stored in `${APP_DATA_DIR}`:
 5. **Install the app:**
 
    From the umbrelOS homescreen, go to the App Store and find dcrpulse, then click Install.
-   
+
    Or install via command line:
    ```bash
    docker exec umbrel-dev sh -c "cd /umbrel-dev && \
@@ -105,10 +105,10 @@ All persistent data is stored in `${APP_DATA_DIR}`:
    ```bash
    # Check dcrd logs
    docker exec umbrel-dev docker logs dcrpulse_dcrd_1 --tail 50
-   
+
    # Check all containers status
    docker exec umbrel-dev docker ps --filter name=dcrpulse
-   
+
    # API endpoint for dashboard data
    docker exec umbrel-dev docker exec dcrpulse_dashboard_1 \
      wget -q -O- http://localhost:8080/api/dashboard | python3 -m json.tool
@@ -132,7 +132,7 @@ If you have umbrelOS running on a Raspberry Pi, Umbrel Home, or other hardware:
    ```bash
    # Find the app store directory hash
    ssh umbrel@umbrel.local "ls /home/umbrel/umbrel/app-stores/"
-   
+
    # Copy files to the device
    rsync -av --exclude=".gitkeep" \
      dcrpulse-umbrel/ \
@@ -202,4 +202,3 @@ Initial blockchain sync will take several hours depending on network speed and h
 
 For issues and feature requests, please use:
 https://github.com/karamble/dcrpulse/issues
-
