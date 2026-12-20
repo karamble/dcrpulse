@@ -35,31 +35,51 @@ jobs:
           - name: dcrd
             context: ./dcrd
             platforms: linux/amd64,linux/arm64
+            version: '2.1.7'
+            build_args: DCRD_VERSION=release-v2.1.7
           - name: dcrwallet
             context: ./dcrwallet
             platforms: linux/amd64,linux/arm64
+            version: '2.1.7'
+            build_args: DCRWALLET_VERSION=release-v2.1.7
           - name: dashboard
             context: ./dashboard
             platforms: linux/amd64,linux/arm64
+            version: ''
+            build_args: ''
           - name: dcrlnd
             context: ./dcrlnd
             platforms: linux/amd64,linux/arm64
+            version: '0.8.1'
+            build_args: DCRLND_VERSION=v0.8.1
           - name: dcrdex
             context: ./dcrdex
             platforms: linux/amd64,linux/arm64
+            version: '1.0.6'
+            build_args: BISONW_VERSION=v1.0.6
           - name: brclientd
             context: ./brclientd
             platforms: linux/amd64,linux/arm64
+            version: '0.3.0'
+            build_args: ''
           - name: tor
             context: ./tor
             platforms: linux/amd64,linux/arm64
+            version: '0.4.9.11'
+            build_args: ''
           - name: widgetumbrel
             context: ./umbrel-widget
             platforms: linux/amd64,linux/arm64
+            version: ''
+            build_args: ''
     
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      
+      - name: Check the tor base version
+        if: matrix.component.name == 'tor'
+        run: grep -q "^FROM ghcr.io/getumbrel/tor:${{ matrix.component.version }}@" tor/Dockerfile
       
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -85,13 +105,10 @@ jobs:
             type=ref,event=pr
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=2.1.7,enable=${{ matrix.component.name == 'dcrd' && github.ref_type == 'tag' }}
-            type=raw,value=2.1,enable=${{ matrix.component.name == 'dcrd' && github.ref_type == 'tag' }}
-            type=raw,value=2.1.7,enable=${{ matrix.component.name == 'dcrwallet' && github.ref_type == 'tag' }}
-            type=raw,value=2.1,enable=${{ matrix.component.name == 'dcrwallet' && github.ref_type == 'tag' }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=raw,value=${{ matrix.component.version }},enable=${{ github.ref_type == 'tag' && matrix.component.version != '' }}
+            type=semver,pattern={{version}},enable=${{ matrix.component.version == '' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ matrix.component.version == '' }}
+            type=semver,pattern={{major}},enable=${{ matrix.component.version == '' }}
       
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
@@ -104,8 +121,5 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            ${{ matrix.component.name == 'dcrd' && 'DCRD_VERSION=release-v2.1.7' || '' }}
-            ${{ matrix.component.name == 'dcrwallet' && 'DCRWALLET_VERSION=release-v2.1.7' || '' }}
-            ${{ matrix.component.name == 'dcrlnd' && 'DCRLND_VERSION=v0.8.1' || '' }}
-            ${{ matrix.component.name == 'dcrdex' && 'BISONW_VERSION=v1.0.6' || '' }}
-            ${{ matrix.component.name == 'brclientd' && format('BRCLIENTD_BASE={0}', inputs.brclientd_base || '0.3.0') || '' }}
+            ${{ matrix.component.build_args }}
+            ${{ matrix.component.name == 'brclientd' && format('BRCLIENTD_BASE={0}', inputs.brclientd_base || matrix.component.version) || '' }}

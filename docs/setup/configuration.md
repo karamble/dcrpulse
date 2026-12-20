@@ -441,6 +441,8 @@ Every service resolves to a published image, so an unedited checkout pulls all s
 #DASHBOARD_IMAGE_TAG=latest
 ```
 
+A release tags each daemon image with the upstream version it runs (dcrd and dcrwallet `2.1.7`, dcrlnd `0.8.1`, dcrdex `1.0.6`, brclientd `0.3.0`, tor `0.4.9.11`) and the dashboard with the Decred Pulse version (`2.0.0`).
+
 Run `docker compose pull` before `up` to move a `latest` deployment forward; compose keeps the image it already has otherwise. Building a service yourself overwrites the tag it resolves to here, so set the tag first (for example `BRCLIENTD_IMAGE_TAG=dev`) to keep a local build separate from the published image.
 
 ### `APP_DATA_DIR`
