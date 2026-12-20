@@ -6,7 +6,7 @@ services:
   init:
     image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     user: "0:0"
-    restart: "no"
+    restart: on-failure
     # Creates the app folders, hands them to the service user and writes the
     # RPC credentials once per install.
     command:

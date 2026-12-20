@@ -7,7 +7,7 @@ services:
   init:
     image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     user: "0:0"
-    restart: "no"
+    restart: on-failure
     # Each directory is committed in the app, so umbrelOS seeds it; Docker
     # still creates it root-owned when an update adds one, which is what this
     # repairs. Mounted one by one because ${APP_DATA_DIR} itself may not be.
