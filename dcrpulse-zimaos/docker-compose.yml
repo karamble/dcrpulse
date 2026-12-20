@@ -406,6 +406,10 @@ x-casaos:
     - amd64
     - arm64
   version: "2.0.0"
+  update_at: "2026-12-20"
+  release_notes:
+    en_US: |-
+      Decred Pulse 2.0.0 runs the full Decred stack on dcrd and dcrwallet 2.1.7: multi-wallet management, shared m-of-n wallets, staking, the privacy mixer, Lightning, DCRDEX, Bison Relay with messaging and voice and video calls, and an optional Tor proxy that routes the whole stack through Tor. Everything beyond the node stays idle until you set it up from the dashboard. It also brings optional MCP interfaces for AI agents, off by default.
   website: https://github.com/karamble/dcrpulse
   repo: https://github.com/karamble/dcrpulse
   support: https://github.com/karamble/dcrpulse/issues
