@@ -121,6 +121,7 @@ Complete documentation is available in the [`docs/`](docs/) folder:
 **Deployment**
 - [Production Deployment](docs/deployment/production.md) - Production setup
 - [Monitoring Setup](docs/deployment/monitoring-setup.md) - Health checks and alerts
+- [TrueNAS Package](docs/deployment/truenas.md) - The TrueNAS SCALE app and its catalog submission
 
 **Reference**
 - [CLI Commands](docs/reference/cli-commands.md) - Makefile and Docker commands

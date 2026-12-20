@@ -55,6 +55,7 @@ The dashboard is organized into these areas:
 - **[Security Best Practices](deployment/security.md)** - Hardening guidance
 - **[Performance Tuning](deployment/performance.md)** - Optimize the stack
 - **[Monitoring Setup](deployment/monitoring-setup.md)** - Metrics and alerting
+- **[TrueNAS Package](deployment/truenas.md)** - The TrueNAS SCALE app and its catalog submission
 
 ### Reference
 
