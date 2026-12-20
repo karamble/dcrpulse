@@ -15,9 +15,9 @@ chain, [dcrwallet](https://github.com/decred/dcrwallet) for the coins,
 [bisonw](https://github.com/decred/dcrdex) for DCRDEX,
 [brclientd](https://github.com/karamble/brclientd) for Bison Relay, and
 [Tor](https://www.torproject.org/) in front of all of them once you switch it
-on, with an inbound onion service for dcrd and another for Lightning. dcrpulse
-starts them in the right order, wires them to each other, and puts a single web
-interface over the lot.
+on, with an inbound onion service for Lightning, and one for dcrd once it runs
+dcrd 2.2. dcrpulse starts them in the right order, wires them to each other, and
+puts a single web interface over the lot.
 
 Run the chain, hold the coins, stake them, trade them, and talk to people. No
 custodians. No accounts. Your keys, your node.
@@ -46,7 +46,7 @@ switch the rest on when you want it.
 - Governance: consensus agendas, Politeia proposals and treasury policy
 - dcrtime timestamping with verifiable proofs
 - Alerts for node, wallet, staking, Lightning, DEX, Bison Relay and disk conditions
-- Optional Tor routing for the whole stack, with inbound onion services for dcrd and Lightning
+- Optional Tor routing for the whole stack, with an inbound onion service for Lightning, and for dcrd from dcrd 2.2
 - Optional MCP interfaces for AI agents, off by default ([guide](docs/features/ai-agents-mcp.md))
 
 Node, wallet and explorer data comes from your own dcrd and dcrwallet over RPC,

@@ -156,7 +156,8 @@ presented as three cards: settings, network health, and per-daemon routing.
 - **Stream isolation** - use a separate Tor circuit per connection
   (recommended). Available only when Tor is enabled.
 - **Host an inbound onion service (dcrd)** - advertise a `.onion` address so
-  other nodes can reach yours anonymously. Available only when Tor is enabled.
+  other nodes can reach yours anonymously. Available only when Tor is enabled
+  and dcrd is 2.2 or later; on dcrd 2.1 the switch is greyed out.
 - **Circuit limit** - the maximum number of concurrent Tor circuits when stream
   isolation is on (1 to 1000).
 

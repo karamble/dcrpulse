@@ -323,7 +323,7 @@ A Tor SOCKS proxy and onion-service host runs as the `tor` service. Tor is toggl
 | `TOR_PROXY_PORT` | `9050` | Tor SOCKS port |
 | `TOR_CONTROL_PORT` | `9051` | Tor control port (dashboard only) |
 
-When Tor is enabled, each daemon routes its outbound traffic through `tor:9050`. dcrd can additionally publish an inbound onion service (see `DCRD_P2P_HOST_BIND`). The `TOR_IMAGE_TAG` build/pull tag defaults to `latest`.
+When Tor is enabled, each daemon routes its outbound traffic through `tor:9050`. From dcrd 2.2 on, dcrd can additionally publish an inbound onion service (see `DCRD_P2P_HOST_BIND`). The `TOR_IMAGE_TAG` build/pull tag defaults to `latest`.
 
 ---
 
