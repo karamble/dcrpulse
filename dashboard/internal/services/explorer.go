@@ -170,11 +170,15 @@ func blockDetailFromVerbose(block *chainjson.GetBlockVerboseResult) (*types.Bloc
 
 // FetchTransaction gets detailed transaction info
 func FetchTransaction(ctx context.Context, txHash string) (*types.TransactionDetail, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	hash, err := chainhash.NewHashFromStr(txHash)
 	if err != nil {
 		return nil, fmt.Errorf("invalid transaction hash: %w", err)
 	}
-	rawTx, err := rpc.DcrdClient.GetRawTransactionVerbose(ctx, hash)
+	rawTx, err := c.GetRawTransactionVerbose(ctx, hash)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get transaction: %w", err)
 	}
