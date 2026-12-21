@@ -158,3 +158,103 @@ func TestCachedDEXConfigTTLs(t *testing.T) {
 		t.Fatalf("server calls = %d, want 1 (no refetch for cached error)", n)
 	}
 }
+
+func TestCachedDEXConfigCapsEntriesAndInflight(t *testing.T) {
+	resetDexCfgCache(t)
+	client, _ := dexCfgTestServer(t, nil)
+
+	for i := 0; i < 120; i++ {
+		h := "dex-" + strings.Repeat("a", 4) + "-" + string(rune('a'+(i/26))) + string(rune('a'+(i%26))) + ".example.org:7232"
+		if _, err := cachedDEXConfig(context.Background(), client, h); err != nil {
+			t.Fatalf("host %d (%s): %v", i, h, err)
+		}
+	}
+	dexCfgMu.Lock()
+	gotLen := len(dexCfgCache)
+	dexCfgMu.Unlock()
+	if gotLen > 64 {
+		t.Fatalf("dexCfgCache grew to %d entries, want <= 64", gotLen)
+	}
+}
+
+func TestGetDcrdexConfigHandlerRejectsInvalidHostAndCrossSite(t *testing.T) {
+	cases := []struct {
+		name   string
+		host   string
+		header map[string]string
+		want   int
+	}{
+		{name: "oversized host", host: strings.Repeat("a", 300) + ".org", want: http.StatusBadRequest},
+		{name: "scheme in host", host: "https://dex.decred.org:7232", want: http.StatusBadRequest},
+		{name: "path in host", host: "dex.decred.org/ws", want: http.StatusBadRequest},
+		{name: "whitespace in host", host: "dex.decred.org evil", want: http.StatusBadRequest},
+		{name: "bad port", host: "dex.decred.org:99999", want: http.StatusBadRequest},
+		{name: "cross-site fetch metadata", host: "dex.decred.org:7232", header: map[string]string{"Sec-Fetch-Site": "cross-site"}, want: http.StatusForbidden},
+		{name: "cross-origin header", host: "dex.decred.org:7232", header: map[string]string{"Origin": "https://evil.example"}, want: http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/dcrdex/dexconfig?host=placeholder", nil)
+			q := req.URL.Query()
+			q.Set("host", tc.host)
+			req.URL.RawQuery = q.Encode()
+			for k, v := range tc.header {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			GetDcrdexConfigHandler(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body %q)", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestCachedDEXConfigCapsConcurrentDistinctFetches(t *testing.T) {
+	resetDexCfgCache(t)
+	release := make(chan struct{})
+	started := make(chan struct{}, 20)
+	client, _ := dexCfgTestServer(t, func() {
+		started <- struct{}{}
+		<-release
+	})
+
+	const total = 12
+	errs := make(chan error, total)
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		h := "host" + string(rune('a'+i)) + ".example.org:7232"
+		go func(host string) {
+			defer wg.Done()
+			_, err := cachedDEXConfig(context.Background(), client, host)
+			errs <- err
+		}(h)
+	}
+	// Wait briefly for in-flight slots to fill, then release.
+	deadline := time.After(2 * time.Second)
+	seen := 0
+	for seen < 8 {
+		select {
+		case <-started:
+			seen++
+		case <-deadline:
+			close(release)
+			t.Fatalf("only %d fetches started", seen)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	rejected := 0
+	for err := range errs {
+		if err != nil {
+			rejected++
+		}
+	}
+	if rejected == 0 {
+		t.Fatalf("all %d concurrent distinct host fetches succeeded; want overflow rejected above inflight cap", total)
+	}
+}

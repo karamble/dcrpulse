@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"dcrpulse/internal/config"
 	"dcrpulse/internal/dexassets"
+	"dcrpulse/internal/middleware"
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
@@ -1093,11 +1095,20 @@ type dexCfgEntry struct {
 	raw json.RawMessage
 	err error
 	at  time.Time
+
+	// Guarded by dexCfgMu for bounded eviction without holding e.mu.
+	inflight  int
+	cachedAt  time.Time
+	cachedErr bool
 }
 
 var (
-	dexCfgMu    sync.Mutex
-	dexCfgCache = map[string]*dexCfgEntry{}
+	dexCfgMu       sync.Mutex
+	dexCfgCache    = map[string]*dexCfgEntry{}
+	dexCfgFetching int
+
+	errDexCfgBusy     = errors.New("too many concurrent dex config lookups")
+	errInvalidDEXHost = errors.New("invalid host")
 )
 
 const (
@@ -1107,19 +1118,133 @@ const (
 	// bisonw's RPC server cannot write a response past its 10s WriteTimeout,
 	// so patience beyond that only lengthens the hold on the per-host lock.
 	dexCfgFetchTimeout = 15 * time.Second
+
+	dexCfgMaxEntries  = 64
+	dexCfgMaxInflight = 8
 )
+
+// validDEXHost rejects oversized, malformed, or URL-like host strings before
+// they reach the config cache or bisonw's outbound GetDEXConfig dialer.
+func validDEXHost(host string) bool {
+	if len(host) == 0 || len(host) > 255 {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c <= 0x20 || c >= 0x7f || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@' {
+			return false
+		}
+	}
+	var hostname string
+	switch {
+	case strings.HasPrefix(host, "["):
+		if strings.HasSuffix(host, "]") {
+			return net.ParseIP(host[1:len(host)-1]) != nil
+		}
+		h, p, err := net.SplitHostPort(host)
+		if err != nil || !validPort(p) {
+			return false
+		}
+		return net.ParseIP(h) != nil
+	case strings.Count(host, ":") == 1:
+		h, p, err := net.SplitHostPort(host)
+		if err != nil || !validPort(p) {
+			return false
+		}
+		hostname = h
+	case strings.Contains(host, ":"):
+		return net.ParseIP(host) != nil
+	default:
+		hostname = host
+	}
+	if net.ParseIP(hostname) != nil {
+		return true
+	}
+	if len(hostname) == 0 || strings.HasPrefix(hostname, ".") || strings.HasSuffix(hostname, ".") {
+		return false
+	}
+	for _, label := range strings.Split(hostname, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+// evictDexCfgLocked trims expired or oldest idle entries so dexCfgCache stays
+// below dexCfgMaxEntries. Caller must hold dexCfgMu.
+func evictDexCfgLocked(now time.Time) {
+	for k, ent := range dexCfgCache {
+		if ent.inflight > 0 || ent.cachedAt.IsZero() {
+			continue
+		}
+		ttl := dexCfgTTL
+		if ent.cachedErr {
+			ttl = dexCfgErrTTL
+		}
+		if now.Sub(ent.cachedAt) >= ttl {
+			delete(dexCfgCache, k)
+		}
+	}
+	for len(dexCfgCache) >= dexCfgMaxEntries {
+		var oldestKey string
+		var oldestAt time.Time
+		found := false
+		for k, ent := range dexCfgCache {
+			if ent.inflight > 0 {
+				continue
+			}
+			if !found || ent.cachedAt.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = ent.cachedAt
+				found = true
+			}
+		}
+		if !found {
+			return
+		}
+		delete(dexCfgCache, oldestKey)
+	}
+}
 
 // cachedDEXConfig fetches a host's getdexconfig at most once per host per TTL,
 // coalescing concurrent callers behind a per-host lock so a burst of requests
 // opens only one DEX-server connection.
 func cachedDEXConfig(ctx context.Context, client *bisonw.Client, host string) (json.RawMessage, error) {
+	if !validDEXHost(host) {
+		return nil, errInvalidDEXHost
+	}
 	dexCfgMu.Lock()
 	e := dexCfgCache[host]
 	if e == nil {
+		if len(dexCfgCache) >= dexCfgMaxEntries {
+			evictDexCfgLocked(time.Now())
+			if len(dexCfgCache) >= dexCfgMaxEntries {
+				dexCfgMu.Unlock()
+				return nil, errDexCfgBusy
+			}
+		}
 		e = &dexCfgEntry{}
 		dexCfgCache[host] = e
 	}
+	e.inflight++
 	dexCfgMu.Unlock()
+	defer func() {
+		dexCfgMu.Lock()
+		e.inflight--
+		dexCfgMu.Unlock()
+	}()
 
 	e.mu.Lock() // serialize loads for this host; a second caller blocks then hits the fresh cache
 	defer e.mu.Unlock()
@@ -1132,12 +1257,30 @@ func cachedDEXConfig(ctx context.Context, client *bisonw.Client, host string) (j
 			return nil, e.err
 		}
 	}
+	dexCfgMu.Lock()
+	if dexCfgFetching >= dexCfgMaxInflight {
+		if e.at.IsZero() && e.inflight == 1 && dexCfgCache[host] == e {
+			delete(dexCfgCache, host)
+		}
+		dexCfgMu.Unlock()
+		return nil, errDexCfgBusy
+	}
+	dexCfgFetching++
+	dexCfgMu.Unlock()
+
 	// The fetch is shared, so a caller that walks away must not cancel it out
 	// from under the ones still waiting on it.
 	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dexCfgFetchTimeout)
 	defer cancel()
 	raw, err := client.GetDEXConfig(fetchCtx, host, "")
-	e.raw, e.err, e.at = raw, err, time.Now()
+	now := time.Now()
+	e.raw, e.err, e.at = raw, err, now
+
+	dexCfgMu.Lock()
+	dexCfgFetching--
+	e.cachedAt = now
+	e.cachedErr = err != nil
+	dexCfgMu.Unlock()
 	return raw, err
 }
 
@@ -1146,9 +1289,18 @@ func cachedDEXConfig(ctx context.Context, client *bisonw.Client, host string) (j
 // DCR bond amount converted to coins. Read-only; populates the registration screen.
 func GetDcrdexConfigHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") ||
+		(r.Header.Get("Origin") != "" && !middleware.SameOriginWS(r)) {
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		return
+	}
 	host := r.URL.Query().Get("host")
 	if host == "" {
 		http.Error(w, "host is required", http.StatusBadRequest)
+		return
+	}
+	if !validDEXHost(host) {
+		http.Error(w, "invalid host", http.StatusBadRequest)
 		return
 	}
 	client, ok := dexClient(w)
@@ -1161,6 +1313,14 @@ func GetDcrdexConfigHandler(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	raw, err := dexConfigRaw(ctx, client, host)
 	if err != nil {
+		if errors.Is(err, errDexCfgBusy) {
+			http.Error(w, err.Error(), http.StatusTooManyRequests)
+			return
+		}
+		if errors.Is(err, errInvalidDEXHost) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		dexWriteErr(w, err)
 		return
 	}
