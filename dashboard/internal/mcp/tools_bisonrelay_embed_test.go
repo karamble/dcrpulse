@@ -89,3 +89,55 @@ func TestReadChatEmbed(t *testing.T) {
 		}
 	})
 }
+
+func TestOutboxRejectsSymlinksAndNonRegularFiles(t *testing.T) {
+	outside := t.TempDir()
+	secretPath := filepath.Join(outside, "secret.png")
+	payload := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, bytes.Repeat([]byte{1}, 32)...)
+	if err := os.WriteFile(secretPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	outbox := t.TempDir()
+	t.Setenv("MCP_AGENT_OUTBOX_DIR", outbox)
+	if err := os.WriteFile(filepath.Join(outbox, "ok.png"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretPath, filepath.Join(outbox, "link.png")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(outbox, "dirlink")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/proc/self/environ", filepath.Join(outbox, "env.png")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("regular file succeeds", func(t *testing.T) {
+		if _, err := buildImageEmbedBody("ok.png", "hi", ""); err != nil {
+			t.Fatalf("buildImageEmbedBody(ok.png): %v", err)
+		}
+	})
+
+	t.Run("symlink file rejected", func(t *testing.T) {
+		if _, err := buildImageEmbedBody("link.png", "", ""); err == nil {
+			t.Fatal("buildImageEmbedBody followed symlink outside outbox; want error")
+		}
+	})
+
+	t.Run("symlink parent dir rejected", func(t *testing.T) {
+		if _, err := buildImageEmbedBody("dirlink/secret.png", "", ""); err == nil {
+			t.Fatal("buildImageEmbedBody followed symlinked parent dir outside outbox; want error")
+		}
+	})
+
+	t.Run("proc environ symlink rejected", func(t *testing.T) {
+		if _, err := buildImageEmbedBody("env.png", "", ""); err == nil {
+			t.Fatal("buildImageEmbedBody read /proc/self/environ via symlink; want error")
+		}
+		if f, _, _, err := openOutboxFile("env.png"); err == nil {
+			_ = f.Close()
+			t.Fatal("openOutboxFile opened /proc/self/environ via symlink; want error")
+		}
+	})
+}

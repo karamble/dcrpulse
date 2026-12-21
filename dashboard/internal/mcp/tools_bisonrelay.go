@@ -1001,25 +1001,14 @@ var bisonrelayTools = []toolDef{
 		"Send a file to a Bison Relay contact by reading it from the agent outbox directory, avoiding base64 for large files. 'path' is relative to that directory (set via MCP_AGENT_OUTBOX_DIR, default <brclientd-data>/agent-outbox); absolute paths and '..' segments are rejected. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brFileSendPathInput) (any, error) {
 			return gatedWrite(a, "br_file_send_path", scopeBR, &in.UID, func() (any, string, error) {
-				candidate, err := resolveOutboxPath(in.Path)
-				if err != nil {
-					return nil, "", err
-				}
-				f, err := os.Open(candidate)
+				f, _, baseName, err := openOutboxFile(in.Path)
 				if err != nil {
 					return nil, "", err
 				}
 				defer f.Close()
-				fi, err := f.Stat()
-				if err != nil {
-					return nil, "", err
-				}
-				if fi.IsDir() {
-					return nil, "", fmt.Errorf("path is a directory")
-				}
 				name := in.Filename
 				if name == "" {
-					name = filepath.Base(candidate)
+					name = baseName
 				}
 				uid, err := agentRecipient(ctx, in.UID)
 				if err != nil {
@@ -1691,39 +1680,72 @@ func resolveOutboxPath(rel string) (string, error) {
 	return candidate, nil
 }
 
-// buildImageEmbedBody reads an image from the agent outbox (path-sandboxed via
-// resolveOutboxPath), enforces the inline-embed size cap, and returns a chat
-// message body with the image carried inline as a bruig --embed[...]-- tag. The
-// agent supplies only the relative path and an optional caption; the file read
-// and base64 encoding happen here, never in the agent's context. Mirrors the
-// dashboard's BisonrelayPMHandler embed assembly.
+// openOutboxFile opens a regular file strictly inside services.AgentOutboxDir()
+// via os.OpenRoot so symlinks (on the file or any parent directory) and special
+// files (FIFOs, devices, /proc entries) cannot be followed or read.
+func openOutboxFile(rel string) (*os.File, os.FileInfo, string, error) {
+	if _, err := resolveOutboxPath(rel); err != nil {
+		return nil, nil, "", err
+	}
+	cleanRel := filepath.Clean(rel)
+	root, err := os.OpenRoot(filepath.Clean(services.AgentOutboxDir()))
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("outbox unavailable: %w", err)
+	}
+	defer root.Close()
+	lfi, err := root.Lstat(cleanRel)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if !lfi.Mode().IsRegular() {
+		return nil, nil, "", fmt.Errorf("path is not a regular file")
+	}
+	f, err := root.Open(cleanRel)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, "", err
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, "", fmt.Errorf("path is not a regular file")
+	}
+	return f, fi, filepath.Base(cleanRel), nil
+}
+
+// buildImageEmbedBody reads an image from the agent outbox (confined via
+// openOutboxFile), enforces the inline-embed size cap with a bounded reader,
+// and returns a chat message body with the image carried inline as a bruig
+// --embed[...]-- tag. The agent supplies only the relative path and an optional
+// caption; the file read and base64 encoding happen here, never in the agent's
+// context. Mirrors the dashboard's BisonrelayPMHandler embed assembly.
 func buildImageEmbedBody(relPath, message, mimeOverride string) (string, error) {
-	candidate, err := resolveOutboxPath(relPath)
+	f, fi, baseName, err := openOutboxFile(relPath)
 	if err != nil {
 		return "", err
 	}
-	fi, err := os.Stat(candidate)
-	if err != nil {
-		return "", err
-	}
-	if fi.IsDir() {
-		return "", fmt.Errorf("path is a directory")
-	}
+	defer f.Close()
 	if fi.Size() > services.MaxInlineEmbedBytes {
 		return "", fmt.Errorf("image is %d bytes, over the %d-byte inline embed cap; use br_file_send_path to send it as a file transfer instead", fi.Size(), services.MaxInlineEmbedBytes)
 	}
-	data, err := os.ReadFile(candidate)
+	data, err := io.ReadAll(io.LimitReader(f, services.MaxInlineEmbedBytes+1))
 	if err != nil {
 		return "", err
 	}
+	if len(data) > services.MaxInlineEmbedBytes {
+		return "", fmt.Errorf("image exceeds the %d-byte inline embed cap; use br_file_send_path to send it as a file transfer instead", services.MaxInlineEmbedBytes)
+	}
 	mimeType := strings.TrimSpace(mimeOverride)
 	if mimeType == "" {
-		mimeType = mime.TypeByExtension(filepath.Ext(candidate))
+		mimeType = mime.TypeByExtension(filepath.Ext(baseName))
 	}
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
-	tag := services.BuildEmbedTag(filepath.Base(candidate), mimeType, base64.StdEncoding.EncodeToString(data))
+	tag := services.BuildEmbedTag(baseName, mimeType, base64.StdEncoding.EncodeToString(data))
 	if message == "" {
 		return tag, nil
 	}
