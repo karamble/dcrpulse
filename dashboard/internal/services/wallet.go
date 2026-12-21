@@ -1435,14 +1435,7 @@ func ListTransactions(ctx context.Context, count, from int) (*types.TransactionL
 	}
 
 	// Detect VSP fees (paid exactly 6 blocks after ticket)
-	for i := range transactions {
-		isVSPFee, relatedTicket := isVSPFeeTransaction(transactions[i], transactions)
-		if isVSPFee {
-			transactions[i].Category = "vspfee"
-			transactions[i].IsVSPFee = true
-			transactions[i].RelatedTicket = relatedTicket
-		}
-	}
+	tagVSPFees(transactions)
 
 	// Tag Lightning channel funding/close transactions: on-chain they are
 	// indistinguishable from external sends/receives (a funding output is a
@@ -1605,37 +1598,51 @@ func deriveListTxFacts(t *pb.TransactionDetails) (string, listTxFacts, bool) {
 	return txid, f, true
 }
 
-// isVSPFeeTransaction detects VSP fees by 6-block timing after ticket purchase (validated pattern)
-func isVSPFeeTransaction(tx types.Transaction, allTransactions []types.Transaction) (bool, string) {
-	if tx.Category != "send" || tx.TxType != "regular" {
-		return false, ""
-	}
-
-	absAmount := tx.Amount
-	if absAmount < 0 {
-		absAmount = -absAmount
-	}
-	if absAmount < 0.001 || absAmount > 0.02 {
-		return false, ""
-	}
-
-	if tx.BlockHeight == 0 {
-		return false, ""
-	}
-
-	for _, otherTx := range allTransactions {
-		if otherTx.TxType != "ticket" || otherTx.BlockHeight == 0 {
+// tagVSPFees marks regular sends in the VSP fee range that are mined exactly 6
+// blocks after a ticket purchase. Indexing the first ticket per block height
+// keeps this O(n) even for the 10,000-row listing cap while preserving the
+// tie-breaking order of the previous linear scan.
+func tagVSPFees(transactions []types.Transaction) {
+	ticketAtHeight := make(map[int64]string)
+	for i := range transactions {
+		tx := &transactions[i]
+		if tx.TxType != "ticket" || tx.BlockHeight == 0 {
 			continue
 		}
-
-		if tx.BlockHeight-otherTx.BlockHeight == 6 {
-			wlltLog.Debugf("VSP FEE DETECTED: %s (block %d) is fee for ticket %s (block %d)",
-				tx.TxID[:12], tx.BlockHeight, otherTx.TxID[:12], otherTx.BlockHeight)
-			return true, otherTx.TxID
+		if _, exists := ticketAtHeight[tx.BlockHeight]; !exists {
+			ticketAtHeight[tx.BlockHeight] = tx.TxID
 		}
 	}
+	if len(ticketAtHeight) == 0 {
+		return
+	}
 
-	return false, ""
+	for i := range transactions {
+		tx := &transactions[i]
+		if tx.Category != "send" || tx.TxType != "regular" || tx.BlockHeight == 0 {
+			continue
+		}
+		absAmount := math.Abs(tx.Amount)
+		if absAmount < 0.001 || absAmount > 0.02 {
+			continue
+		}
+		relatedTicket, ok := ticketAtHeight[tx.BlockHeight-6]
+		if !ok {
+			continue
+		}
+		wlltLog.Debugf("VSP FEE DETECTED: %s (block %d) is fee for ticket %s (block %d)",
+			shortTxID(tx.TxID), tx.BlockHeight, shortTxID(relatedTicket), tx.BlockHeight-6)
+		tx.Category = "vspfee"
+		tx.IsVSPFee = true
+		tx.RelatedTicket = relatedTicket
+	}
+}
+
+func shortTxID(txid string) string {
+	if len(txid) > 12 {
+		return txid[:12]
+	}
+	return txid
 }
 
 func GetNextAddress(ctx context.Context, account uint32) (string, error) {
