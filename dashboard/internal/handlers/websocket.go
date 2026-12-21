@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"dcrpulse/internal/auth"
 	"dcrpulse/internal/middleware"
 
 	"github.com/decred/slog"
@@ -96,6 +97,14 @@ func upgradeWS(w http.ResponseWriter, r *http.Request, log slog.Logger, label st
 	// A socket that upgrades while CloseWebSockets sweeps may be missed by it.
 	if socketsClosing.Load() {
 		closeGoingAway(conn)
+		return nil, false
+	}
+	// A socket whose upgrade raced logout, password change, or initial setup
+	// may have passed RequireAuth before the secret rotated and missed
+	// dropOpenWebSockets.
+	if auth.Locked() || (auth.Enabled() && !auth.Authenticated(r)) {
+		closeSocketWithReason(conn, "session revoked")
+		return nil, false
 	}
 	return conn, true
 }
@@ -112,14 +121,25 @@ var (
 // RegisterOnShutdown.
 func CloseWebSockets() {
 	socketsClosing.Store(true)
+	dropOpenWebSockets("dashboard shutting down")
+}
+
+// dropOpenWebSockets closes every open browser socket without entering shutdown
+// mode, so sessions invalidated by logout, password change, or initial password
+// setup terminate immediately while clients with a fresh cookie can reconnect.
+func dropOpenWebSockets(reason string) {
 	openSockets.Range(func(k, _ any) bool {
-		closeGoingAway(k.(*websocket.Conn))
+		closeSocketWithReason(k.(*websocket.Conn), reason)
 		return true
 	})
 }
 
 func closeGoingAway(conn *websocket.Conn) {
-	msg := websocket.FormatCloseMessage(websocket.CloseGoingAway, "dashboard shutting down")
+	closeSocketWithReason(conn, "dashboard shutting down")
+}
+
+func closeSocketWithReason(conn *websocket.Conn, reason string) {
+	msg := websocket.FormatCloseMessage(websocket.CloseGoingAway, reason)
 	_ = conn.WriteControl(websocket.CloseMessage, msg, time.Now().Add(time.Second))
 	_ = conn.Close()
 }
