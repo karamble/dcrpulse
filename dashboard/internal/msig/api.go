@@ -303,10 +303,11 @@ func validateCardRecord(rec *WalletRecord) error {
 	if rec.Role != RoleInitiator && rec.Role != RoleCosigner {
 		return fmt.Errorf("unknown role %q", rec.Role)
 	}
-	for _, p := range rec.Peers {
-		if p == nil {
-			return fmt.Errorf("empty peer entry")
-		}
+	if rec.Transport != "" && rec.Transport != TransportManual {
+		return fmt.Errorf("unknown transport %q", rec.Transport)
+	}
+	if _, err := rosterMembers(rec); err != nil {
+		return err
 	}
 	// dcrwallet derives no index past MaxAddressesPerAccount, and no member
 	// hands out a receive address past the last used one plus the gap.
