@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"dcrpulse/internal/services"
-
-	"github.com/gorilla/websocket"
 )
 
 // StreamRescanGrpcHandler streams the SyncSnapshot to WebSocket clients.
@@ -26,7 +24,7 @@ func StreamRescanGrpcHandler(w http.ResponseWriter, r *http.Request) {
 
 	wlltLog.Info("WebSocket: Client connected for sync state stream")
 
-	if err := conn.WriteJSON(snapshotPayload(services.GetSyncSnapshot())); err != nil {
+	if err := wsWriteJSON(conn, snapshotPayload(services.GetSyncSnapshot())); err != nil {
 		return
 	}
 
@@ -52,11 +50,11 @@ func StreamRescanGrpcHandler(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(snapshotPayload(snap)); err != nil {
+			if err := wsWriteJSON(conn, snapshotPayload(snap)); err != nil {
 				return
 			}
 		case <-keepAlive.C:
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		case <-notify:

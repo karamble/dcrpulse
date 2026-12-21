@@ -1390,7 +1390,7 @@ func relayBisonwWS(w http.ResponseWriter, r *http.Request, client *bisonw.Client
 		if resp != nil {
 			msg += " (http " + strconv.Itoa(resp.StatusCode) + ")"
 		}
-		front.WriteJSON(map[string]string{"error": msg})
+		_ = wsWriteJSON(front, map[string]string{"error": msg})
 		return
 	}
 	defer up.Close()
@@ -1403,7 +1403,7 @@ func relayBisonwWS(w http.ResponseWriter, r *http.Request, client *bisonw.Client
 				errc <- struct{}{}
 				return
 			}
-			if err := dst.WriteMessage(mt, data); err != nil {
+			if err := wsWriteMessage(dst, mt, data); err != nil {
 				errc <- struct{}{}
 				return
 			}

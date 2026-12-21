@@ -5,9 +5,12 @@
 package handlers
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,5 +126,98 @@ func TestBRLimitsComeFromUpstream(t *testing.T) {
 	}
 	if rpc.BRMaxPayloadBytes != 10*1024*1024 {
 		t.Errorf("payload bound = %d, want upstream MaxPayloadSizeForVersion(V1) (10 MiB)", rpc.BRMaxPayloadBytes)
+	}
+}
+
+// wsPipeListener hands an http.Server synchronous net.Pipe connections so a
+// stalled reader blocks the server's first unread write immediately rather than
+// being absorbed by loopback kernel buffers.
+type wsPipeListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
+}
+
+func newWSPipeListener() *wsPipeListener {
+	return &wsPipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (l *wsPipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *wsPipeListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *wsPipeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+func TestStalledBrowserWSWriteTimesOut(t *testing.T) {
+	prev := wsWriteTimeout.Swap(int64(120 * time.Millisecond))
+	t.Cleanup(func() { wsWriteTimeout.Store(prev) })
+
+	ln := newWSPipeListener()
+	events := make(chan map[string]string, 1)
+	subscribed := make(chan struct{})
+	unsubscribed := make(chan struct{})
+	returned := make(chan struct{})
+
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(returned)
+		streamEventsWS(w, r, slog.Disabled, "stall-test", nil, func() (<-chan map[string]string, func()) {
+			close(subscribed)
+			return events, func() { close(unsubscribed) }
+		})
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { ln.Close(); srv.Close() })
+
+	dialer := websocket.Dialer{
+		NetDialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+			client, server := net.Pipe()
+			ln.conns <- server
+			return client, nil
+		},
+	}
+	c, _, err := dialer.Dial("ws://127.0.0.1/stream", http.Header{"Origin": {"http://127.0.0.1"}})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+
+	select {
+	case <-subscribed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream never subscribed")
+	}
+
+	// Stop reading on c and emit a live event; the bounded write deadline must
+	// drop the stalled socket, release its subscription, and return the handler.
+	events <- map[string]string{"event": "stall"}
+
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled WebSocket handler remained blocked on write")
+	}
+	select {
+	case <-unsubscribed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled WebSocket never released its subscription")
+	}
+}
+
+func TestWSWriteDeadlineScalesWithPayload(t *testing.T) {
+	base := time.Duration(wsWriteTimeout.Load())
+	small := time.Until(wsWriteDeadline(64))
+	large := time.Until(wsWriteDeadline(4 << 20))
+	if large <= small+20*time.Second {
+		t.Fatalf("large payload budget (%v) did not scale above small (%v, base %v)", large, small, base)
 	}
 }

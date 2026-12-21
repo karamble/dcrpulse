@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/gorilla/websocket"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
@@ -102,14 +101,14 @@ func BisonrelayEventsHandler(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-pinger.C:
-			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		case evt, ok := <-events:
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(evt); err != nil {
+			if err := wsWriteJSON(conn, evt); err != nil {
 				return
 			}
 		}
