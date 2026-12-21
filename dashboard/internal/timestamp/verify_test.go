@@ -7,6 +7,7 @@ package timestamp
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -25,9 +26,12 @@ func TestVerifyAuthPathValidBranch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upstream: %v", err)
 	}
-	got, err := verifyAuthPath(br)
+	got, matched, err := verifyAuthPath(br)
 	if err != nil || *got != *want {
 		t.Fatalf("got %x, %v; want %x", got, err, want)
+	}
+	if len(matched) != 1 || matched[0] != *leaves[3] {
+		t.Fatalf("matched leaves = %x, want [%x]", matched, *leaves[3])
 	}
 }
 
@@ -37,10 +41,93 @@ func TestVerifyAuthPathMalformedBranch(t *testing.T) {
 		{NumLeaves: 4, Hashes: [][sha256.Size]byte{h}},
 		{NumLeaves: 8, Hashes: [][sha256.Size]byte{h}, Flags: []byte{0xff}},
 	} {
-		root, err := verifyAuthPath(br)
-		if root != nil || err == nil || err.Error() != "malformed merkle path" {
-			t.Fatalf("leaves %d: got %x, %v", br.NumLeaves, root, err)
+		root, matched, err := verifyAuthPath(br)
+		if root != nil || matched != nil || err == nil || err.Error() != "malformed merkle path" {
+			t.Fatalf("leaves %d: got %x, %x, %v", br.NumLeaves, root, matched, err)
 		}
+	}
+}
+
+func TestValidateProofChecksMatchedLeavesOnly(t *testing.T) {
+	leaves := make([]*[sha256.Size]byte, 5)
+	for i := range leaves {
+		h := sha256.Sum256([]byte{byte(i)})
+		leaves[i] = &h
+	}
+	br := merkle.AuthPath(leaves, leaves[3])
+	root, err := merkle.VerifyAuthPath(br)
+	if err != nil {
+		t.Fatalf("upstream: %v", err)
+	}
+	path, err := json.Marshal(br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootHex := hex.EncodeToString(root[:])
+
+	// Matched leaf passes steps 1-3 (step 4 fails cleanly on invalid txid).
+	v := ValidateProof(context.Background(), hex.EncodeToString(leaves[3][:]), rootHex, path, "not-a-txid")
+	if !v.MerklePathValid || !v.DigestInTree || !v.RootMatches {
+		t.Fatalf("matched leaf: got %+v, want path/digest/root true", v)
+	}
+
+	// Every other hash carried in br.Hashes (unmatched sibling leaf and
+	// internal subtree hashes) must not satisfy DigestInTree.
+	otherCount := 0
+	for _, h := range br.Hashes {
+		if h == *leaves[3] {
+			continue
+		}
+		otherCount++
+		v := ValidateProof(context.Background(), hex.EncodeToString(h[:]), rootHex, path, "not-a-txid")
+		if !v.MerklePathValid || !v.RootMatches {
+			t.Fatalf("branch hash %x: path/root unexpectedly failed: %+v", h, v)
+		}
+		if v.DigestInTree {
+			t.Fatalf("non-matched branch hash %x accepted as DigestInTree", h)
+		}
+	}
+	if otherCount < 2 {
+		t.Fatalf("expected sibling + internal hashes in 5-leaf branch, saw %d", otherCount)
+	}
+
+	// A degenerate zero-flag branch carrying only the root itself resolves to
+	// root but matches no leaves.
+	rootOnly, err := json.Marshal(merkle.Branch{
+		NumLeaves: 5,
+		Hashes:    [][sha256.Size]byte{*root},
+		Flags:     []byte{0x00},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = ValidateProof(context.Background(), rootHex, rootHex, rootOnly, "not-a-txid")
+	if !v.MerklePathValid || !v.RootMatches || v.DigestInTree {
+		t.Fatalf("zero-flag root-only branch: got %+v, want DigestInTree=false", v)
+	}
+
+	// Single-leaf tree: valid matched leaf succeeds, zero-flag fails.
+	single := merkle.AuthPath(leaves[:1], leaves[0])
+	singlePath, err := json.Marshal(single)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf0Hex := hex.EncodeToString(leaves[0][:])
+	v = ValidateProof(context.Background(), leaf0Hex, leaf0Hex, singlePath, "not-a-txid")
+	if !v.MerklePathValid || !v.DigestInTree || !v.RootMatches {
+		t.Fatalf("single-leaf valid: got %+v", v)
+	}
+	singleZeroFlag, err := json.Marshal(merkle.Branch{
+		NumLeaves: 1,
+		Hashes:    [][sha256.Size]byte{*leaves[0]},
+		Flags:     []byte{0x00},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = ValidateProof(context.Background(), leaf0Hex, leaf0Hex, singleZeroFlag, "not-a-txid")
+	if v.DigestInTree {
+		t.Fatalf("single-leaf zero-flag branch accepted as DigestInTree: %+v", v)
 	}
 }
 
