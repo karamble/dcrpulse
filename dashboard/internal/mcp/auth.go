@@ -373,6 +373,7 @@ func (r *registry) authenticate(w http.ResponseWriter, req *http.Request) (*agen
 	a, ok := r.verify(bearerToken(req))
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.Header().Set("Connection", "close")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
@@ -386,11 +387,13 @@ func (r *registry) authenticate(w http.ResponseWriter, req *http.Request) (*agen
 		mcpLog.Warnf("Agent %s denied: remote address %s is not in its allowed-IP list",
 			sanitizeLogField(a.name), sanitizeLogField(req.RemoteAddr))
 		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.Header().Set("Connection", "close")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
 	a.lastDenied.Store(nil)
 	if a.blocked.Load() {
+		w.Header().Set("Connection", "close")
 		http.Error(w, "agent blocked: a spend-limit violation revoked this token; the user must unblock it in the dashboard", http.StatusForbidden)
 		return nil, false
 	}
