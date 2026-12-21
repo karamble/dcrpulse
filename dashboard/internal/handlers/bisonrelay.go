@@ -1994,12 +1994,37 @@ func BisonrelayStoreProductsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The store delivers sendfilename to a buyer on purchase, so a path escaping
-	// the store dir would exfiltrate any file the daemon can read.
-	if v, ok := req["sendfilename"]; ok && v != nil {
-		name, isStr := v.(string)
-		if !isStr || (name != "" && !utils.SafeStoreMediaPath(name)) {
+	// the store dir would exfiltrate any file the daemon can read. Go's JSON
+	// decoder on brclientd matches struct fields case-insensitively, so check
+	// every case-folded variant, refuse duplicates, and canonicalize the key.
+	var sfKey string
+	var sfVal any
+	sfSeen := false
+	for k, v := range req {
+		if !strings.EqualFold(k, "sendfilename") {
+			continue
+		}
+		if sfSeen {
 			http.Error(w, "invalid sendfilename", http.StatusBadRequest)
 			return
+		}
+		sfSeen = true
+		sfKey = k
+		sfVal = v
+	}
+	if sfSeen {
+		if sfVal != nil {
+			name, isStr := sfVal.(string)
+			if !isStr || (name != "" && !utils.SafeStoreMediaPath(name)) {
+				http.Error(w, "invalid sendfilename", http.StatusBadRequest)
+				return
+			}
+			if sfKey != "sendfilename" {
+				delete(req, sfKey)
+				req["sendfilename"] = name
+			}
+		} else if sfKey != "sendfilename" {
+			delete(req, sfKey)
 		}
 	}
 	brDo204(w, func() error { return rpc.BrclientdSaveStoreProduct(r.Context(), req) })
