@@ -283,26 +283,28 @@ func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types
 	for i := range tx.TxOut {
 		out := tx.TxOut[i]
 		outputsTotal += out.Value
-		// is_change must be true ONLY when the output pays one of our own derived
-		// addresses: the device hides change from its review screen, so an external
-		// recipient has to be is_change=false to be shown for verification. Do NOT
-		// use ConstructTransaction's ChangeIndex - in send-all it points at the
-		// external recipient. Fail safe: when ownership is uncertain (no address or a
-		// lookup error) treat it as not-change, so the output is shown, never hidden.
-		isMine := false
-		if i < len(decoded.Outputs) && len(decoded.Outputs[i].Addresses) > 0 {
+		// is_change must be true ONLY for the real change output returning to an
+		// internal non-script address of sourceAccount: the device hides change
+		// from its review screen, so any recipient (including another account in
+		// the wallet, an imported P2SH script, an external receive address, a
+		// multi-address script, or a send-all destination) must stay
+		// is_change=false to be shown for verification. Fail safe to false when
+		// ownership or role is uncertain.
+		isChange := false
+		if !sendAll && cResp.ChangeIndex >= 0 && int32(i) == cResp.ChangeIndex &&
+			i < len(decoded.Outputs) && len(decoded.Outputs[i].Addresses) == 1 {
 			if va, verr := ValidateAddress(ctx, decoded.Outputs[i].Addresses[0]); verr == nil {
-				isMine = va.IsMine
+				isChange = va.IsMine && !va.IsScript && va.AccountNumber == sourceAccount && va.IsInternal
 			}
 		}
-		if isMine {
+		if isChange {
 			change += out.Value
 		}
 		sr.outputs = append(sr.outputs, srOutput{
 			value:    out.Value,
 			version:  out.Version,
 			pkScript: out.PkScript,
-			isChange: isMine,
+			isChange: isChange,
 		})
 	}
 
