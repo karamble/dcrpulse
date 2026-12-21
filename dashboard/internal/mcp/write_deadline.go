@@ -37,8 +37,14 @@ type boundedWriter struct {
 }
 
 // boundWrites installs the deadline for every response on the agent listener.
+// It avoids double-wrapping when installed at both listenerHandler and
+// agentHandler.
 func boundWrites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := w.(*boundedWriter); ok {
+			next.ServeHTTP(w, r)
+			return
+		}
 		next.ServeHTTP(&boundedWriter{ResponseWriter: w, rc: http.NewResponseController(w)}, r)
 	})
 }
@@ -50,6 +56,17 @@ func (b *boundedWriter) Unwrap() http.ResponseWriter { return b.ResponseWriter }
 func (b *boundedWriter) deadline(n int) time.Time {
 	d := time.Duration(listenWriteTimeout.Load())
 	return time.Now().Add(d + time.Duration(n/writeDeadlineRate)*time.Second)
+}
+
+// WriteHeader arms the write deadline before headers are committed so
+// empty-body responses (such as 202 Accepted) and gate rejections cannot
+// inherit a missing or stale deadline.
+func (b *boundedWriter) WriteHeader(code int) {
+	if b.failed {
+		return
+	}
+	_ = b.rc.SetWriteDeadline(b.deadline(0))
+	b.ResponseWriter.WriteHeader(code)
 }
 
 // Write arms the deadline and leaves it armed. A small body only reaches

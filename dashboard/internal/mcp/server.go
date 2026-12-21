@@ -279,6 +279,11 @@ func newListenerServer(h http.Handler) *http.Server {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          dcrlog.StdErrorLogger(dcrlog.MCPS),
+		ConnState: func(c net.Conn, state http.ConnState) {
+			if state == http.StateIdle {
+				_ = c.SetWriteDeadline(time.Time{})
+			}
+		},
 	}
 }
 
@@ -535,18 +540,21 @@ func init() { listenReadTimeout.Store(int64(30 * time.Second)) }
 
 const maxMCPRequestBodyBytes = 16 << 20
 
-// listenerHandler is the listener's chain. The toggle gate sits outside auth so
-// a request arriving after a disable never reaches a scoped server.
+// listenerHandler is the listener's chain. boundWrites sits outermost so even
+// unauthenticated 401/403/503 gate rejections run under listenWriteTimeout;
+// the toggle gate sits outside auth so a request arriving after a disable never
+// reaches a scoped server.
 func listenerHandler() http.Handler {
-	return surfaceGate(agentHandler(reg))
+	return boundWrites(surfaceGate(agentHandler(reg)))
 }
 
 // agentHandler is the part of the chain below the toggle. The listener and the
 // wire tests share it, so a test cannot pass against a chain the listener does
-// not actually serve. boundBodyRead buffers the body under a read deadline and
-// re-verifies auth/surface state before dispatching to the SDK handler.
+// not actually serve. boundWrites sits outside authMiddleware and
+// boundBodyRead buffers the body under a read deadline and re-verifies
+// auth/surface state before dispatching to the SDK handler.
 func agentHandler(r *registry) http.Handler {
-	return r.authMiddleware(boundBodyRead(r, boundWrites(buildHandler())))
+	return boundWrites(r.authMiddleware(boundBodyRead(r, buildHandler())))
 }
 
 func boundBodyRead(r *registry, next http.Handler) http.Handler {
@@ -574,6 +582,7 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 			req.ContentLength = int64(len(body))
 		}
 		if gated, _ := req.Context().Value(surfaceGatedCtxKey).(bool); gated && !surface.isUp() {
+			w.Header().Set("Connection", "close")
 			http.Error(w, "MCP agent access is turned off", http.StatusServiceUnavailable)
 			return
 		}
@@ -589,6 +598,7 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 func surfaceGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !surface.isUp() {
+			w.Header().Set("Connection", "close")
 			http.Error(w, "MCP agent access is turned off", http.StatusServiceUnavailable)
 			return
 		}
