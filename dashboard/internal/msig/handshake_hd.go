@@ -495,11 +495,10 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 		if !rosterMatchesRecord(rec, msg) {
 			// A different key set from the one this node verified and may
 			// already have signed, which is the split view the attestations
-			// exist to close. Nothing is imported and no receive address is
-			// handed out before active, so failing the round is safe and
-			// leaves the holder a reason. An active wallet can hold funds,
-			// and no inbound frame may destroy one, so that case is logged.
-			if rec.Status == StatusActive {
+			// exist to close. Once this node has attested, started importing,
+			// or gone active, other members may already hold a live wallet, so
+			// no inbound frame may fail or destroy the record.
+			if rec.Status == StatusAttested || rec.Status == StatusPendingImport || rec.Status == StatusActive {
 				msigLog.Warnf("roster for %q ignored: it contradicts the settled key set", rec.Label)
 				return
 			}
@@ -801,10 +800,16 @@ func inboundAttestSet(ctx context.Context, store *Store, rec *WalletRecord, msg 
 		return
 	}
 	if err := VerifyRosterAttests(rec, msg.Attests, params); err != nil {
-		failRound(store, rec.TempID, fmt.Sprintf("the cosigner signatures for this wallet did not check out: %v", err))
+		// Any member may relay TypeAttestSet because the set is self-verifying,
+		// so a malformed or forged set from one peer must never fail a round
+		// that honest peers can still complete.
+		msigLog.Warnf("attestation set for %q ignored: %v", rec.Label, err)
 		return
 	}
 	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
+		if r.Role != RoleCosigner || (r.Status != StatusConfirming && r.Status != StatusAttested) || r.RosterDigest != rec.RosterDigest {
+			return fmt.Errorf("stale attestation set")
+		}
 		r.Attests = append([]RosterAttest(nil), msg.Attests...)
 		for _, p := range r.Peers {
 			if a, ok := attestFor(msg.Attests, p.Xpub); ok {
