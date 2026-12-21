@@ -23,6 +23,7 @@ import (
 
 	"github.com/decred/dcrd/dcrutil/v4"
 
+	"dcrpulse/internal/msig"
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
@@ -757,6 +758,9 @@ var bisonrelayTools = []toolDef{
 		"Send a private message to a Bison Relay contact (text only). A message to the operator's oversight contact is prefixed with [agent \"<name>\"] by dcrpulse and may not contain \"dcrpulse approval\". Requires a grant with Bison Relay write enabled. To deliver a Lightning invoice, generate it with ln_add_invoice and send the bolt11 string as the message.",
 		func(ctx context.Context, a *agent, in brSendMessageInput) (any, error) {
 			return gatedWrite(a, "br_send_message", scopeBR, &in.UID, func() (any, string, error) {
+				if err := rejectMsigEnvelope(in.Message); err != nil {
+					return nil, "", denial{err}
+				}
 				uid, toApprover, err := agentPMRecipient(ctx, in.UID)
 				if err == nil && toApprover {
 					in.Message, err = labelForApprover(a.name, in.Message)
@@ -789,6 +793,9 @@ var bisonrelayTools = []toolDef{
 		"Send a private message with an image attached inline in the chat (renders in the message bubble, not as a separate file download). The image is read from the agent outbox by relative path; the agent supplies only the path and an optional caption, and the tool reads the file and embeds it (no base64 handling by the agent). Inline images are capped at 800 KiB; for larger files use br_file_send_path. To the operator's oversight contact the caption is prefixed with [agent \"<name>\"]. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brSendMessageImageInput) (any, error) {
 			return gatedWrite(a, "br_send_message_image", scopeBR, &in.UID, func() (any, string, error) {
+				if err := rejectMsigEnvelope(in.Message); err != nil {
+					return nil, "", denial{err}
+				}
 				uid, toApprover, err := agentPMRecipient(ctx, in.UID)
 				if err == nil && toApprover {
 					in.Message, err = labelForApprover(a.name, in.Message)
@@ -1813,6 +1820,17 @@ func readChatEmbed(ctx context.Context, localfilename string) ([]byte, error) {
 // bounded so a filter cannot walk an arbitrarily long history; sparse pages
 // (envelope frames are dropped server-side after pagination) are not treated
 // as the end of history.
+// rejectMsigEnvelope refuses agent PM text that carries a shared-wallet
+// coordination frame so a bisonrelay-scoped agent cannot forge --msig[...]
+// control or spend frames under the operator's Bison Relay identity.
+func rejectMsigEnvelope(msg string) error {
+	trimmed := strings.TrimSpace(msg)
+	if msig.IsEnvelope(trimmed) || strings.HasPrefix(strings.ToLower(trimmed), "--msig[") {
+		return fmt.Errorf("agent messages may not contain shared-wallet (--msig) protocol frames")
+	}
+	return nil
+}
+
 // sendAgentPM delivers an agent's private message; a variable so tests can
 // capture what is sent.
 var sendAgentPM = rpc.BrclientdSendPM
