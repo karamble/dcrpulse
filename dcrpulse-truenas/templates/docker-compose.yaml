@@ -1,142 +1,122 @@
 {% set tpl = ix_lib.base.render.Render(values) %}
 
-{# Read-only variants of the shared datasets (same source, mounted read-only elsewhere) #}
-{% set data_ro = tpl.funcs.deep_merge(values.storage.data, {"read_only": true}) %}
-{% set dcrlnd_ro = tpl.funcs.deep_merge(values.storage.dcrlnd, {"read_only": true}) %}
-{% set brclientd_ro = tpl.funcs.deep_merge(values.storage.brclientd, {"read_only": true}) %}
-{% set dcrdex_ro = tpl.funcs.deep_merge(values.storage.dcrdex, {"read_only": true}) %}
-{% set tor_ro = tpl.funcs.deep_merge(values.storage.tor, {"read_only": true}) %}
+{% set dcrpulse_net = tpl.networks.create_internal("dcrpulse-net") %}
 
-{# Permissions container - chowns the writable datasets to the runtime user #}
-{% set perms = tpl.deps.perms(values.consts.perms_container_name) %}
+{% set perm_container = tpl.deps.perms(values.consts.perms_container_name) %}
 {% set perms_config = {"uid": values.consts.run_as_user, "gid": values.consts.run_as_group, "mode": "check"} %}
 
-{# ============================== Tor (SOCKS proxy) ============================== #}
+{# Each daemon runs under a supervisor that rewrites its state file every few seconds,
+   also while the daemon itself is idle (SPV mode, no wallet or no Lightning set up yet). #}
+{% set heartbeat = "[ -f %s ] && [ $(( $(date +%%s) - $(stat -c %%Y %s) )) -lt 60 ]" %}
+
 {% set tor = tpl.add_container(values.consts.tor_container_name, "tor_image") %}
+{% do tor.add_network(dcrpulse_net) %}
 {% do tor.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
-{% do tor.healthcheck.disable() %}
+{% do tor.healthcheck.set_test("tcp", {"port": values.consts.tor_proxy_port}) %}
 {% do tor.environment.add_env("HOME", "/tmp") %}
 {% do tor.add_storage(values.consts.tor_data_dir, values.storage.tor) %}
-{% do perms.add_or_skip_action("tor", values.storage.tor, perms_config) %}
 
-{# ============================== dcrd (full node) ============================== #}
 {% set dcrd = tpl.add_container(values.consts.dcrd_container_name, "dcrd_image") %}
+{% do dcrd.add_network(dcrpulse_net) %}
 {% do dcrd.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
+{% do dcrd.set_grace_period(300) %}
+{% do dcrd.healthcheck.set_custom_test(heartbeat | format(values.consts.dcrd_state_file, values.consts.dcrd_state_file)) %}
 {% do dcrd.environment.add_env("DCRD_EXTRA_ARGS", "--txindex" if values.decred.txindex_enabled else "") %}
 {% do dcrd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {% do dcrd.set_command([
-  "--rpcuser=" ~ values.decred.rpc_user,
-  "--rpcpass=" ~ values.decred.rpc_password,
-  "--rpclisten=0.0.0.0:" ~ values.consts.dcrd_rpc_port,
-  "--rpccert=" ~ values.consts.dcrd_rpc_cert,
-  "--rpckey=" ~ values.consts.dcrd_rpc_key,
+  "--rpcuser=%s" | format(values.decred.rpc_user),
+  "--rpcpass=%s" | format(values.decred.rpc_password),
+  "--rpclisten=0.0.0.0:%d" | format(values.consts.dcrd_rpc_port),
+  "--rpccert=%s" | format(values.consts.dcrd_rpc_cert),
+  "--rpckey=%s" | format(values.consts.dcrd_rpc_key),
 ]) %}
-{# In SPV mode dcrd is deliberately not running, which is healthy too. #}
-{% do dcrd.healthcheck.set_custom_test([
-  "CMD-SHELL",
-  "grep -q '.spv.:true' /app-data/dcrd/control-state.json 2>/dev/null && exit 0;" ~
-  " echo | timeout 5 openssl s_client -connect 127.0.0.1:" ~ values.consts.dcrd_rpc_port ~
-  " -quiet -verify_quiet >/dev/null 2>&1 && exit 0;" ~
-  " tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE" ~
-  " 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters'" ~
-  " && exit 0; exit 1"
-]) %}
-{% do dcrd.healthcheck.set_start_period(120) %}
-{% do dcrd.set_grace_period(300) %}
-{% do dcrd.add_storage(values.consts.app_data_dir, values.storage.data) %}
-{% do dcrd.add_storage(values.consts.tor_mount_dir, tor_ro) %}
 {% do dcrd.add_port(values.network.p2p_port, {"container_port": values.consts.dcrd_p2p_port}) %}
-{% do perms.add_or_skip_action("data", values.storage.data, perms_config) %}
+{% do dcrd.add_storage(values.consts.dcrd_dir, values.storage.dcrd) %}
+{% do dcrd.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
+{% do dcrd.add_storage(values.consts.tor_dir, dict(values.storage.tor, read_only=true)) %}
 
-{# ============================== dcrwallet ============================== #}
 {% set dcrwallet = tpl.add_container(values.consts.dcrwallet_container_name, "dcrwallet_image") %}
+{% do dcrwallet.add_network(dcrpulse_net) %}
 {% do dcrwallet.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
+{% do dcrwallet.set_grace_period(60) %}
+{% do dcrwallet.healthcheck.set_custom_test(heartbeat | format(values.consts.dcrwallet_state_file, values.consts.dcrwallet_state_file)) %}
+{% do dcrwallet.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
 {% do dcrwallet.environment.add_env("DCRWALLET_RPC_USER", values.decred.rpc_user) %}
 {% do dcrwallet.environment.add_env("DCRWALLET_RPC_PASS", values.decred.rpc_password) %}
 {% do dcrwallet.environment.add_env("DCRD_RPC_USER", values.decred.rpc_user) %}
 {% do dcrwallet.environment.add_env("DCRD_RPC_PASS", values.decred.rpc_password) %}
 {% do dcrwallet.environment.add_env("DCRD_RPC_HOST", values.consts.dcrd_container_name) %}
-{% do dcrwallet.environment.add_env("DCRWALLET_GAP_LIMIT", values.decred.gap_limit) %}
+{% do dcrwallet.environment.add_env("DCRWALLET_GAP_LIMIT", values.consts.gap_limit) %}
 {% do dcrwallet.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrwallet.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
-{% do dcrwallet.healthcheck.set_custom_test([
-  "CMD-SHELL",
-  "S=/app-data/dcrwallet/control/state.json; [ -f \"$S\" ] && [ $(( $(date +%s) - $(stat -c %Y \"$S\") )) -lt 60 ]"
-]) %}
-{% do dcrwallet.healthcheck.set_start_period(120) %}
-{% do dcrwallet.set_grace_period(60) %}
-{% do dcrwallet.add_storage(values.consts.app_data_dir, values.storage.data) %}
-{% do dcrwallet.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
+{% do dcrwallet.add_storage(values.consts.dcrwallet_dir, values.storage.dcrwallet) %}
+{% do dcrwallet.add_storage(values.consts.dcrd_dir, dict(values.storage.dcrd, read_only=true)) %}
+{% do dcrwallet.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
 
-{# ============================== dcrlnd (Lightning) ============================== #}
 {% set dcrlnd = tpl.add_container(values.consts.dcrlnd_container_name, "dcrlnd_image") %}
+{% do dcrlnd.add_network(dcrpulse_net) %}
 {% do dcrlnd.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
+{% do dcrlnd.set_grace_period(60) %}
+{% do dcrlnd.healthcheck.set_custom_test(heartbeat | format(values.consts.dcrlnd_state_file, values.consts.dcrlnd_state_file)) %}
+{% do dcrlnd.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
 {% do dcrlnd.environment.add_env("DCRWALLET_HOST", values.consts.dcrwallet_container_name) %}
 {% do dcrlnd.environment.add_env("DCRWALLET_GRPC_PORT", values.consts.dcrwallet_grpc_port) %}
-{% do dcrlnd.environment.add_env("LN_TESTNET", values.decred.ln_testnet) %}
+{% do dcrlnd.environment.add_env("LN_TESTNET", values.consts.ln_testnet) %}
 {% do dcrlnd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrlnd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
-{# The supervisor rewrites its state every few seconds, also while no wallet or
-   Lightning is set up and dcrlnd is deliberately not running. #}
-{% do dcrlnd.healthcheck.set_custom_test([
-  "CMD-SHELL",
-  "S=/app-data/dcrlnd/control-state.json; [ -f \"$S\" ] && [ $(( $(date +%s) - $(stat -c %Y \"$S\") )) -lt 60 ]"
-]) %}
-{% do dcrlnd.healthcheck.set_start_period(120) %}
-{% do dcrlnd.set_grace_period(60) %}
-{# Outer /app-data is read-only; the nested mountpoints below are pre-created inside
-   the shared volume by the dcrwallet entrypoint (which always starts first). #}
-{% do dcrlnd.add_storage(values.consts.app_data_dir, data_ro) %}
 {% do dcrlnd.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
-{% do dcrlnd.add_storage(values.consts.tor_mount_dir, tor_ro) %}
-{% do dcrlnd.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
-{% do perms.add_or_skip_action("dcrlnd", values.storage.dcrlnd, perms_config) %}
-{# Tor starts after the two daemons whose onion services it hosts. #}
-{% do tor.depends.add_dependency(values.consts.dcrd_container_name, "service_started") %}
-{% do tor.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
+{% do dcrlnd.add_storage(values.consts.dcrd_dir, dict(values.storage.dcrd, read_only=true)) %}
+{% do dcrlnd.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
+{% do dcrlnd.add_storage(values.consts.tor_dir, dict(values.storage.tor, read_only=true)) %}
 
-{# ============================== brclientd (Bison Relay) ============================== #}
+{# Tor hosts the onion services of dcrd and dcrlnd, so it starts after them. #}
+{% do tor.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
+{% do tor.depends.add_dependency(values.consts.dcrlnd_container_name, "service_healthy") %}
+
 {% set brclientd = tpl.add_container(values.consts.brclientd_container_name, "brclientd_image") %}
+{% do brclientd.add_network(dcrpulse_net) %}
 {% do brclientd.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
-{% do brclientd.healthcheck.disable() %}
 {% do brclientd.set_grace_period(60) %}
+{% do brclientd.healthcheck.set_custom_test(heartbeat | format(values.consts.brclientd_state_file, values.consts.brclientd_state_file)) %}
+{% do brclientd.depends.add_dependency(values.consts.dcrlnd_container_name, "service_healthy") %}
 {% do brclientd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do brclientd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
-{# Outer /app-data read-only; nested mountpoints pre-created by the dcrwallet entrypoint #}
-{% do brclientd.add_storage(values.consts.app_data_dir, data_ro) %}
-{% do brclientd.add_storage(values.consts.dcrlnd_dir, dcrlnd_ro) %}
-{% do brclientd.add_storage(values.consts.brclientd_dir, values.storage.brclientd) %}
-{# The Bison Relay MCP bridge binds only while it is enabled in Bison Relay > Settings > MCP. #}
+{# Nothing listens on this port until the bridge is enabled in the dashboard. #}
 {% do brclientd.add_port(values.network.mcp_bridge_port, {"container_port": values.consts.mcp_bridge_port}) %}
-{% do brclientd.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
-{% do perms.add_or_skip_action("brclientd", values.storage.brclientd, perms_config) %}
+{% do brclientd.add_storage(values.consts.brclientd_dir, values.storage.brclientd) %}
+{% do brclientd.add_storage(values.consts.dcrlnd_dir, dict(values.storage.dcrlnd, read_only=true)) %}
+{% do brclientd.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
 
-{# ============================== dcrdex (decentralized exchange) ============================== #}
 {% set dcrdex = tpl.add_container(values.consts.dcrdex_container_name, "dcrdex_image") %}
-{# bisonw generates TLS certs bound to the container hostname; the dashboard validates
-   them when connecting to "dcrdex", so pin the hostname (matches upstream compose) #}
-{% do dcrdex.set_hostname(values.consts.dcrdex_container_name) %}
+{% do dcrdex.add_network(dcrpulse_net) %}
 {% do dcrdex.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
-{% do dcrdex.healthcheck.disable() %}
+{# The TLS certificate bisonw generates carries the hostname the dashboard dials. #}
+{% do dcrdex.set_hostname(values.consts.dcrdex_container_name) %}
 {% do dcrdex.set_grace_period(60) %}
-{% do dcrdex.depends.add_dependency(values.consts.dcrwallet_container_name, "service_started") %}
+{% do dcrdex.healthcheck.set_custom_test(heartbeat | format(values.consts.dcrdex_state_file, values.consts.dcrdex_state_file)) %}
+{% do dcrdex.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
 {% do dcrdex.environment.add_env("DCRDEX_RPC_USER", values.decred.rpc_user) %}
 {% do dcrdex.environment.add_env("DCRDEX_RPC_PASS", values.decred.rpc_password) %}
 {% do dcrdex.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrdex.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {% do dcrdex.add_storage(values.consts.dcrdex_data_dir, values.storage.dcrdex) %}
-{% do dcrdex.add_storage(values.consts.app_data_dir, data_ro) %}
-{% do perms.add_or_skip_action("dcrdex", values.storage.dcrdex, perms_config) %}
+{% do dcrdex.add_storage(values.consts.dcrd_dir, dict(values.storage.dcrd, read_only=true)) %}
+{% do dcrdex.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
 
-{# ============================== dashboard (web UI) ============================== #}
 {% set dashboard = tpl.add_container(values.consts.dashboard_container_name, "image") %}
+{% do dashboard.add_network(dcrpulse_net) %}
 {% do dashboard.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
 {% do dashboard.set_grace_period(90) %}
-{% do dashboard.healthcheck.disable() %}
+{% do dashboard.healthcheck.set_test("wget", {"port": values.consts.dashboard_port, "path": "/"}) %}
+{% do dashboard.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
+{% do dashboard.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
+{% do dashboard.depends.add_dependency(values.consts.dcrlnd_container_name, "service_healthy") %}
+{% do dashboard.depends.add_dependency(values.consts.brclientd_container_name, "service_healthy") %}
+{% do dashboard.depends.add_dependency(values.consts.dcrdex_container_name, "service_healthy") %}
 {% do dashboard.environment.add_env("PORT", values.consts.dashboard_port) %}
 {% if values.decred.allowed_hosts %}
-  {% do dashboard.environment.add_env("DASHBOARD_ALLOWED_HOSTS", values.decred.allowed_hosts) %}
+  {% do dashboard.environment.add_env("DASHBOARD_ALLOWED_HOSTS", values.decred.allowed_hosts | join(",")) %}
 {% endif %}
 {% do dashboard.environment.add_env("MCP_ENABLE", "false") %}
 {% do dashboard.environment.add_env("MCP_BIND", "0.0.0.0") %}
@@ -167,39 +147,38 @@
 {% do dashboard.environment.add_env("DCRDEX_RPC_PASS", values.decred.rpc_password) %}
 {% do dashboard.environment.add_env("DCRDEX_WS_PORT", values.consts.dcrdex_ws_port) %}
 {% do dashboard.environment.add_user_envs(values.decred.additional_envs) %}
-{% do dashboard.add_storage(values.consts.app_data_dir, values.storage.data) %}
-{% do dashboard.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
-{% do dashboard.add_storage(values.consts.brclientd_dir, brclientd_ro) %}
-{% do dashboard.add_storage(values.consts.dcrdex_dashboard_dir, dcrdex_ro) %}
-{% do dashboard.add_storage(values.consts.dashboard_data_dir, values.storage.dashboard) %}
-{% do dashboard.add_storage(values.consts.tor_mount_dir, tor_ro) %}
 {% do dashboard.add_port(values.network.web_port, {"container_port": values.consts.dashboard_port}) %}
-{# The agents MCP server: no listener binds until it is switched on in Settings > MCP. #}
+{# Nothing listens on this port until MCP is enabled in the dashboard. #}
 {% do dashboard.add_port(values.network.mcp_agents_port, {"container_port": values.consts.mcp_agents_port}) %}
-{% do dashboard.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
-{% do dashboard.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
-{# Listed so compose stops the dashboard, and with it the wallet work it runs, before these daemons. #}
-{% do dashboard.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
-{% do dashboard.depends.add_dependency(values.consts.brclientd_container_name, "service_started") %}
-{% do dashboard.depends.add_dependency(values.consts.dcrdex_container_name, "service_started") %}
-{% do perms.add_or_skip_action("dashboard", values.storage.dashboard, perms_config) %}
+{% do dashboard.add_storage(values.consts.dashboard_data_dir, values.storage.dashboard) %}
+{% do dashboard.add_storage(values.consts.dcrd_dir, values.storage.dcrd) %}
+{% do dashboard.add_storage(values.consts.dcrwallet_dir, values.storage.dcrwallet) %}
+{% do dashboard.add_storage(values.consts.control_dir, values.storage.control) %}
+{% do dashboard.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
+{% do dashboard.add_storage(values.consts.brclientd_dir, dict(values.storage.brclientd, read_only=true)) %}
+{% do dashboard.add_storage(values.consts.dcrdex_dir, dict(values.storage.dcrdex, read_only=true)) %}
+{% do dashboard.add_storage(values.consts.tor_dir, dict(values.storage.tor, read_only=true)) %}
 
-{# ============================== Permissions / dependencies ============================== #}
-{% if perms.has_actions() %}
-  {% do perms.activate() %}
-  {% do tor.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do dcrd.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do dcrwallet.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do dcrlnd.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do brclientd.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do dcrdex.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
-  {% do dashboard.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
+{% for name in ["dcrd", "dcrwallet", "control", "dcrlnd", "brclientd", "dcrdex", "dashboard", "tor"] %}
+  {% do perm_container.add_or_skip_action(name, values.storage[name], perms_config) %}
+{% endfor %}
+
+{% for store in values.storage.additional_storage %}
+  {% do dashboard.add_storage(store.mount_path, store) %}
+  {% do perm_container.add_or_skip_action(store.mount_path, store, perms_config) %}
+{% endfor %}
+
+{% if perm_container.has_actions() %}
+  {% do perm_container.activate() %}
+  {% for c in [tor, dcrd, dcrwallet, dcrlnd, brclientd, dcrdex, dashboard] %}
+    {% do c.depends.add_dependency(values.consts.perms_container_name, "service_completed_successfully") %}
+  {% endfor %}
 {% endif %}
 
-{# ============================== Portal / notes ============================== #}
-{% do tpl.portals.add(values.network.web_port, {"name": "Web UI", "scheme": "http", "path": "/"}) %}
+{% do tpl.portals.add(values.network.web_port) %}
 {% do tpl.notes.add_info("The initial blockchain sync takes several hours and needs around 30 GB of disk space. Progress is visible on the dashboard.") %}
+{% do tpl.notes.add_info("The dashboard asks for an app password when it is first opened. Until one is set, anyone who can reach the web port can use it.") %}
 {% do tpl.notes.add_info("No wallet exists after install - create or restore one from the dashboard web UI. Lightning, DCRDEX and Bison Relay stay idle until you set them up there.") %}
-{% do tpl.notes.add_info("The two MCP ports stay silent until MCP is switched on in the dashboard (Settings > MCP, and Bison Relay > Settings > MCP for the bridge).") %}
+{% do tpl.notes.add_info("The two MCP ports are not published by default. To use MCP, publish the port in the app configuration and switch MCP on in the dashboard (Settings > MCP, and Bison Relay > Settings > MCP for the bridge).") %}
 
 {{ tpl.render() | tojson }}

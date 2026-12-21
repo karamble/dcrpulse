@@ -22,6 +22,7 @@ maintainers:
   name: truenas
   url: https://www.truenas.com/
 name: dcrpulse
+risks: []
 run_as_context:
 - description: Container [brclientd] runs as non-root user and group.
   gid: 1000
@@ -71,4 +72,3 @@ sources:
 title: Decred Pulse
 train: community
 version: 1.0.0
-risks: []

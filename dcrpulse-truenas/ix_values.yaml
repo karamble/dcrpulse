@@ -37,7 +37,9 @@ consts:
   run_as_user: 1000
   run_as_group: 1000
 
-  # Container internal ports
+  gap_limit: 20
+  ln_testnet: false
+
   dashboard_port: 8080
   dcrd_p2p_port: 9108
   dcrd_rpc_port: 9109
@@ -53,16 +55,22 @@ consts:
   mcp_agents_port: 8090
   mcp_bridge_port: 8891
 
-  # Container mount paths
-  app_data_dir: /app-data
+  dcrd_dir: /app-data/dcrd
+  dcrwallet_dir: /app-data/dcrwallet
+  control_dir: /app-data/control
   dcrlnd_dir: /app-data/dcrlnd
   brclientd_dir: /app-data/brclientd
-  dcrdex_dashboard_dir: /app-data/dcrdex
+  dcrdex_dir: /app-data/dcrdex
   dcrdex_data_dir: /dex/.dexc
   dashboard_data_dir: /dashboard-data
+  tor_dir: /app-data/tor
   tor_data_dir: /data
-  tor_mount_dir: /app-data/tor
 
-  # Certificate paths (inside the shared data volume)
+  dcrd_state_file: /app-data/dcrd/control-state.json
+  dcrwallet_state_file: /app-data/dcrwallet/control/state.json
+  dcrlnd_state_file: /app-data/dcrlnd/control-state.json
+  brclientd_state_file: /app-data/brclientd/control-state.json
+  dcrdex_state_file: /dex/.dexc/control-state.json
+
   dcrd_rpc_cert: /app-data/dcrd/rpc.cert
   dcrd_rpc_key: /app-data/dcrd/rpc.key

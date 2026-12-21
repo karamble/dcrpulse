@@ -2,15 +2,14 @@ resources:
   limits:
     cpus: 2.0
     memory: 4096
-TZ: UTC
+TZ: Etc/UTC
 
 decred:
   rpc_user: decred
   rpc_password: decredtestpass
-  gap_limit: 20
   txindex_enabled: true
-  ln_testnet: false
-  allowed_hosts: truenas.lan
+  allowed_hosts:
+    - truenas.lan
   additional_envs:
     - name: DCRPULSE_LOG_LEVEL
       value: debug
@@ -30,7 +29,9 @@ network:
     port_number: 38891
 
 ix_volumes:
-  data: /opt/tests/mnt/data
+  dcrd: /opt/tests/mnt/dcrd
+  dcrwallet: /opt/tests/mnt/dcrwallet
+  control: /opt/tests/mnt/control
   dcrlnd: /opt/tests/mnt/dcrlnd
   brclientd: /opt/tests/mnt/brclientd
   dcrdex: /opt/tests/mnt/dcrdex
@@ -38,10 +39,20 @@ ix_volumes:
   tor: /opt/tests/mnt/tor
 
 storage:
-  data:
+  dcrd:
     type: ix_volume
     ix_volume_config:
-      dataset_name: data
+      dataset_name: dcrd
+      create_host_path: true
+  dcrwallet:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: dcrwallet
+      create_host_path: true
+  control:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: control
       create_host_path: true
   dcrlnd:
     type: ix_volume
@@ -68,3 +79,4 @@ storage:
     ix_volume_config:
       dataset_name: tor
       create_host_path: true
+  additional_storage: []

@@ -58,29 +58,34 @@ The TrueNAS UI exposes:
 
 - **RPC username / password** - shared by `dcrd`, `dcrwallet` and `dcrdex`. Change the
   password before exposing the node.
-- **Wallet address gap limit** - default `20`, dcrwallet's own.
 - **Transaction index** (`--txindex`) - on by default, required for the block explorer.
-- **Lightning testnet** toggle.
-- **Extra host names** for the dashboard (`DASHBOARD_ALLOWED_HOSTS`), for opening it under a
+- **Allowed hosts**, a list of extra host names for the dashboard (`DASHBOARD_ALLOWED_HOSTS`), for opening it under a
   DNS name such as `truenas.lan`; IP addresses and `.local` names work without it.
 - **Additional environment variables** for the dashboard, as in other catalog apps.
-- **Web UI port** (default `30735`) and **dcrd P2P port** (default `9108`, Decred's
+- **Web UI port** (default `30684`) and **dcrd P2P port** (default `9108`, Decred's
   standard peer port).
-- **Agents MCP port** (default `30750`) and **Bison Relay MCP bridge port** (default `30751`).
-  Both are published, but nothing listens on them until MCP is switched on in the
-  dashboard.
-- **Storage** - six datasets (blockchain+wallet data, dcrlnd, brclientd, dcrdex,
+- **Agents MCP port** (default `30685`) and **Bison Relay MCP bridge port** (default `30686`).
+  Neither is published by default: set the port to published in the app's form and
+  switch MCP on in the dashboard.
+- **Storage** - eight datasets (dcrd, dcrwallet, control, dcrlnd, brclientd, dcrdex,
   dashboard, tor), each selectable as an automatically created ixVolume or an existing
-  host path.
-- Standard **labels** and **resource limits**.
+  host path, plus the catalog's additional storage list.
+- Standard **networks**, **labels** and **resource limits**.
 
 ## Security / runtime notes
 
 - All containers run as a non-root user/group (`1000:1000`); a permissions init
   container fixes dataset ownership on first start.
-- The shared `data` dataset is mounted read-write into `dcrd`/`dcrwallet`/`dashboard`
-  and read-only into the other services so the dcrd RPC certificate is shared safely.
-- The dashboard web port, the dcrd P2P port and the two MCP ports are published; all
+- Every service has its own dataset, mounted at its own path under `/app-data`. A
+  container mounts its own dataset read-write and only the others it reads, read-only:
+  the `dcrd` dataset for the RPC certificate and the `control` dataset for the settings
+  the dashboard writes.
+- Every container has a health check. Tor is checked on its SOCKS port and the dashboard
+  over HTTP. The five daemons are checked through the state file their supervisor
+  rewrites every few seconds, because a daemon may be idle on purpose (no wallet yet,
+  SPV mode) and TrueNAS shows the app as deploying until every container is healthy.
+- The dashboard web port and the dcrd P2P port are published, the two MCP ports only
+  when you publish them; all
   inter-service RPC stays on the app's internal Docker network.
 - Initial blockchain sync can take several hours and needs around 30 GB of disk space.
 
