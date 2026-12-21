@@ -31,7 +31,7 @@ The security model has five layers:
 
 The listener is bound to localhost by default. The Umbrel and ZimaOS apps set
 `MCP_BIND=0.0.0.0` and publish host port `8750` for the agents server and `8751`
-for the Bison Relay bridge. The TrueNAS app offers `30685` and `30686`, which stay
+for the Bison Relay bridge. The TrueNAS app offers `30691` and `30692`, which stay
 unpublished until you publish them in the app's form. Published ports answer on every
 interface of the host once you switch the servers on.
 

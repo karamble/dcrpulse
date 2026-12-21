@@ -62,9 +62,9 @@ The TrueNAS UI exposes:
 - **Allowed hosts**, a list of extra host names for the dashboard (`DASHBOARD_ALLOWED_HOSTS`), for opening it under a
   DNS name such as `truenas.lan`; IP addresses and `.local` names work without it.
 - **Additional environment variables** for the dashboard, as in other catalog apps.
-- **Web UI port** (default `30684`) and **dcrd P2P port** (default `9108`, Decred's
+- **Web UI port** (default `30689`) and **dcrd P2P port** (default `9108`, Decred's
   standard peer port).
-- **Agents MCP port** (default `30685`) and **Bison Relay MCP bridge port** (default `30686`).
+- **Agents MCP port** (default `30691`) and **Bison Relay MCP bridge port** (default `30692`).
   Neither is published by default: set the port to published in the app's form and
   switch MCP on in the dashboard.
 - **Storage** - eight datasets (dcrd, dcrwallet, control, dcrlnd, brclientd, dcrdex,
