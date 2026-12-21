@@ -76,3 +76,29 @@ func TestTxCountsFitRefusesAPrefixOnlySerialization(t *testing.T) {
 		t.Fatal("a prefix-only transaction passed")
 	}
 }
+
+func TestDeserializeTxRefusesUnbackedWitnessScriptLength(t *testing.T) {
+	// Valid 1-input, 0-output TxSerializeFull prefix + LockTime + Expiry +
+	// witness count 1 + ValueIn/BlockHeight/BlockIndex + 32 MiB SignatureScript
+	// length varint (0xfe 0x00 0x00 0x00 0x02) with zero script bytes following.
+	tx := wire.NewMsgTx()
+	tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&chainhash.Hash{1}, 0, 0), 1e8, nil))
+	base, err := tx.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace trailing 0x00 sigScript length with 0xfe 0x00 0x00 0x00 0x02 (32 MiB).
+	crafted := append(append([]byte(nil), base[:len(base)-1]...), 0xfe, 0x00, 0x00, 0x00, 0x02)
+
+	if err := TxCountsFit(crafted); err == nil {
+		t.Errorf("TxCountsFit accepted %d-byte payload claiming 32 MiB witness script", len(crafted))
+	}
+	var ok bool
+	alloc := allocatedBy(func() { _, _, ok = deserializeTx(crafted) })
+	if ok {
+		t.Fatalf("crafted %d-byte transaction unexpectedly decoded", len(crafted))
+	}
+	if alloc > 1<<20 {
+		t.Fatalf("decoding %d-byte payload allocated %d bytes (> 1 MiB)", len(crafted), alloc)
+	}
+}

@@ -65,5 +65,39 @@ func TxCountsFit(raw []byte) error {
 			return err
 		}
 	}
+	// LockTime (4 bytes) + Expiry (4 bytes) precede the witness section.
+	if r.Len() < 8 {
+		return io.ErrUnexpectedEOF
+	}
+	if _, err := r.Seek(8, io.SeekCurrent); err != nil {
+		return err
+	}
+	witnessCount, err := wire.ReadVarInt(r, 0)
+	if err != nil {
+		return err
+	}
+	if witnessCount != inputs {
+		return errors.New("witness count does not match input count")
+	}
+	// Each TxIn witness carries ValueIn (8), BlockHeight (4), BlockIndex (4),
+	// and a varint-prefixed SignatureScript.
+	for i := uint64(0); i < witnessCount; i++ {
+		if r.Len() < 16 {
+			return io.ErrUnexpectedEOF
+		}
+		if _, err := r.Seek(16, io.SeekCurrent); err != nil {
+			return err
+		}
+		sigLen, err := wire.ReadVarInt(r, 0)
+		if err != nil {
+			return err
+		}
+		if sigLen > uint64(r.Len()) {
+			return io.ErrUnexpectedEOF
+		}
+		if _, err := r.Seek(int64(sigLen), io.SeekCurrent); err != nil {
+			return err
+		}
+	}
 	return nil
 }
