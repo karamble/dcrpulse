@@ -144,7 +144,11 @@ func (r *registry) create(name string) (id, token string, err error) {
 // server. Returns false if no such agent existed.
 func (r *registry) remove(id string) bool {
 	r.mu.Lock()
-	_, ok := r.agents[id]
+	a, ok := r.agents[id]
+	if a != nil {
+		a.blocked.Store(true)
+		a.setDomainMap(map[string]bool{})
+	}
 	delete(r.agents, id)
 	delete(r.sessions, id)
 	onChange := r.onChange
@@ -353,39 +357,52 @@ func bearerToken(req *http.Request) string {
 // context, so each agent gets an MCP server scoped to its granted domains.
 type ctxKey int
 
-const agentCtxKey ctxKey = iota
+const (
+	agentCtxKey ctxKey = iota
+	surfaceGatedCtxKey
+)
 
 func agentFromContext(ctx context.Context) (*agent, bool) {
 	a, ok := ctx.Value(agentCtxKey).(*agent)
 	return a, ok
 }
 
+// authenticate validates the bearer token, remote IP allowlist, and blocked
+// status, answering the HTTP error response itself on refusal.
+func (r *registry) authenticate(w http.ResponseWriter, req *http.Request) (*agent, bool) {
+	a, ok := r.verify(bearerToken(req))
+	if !ok {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	if !a.remoteAllowed(req.RemoteAddr) {
+		// Byte-identical to the bad-token response above so a caller from
+		// a non-allowed address cannot learn that the token is valid
+		// (which the distinct blocked message below would reveal). Logged
+		// regardless of the activity-log toggle, and remembered so the
+		// settings UI can show the operator the address to allow.
+		a.recordDenied(req.RemoteAddr, time.Now())
+		mcpLog.Warnf("Agent %s denied: remote address %s is not in its allowed-IP list",
+			sanitizeLogField(a.name), sanitizeLogField(req.RemoteAddr))
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	a.lastDenied.Store(nil)
+	if a.blocked.Load() {
+		http.Error(w, "agent blocked: a spend-limit violation revoked this token; the user must unblock it in the dashboard", http.StatusForbidden)
+		return nil, false
+	}
+	return a, true
+}
+
 // authMiddleware authenticates the bearer token, records the live session, and
 // stashes the resolved agent in the request context for per-agent tool scoping.
 func (r *registry) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		a, ok := r.verify(bearerToken(req))
+		a, ok := r.authenticate(w, req)
 		if !ok {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		if !a.remoteAllowed(req.RemoteAddr) {
-			// Byte-identical to the bad-token response above so a caller from
-			// a non-allowed address cannot learn that the token is valid
-			// (which the distinct blocked message below would reveal). Logged
-			// regardless of the activity-log toggle, and remembered so the
-			// settings UI can show the operator the address to allow.
-			a.recordDenied(req.RemoteAddr, time.Now())
-			mcpLog.Warnf("Agent %s denied: remote address %s is not in its allowed-IP list",
-				sanitizeLogField(a.name), sanitizeLogField(req.RemoteAddr))
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		a.lastDenied.Store(nil)
-		if a.blocked.Load() {
-			http.Error(w, "agent blocked: a spend-limit violation revoked this token; the user must unblock it in the dashboard", http.StatusForbidden)
 			return
 		}
 		r.touch(a, req.RemoteAddr, time.Now())
