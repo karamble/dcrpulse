@@ -136,6 +136,77 @@ func TestRestoreCancelledSavesNothing(t *testing.T) {
 	}
 }
 
+func TestRestoreRefusesRosterBijectionBypass(t *testing.T) {
+	hd, raw := restoreHarness(t)
+	attackerUID := strings.Repeat("de", 32)
+
+	cases := []struct {
+		name  string
+		spoil func(r *WalletRecord)
+	}{
+		{
+			name: "prepended attacker peer with bob xpub copies valid AttestSig",
+			spoil: func(r *WalletRecord) {
+				bob := r.Peers[0]
+				r.Peers = append([]*Peer{{UID: attackerUID, Nick: "Eve", Xpub: bob.Xpub}}, r.Peers...)
+			},
+		},
+		{
+			name: "appended attacker peer with empty xpub",
+			spoil: func(r *WalletRecord) {
+				r.Peers = append(r.Peers, &Peer{UID: attackerUID, Nick: "Eve", Xpub: ""})
+			},
+		},
+		{
+			name: "appended attacker peer with non-roster xpub",
+			spoil: func(r *WalletRecord) {
+				r.Peers = append(r.Peers, &Peer{UID: attackerUID, Nick: "Eve", Xpub: "non-roster-xpub"})
+			},
+		},
+		{
+			name: "own-xpub peer entry spoofing OwnUID",
+			spoil: func(r *WalletRecord) {
+				origOwnUID := r.OwnUID
+				r.OwnUID = attackerUID
+				r.Peers = append(r.Peers, &Peer{UID: origOwnUID, Nick: "Spoof", Xpub: r.OwnHD.Xpub})
+			},
+		},
+		{
+			name: "unknown transport value",
+			spoil: func(r *WalletRecord) {
+				r.Transport = "bogus"
+			},
+		},
+		{
+			name: "peer duplicates OwnUID",
+			spoil: func(r *WalletRecord) {
+				r.Peers[0].UID = r.OwnUID
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			card := cardFrom(t, raw)
+			tc.spoil(card.Record)
+			if _, err := ImportBackupCard(hd.ctx, card, nil); err == nil {
+				t.Fatalf("ImportBackupCard accepted tampered card (%s); want error", tc.name)
+			}
+			if n := restoredCount(t, hd); n != 0 {
+				t.Fatalf("tampered card left %d restored record(s)", n)
+			}
+		})
+	}
+
+	// rosterMembers itself must refuse duplicate/extra peers directly.
+	card := cardFrom(t, raw)
+	bob := card.Record.Peers[0]
+	card.Record.Peers = append([]*Peer{{UID: attackerUID, Nick: "Eve", Xpub: bob.Xpub}}, card.Record.Peers...)
+	if _, err := rosterMembers(card.Record); err == nil {
+		t.Fatal("rosterMembers accepted duplicate peer xpub; want error")
+	}
+}
+
 func TestWindowEndStopsAtDcrwalletsLastIndex(t *testing.T) {
 	if got := windowEnd(&CursorState{Next: math.MaxUint32}, GapExt); got != udb.MaxAddressesPerAccount {
 		t.Fatalf("windowEnd = %d, want %d", got, udb.MaxAddressesPerAccount)

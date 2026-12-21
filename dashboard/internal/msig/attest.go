@@ -104,18 +104,53 @@ func AttestRosterMessage(network, tempID string, m, n int, address string, membe
 }
 
 // rosterMembers pairs every key of the record's roster with the identity said
-// to hold it: this node's own key with its own identity, the initiator's with
-// the identity its invite came from, every other with the identity the roster
-// named. Identities stay empty on the manual transport, whose ids are local.
+// to hold it, enforcing a 1-to-1 bijection between rec.Peers and
+// rec.Xpubs \ {rec.OwnHD.Xpub}. Identities stay empty on the manual transport,
+// whose ids are local.
 func rosterMembers(rec *WalletRecord) ([]RosterMember, error) {
-	uidOf := make(map[string]string, len(rec.Peers)+1)
-	if rec.OwnHD != nil {
-		uidOf[rec.OwnHD.Xpub] = rec.OwnUID
+	if rec.OwnHD == nil || rec.OwnHD.Xpub == "" {
+		return nil, fmt.Errorf("this wallet's own key is missing from the record")
+	}
+	inRoster := make(map[string]bool, len(rec.Xpubs))
+	for _, x := range rec.Xpubs {
+		if x == "" || inRoster[x] {
+			return nil, fmt.Errorf("the roster contains a missing or duplicate key")
+		}
+		inRoster[x] = true
+	}
+	if !inRoster[rec.OwnHD.Xpub] {
+		return nil, fmt.Errorf("this wallet's own key is not in the roster")
+	}
+	if len(rec.Peers) != len(rec.Xpubs)-1 {
+		return nil, fmt.Errorf("the record does not name exactly one peer for each cosigner key")
+	}
+	manual := rec.ManualTransport()
+	uidOf := make(map[string]string, len(rec.Xpubs))
+	uidOf[rec.OwnHD.Xpub] = rec.OwnUID
+	usedUID := make(map[string]bool, len(rec.Xpubs))
+	if !manual {
+		if rec.OwnUID == "" {
+			return nil, fmt.Errorf("this wallet's Bison Relay identity is missing")
+		}
+		usedUID[rec.OwnUID] = true
 	}
 	for _, p := range rec.Peers {
-		if p.Xpub != "" {
-			uidOf[p.Xpub] = p.UID
+		if p == nil {
+			return nil, fmt.Errorf("empty peer entry")
 		}
+		if p.Xpub == "" || !inRoster[p.Xpub] || p.Xpub == rec.OwnHD.Xpub {
+			return nil, fmt.Errorf("peer key is missing, not in the roster, or duplicates this wallet's key")
+		}
+		if _, dup := uidOf[p.Xpub]; dup {
+			return nil, fmt.Errorf("the record names two peers for one key")
+		}
+		if !manual {
+			if p.UID == "" || usedUID[p.UID] {
+				return nil, fmt.Errorf("a peer identity is missing or duplicated")
+			}
+			usedUID[p.UID] = true
+		}
+		uidOf[p.Xpub] = p.UID
 	}
 	members := make([]RosterMember, 0, len(rec.Xpubs))
 	for _, x := range rec.Xpubs {
@@ -123,7 +158,7 @@ func rosterMembers(rec *WalletRecord) ([]RosterMember, error) {
 		if !ok {
 			return nil, fmt.Errorf("no member is known to hold one of the wallet's keys")
 		}
-		if rec.ManualTransport() {
+		if manual {
 			uid = ""
 		} else if uid == "" {
 			return nil, fmt.Errorf("one of the wallet's keys has no Bison Relay identity")
