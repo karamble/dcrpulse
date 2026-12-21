@@ -86,8 +86,10 @@ var (
 	ladderViews = map[string]*ladderView{}
 )
 
-// ladderFor returns the memoized view of a record's ladder, extended to
-// cover both branches' imported windows plus the gap ahead.
+// ladderFor returns an immutable memoized view of a record's ladder, extended
+// to cover both branches' imported windows plus the gap ahead. Extensions
+// copy-on-write into a fresh ladderView so callers can read and iterate
+// view.byAddr safely after ladderMu is released.
 func ladderFor(rec *WalletRecord) (*ladderView, error) {
 	if !rec.HD || len(rec.Xpubs) == 0 {
 		return nil, fmt.Errorf("not an HD shared wallet")
@@ -96,32 +98,52 @@ func ladderFor(rec *WalletRecord) (*ladderView, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := rec.Network + "|" + strings.Join(rec.Xpubs, ",")
+	key := fmt.Sprintf("%s|%d|%s", rec.Network, rec.M, strings.Join(rec.Xpubs, ","))
+	want := [2]struct {
+		branch  uint32
+		through uint32
+	}{
+		{BranchExternal, windowEnd(rec.Ext, GapExt)},
+		{BranchInternal, windowEnd(rec.Int, GapInt)},
+	}
 	ladderMu.Lock()
 	defer ladderMu.Unlock()
 	view, ok := ladderViews[key]
-	if !ok {
-		view = &ladderView{key: key, byAddr: map[string]LadderEntry{}, derived: map[uint32]uint32{}}
-		ladderViews[key] = view
+	if ok && view.derived[BranchExternal] >= want[0].through && view.derived[BranchInternal] >= want[1].through {
+		return view, nil
 	}
-	want := map[uint32]uint32{
-		BranchExternal: windowEnd(rec.Ext, GapExt),
-		BranchInternal: windowEnd(rec.Int, GapInt),
+	capHint := int(want[0].through) + int(want[1].through)
+	if ok && len(view.byAddr) > capHint {
+		capHint = len(view.byAddr)
 	}
-	for branch, through := range want {
-		if view.derived[branch] >= through {
+	next := &ladderView{
+		key:     key,
+		byAddr:  make(map[string]LadderEntry, capHint),
+		derived: make(map[uint32]uint32, 2),
+	}
+	if ok {
+		for addr, e := range view.byAddr {
+			next.byAddr[addr] = e
+		}
+		for b, d := range view.derived {
+			next.derived[b] = d
+		}
+	}
+	for _, w := range want {
+		if next.derived[w.branch] >= w.through {
 			continue
 		}
-		entries, err := DeriveWindow(rec.M, rec.Xpubs, branch, view.derived[branch], through, params)
+		entries, err := DeriveWindow(rec.M, rec.Xpubs, w.branch, next.derived[w.branch], w.through, params)
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range entries {
-			view.byAddr[e.Address] = e
+			next.byAddr[e.Address] = e
 		}
-		view.derived[branch] = through
+		next.derived[w.branch] = w.through
 	}
-	return view, nil
+	ladderViews[key] = next
+	return next, nil
 }
 
 // windowEnd is one past the last rung a branch needs, never past the last
