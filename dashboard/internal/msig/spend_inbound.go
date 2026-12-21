@@ -390,11 +390,16 @@ func inboundSigDecline(store *Store, rec *WalletRecord, msg *Message, fromUID, f
 		return
 	}
 	err := store.UpdateProposal(rec.TempID, msg.TxID, false, func(_ *WalletRecord, p *Proposal) error {
+		matched := false
 		for _, h := range p.Queue {
 			if h.UID == fromUID && h.State == HopSent {
 				h.State = HopDeclined
 				h.Reason = msg.Reason
+				matched = true
 			}
+		}
+		if !matched {
+			return fmt.Errorf("no active hop for %s", fromUID)
 		}
 		return nil
 	})

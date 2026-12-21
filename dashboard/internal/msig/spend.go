@@ -463,6 +463,11 @@ func advanceProposal(store *Store, walletID, txid string) {
 		_ = broadcastProposal(store, walletID, txid)
 		return
 	}
+	for _, h := range prop.Queue {
+		if h.State == HopSent {
+			return
+		}
+	}
 	var next *QueueHop
 	for _, h := range prop.Queue {
 		if h.State == HopPending {
