@@ -575,8 +575,9 @@ func analyzeMempoolTransactions(ctx context.Context) (tickets, votes, revocation
 	if len(regularHashes) > maxCoinJoinScan {
 		regularHashes = regularHashes[:maxCoinJoinScan]
 	}
-	for _, hash := range regularHashes {
-		if isCoinJoinMempoolTx(ctx, hash) {
+	raws, _ := mempoolRawTxs(ctx, regularHashes)
+	for _, tx := range raws {
+		if tx != nil && isCoinJoinHex(tx.Hex) {
 			coinjoins++
 		}
 	}
@@ -597,14 +598,4 @@ func isCoinJoinHex(txHex string) bool {
 	}
 	isMix, _, _ := wallet.PossibleCoinJoin(&mtx)
 	return isMix
-}
-
-// isCoinJoinMempoolTx reports whether a mempool transaction looks like a
-// CoinJoin.
-func isCoinJoinMempoolTx(ctx context.Context, txHash *chainhash.Hash) bool {
-	tx, err := mempoolRawTx(ctx, txHash)
-	if err != nil {
-		return false
-	}
-	return isCoinJoinHex(tx.Hex)
 }

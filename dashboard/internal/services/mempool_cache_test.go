@@ -6,9 +6,12 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/decred/dcrd/chaincfg/chainhash"
 	chainjson "github.com/decred/dcrd/rpc/jsonrpc/types/v4"
@@ -157,5 +160,82 @@ func TestNodeMempoolPassPrunesTheCache(t *testing.T) {
 	}
 	if _, ok := mempoolTxCache.Get(stays.String()); !ok {
 		t.Error("a transaction still in the mempool was dropped")
+	}
+}
+
+func TestMempoolRawTxsBoundedConcurrencyAndOrder(t *testing.T) {
+	prev := rawTxSeam
+	t.Cleanup(func() {
+		rawTxSeam = prev
+		mempoolTxCache.Retain(nil)
+	})
+	mempoolTxCache.Retain(nil)
+
+	const total = 32
+	hashes := make([]*chainhash.Hash, total)
+	for i := range hashes {
+		hashes[i] = hashN(t, 100+i)
+	}
+	failHash := hashes[7].String()
+
+	var inFlight, maxInFlight atomic.Int64
+	rawTxSeam = func(_ context.Context, h *chainhash.Hash) (*chainjson.TxRawResult, error) {
+		cur := inFlight.Add(1)
+		for {
+			prevMax := maxInFlight.Load()
+			if cur <= prevMax || maxInFlight.CompareAndSwap(prevMax, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+		time.Sleep(10 * time.Millisecond)
+		if h.String() == failHash {
+			return nil, errors.New("transient error")
+		}
+		return &chainjson.TxRawResult{Txid: h.String()}, nil
+	}
+
+	raws, errs := mempoolRawTxs(context.Background(), hashes)
+	if peak := maxInFlight.Load(); peak < 2 || peak > mempoolFetchWorkers {
+		t.Fatalf("peak concurrency = %d, want in [2, %d]", peak, mempoolFetchWorkers)
+	}
+	for i, h := range hashes {
+		if i == 7 {
+			if errs[i] == nil || raws[i] != nil {
+				t.Fatalf("index 7: got (%v, %v), want error", raws[i], errs[i])
+			}
+			continue
+		}
+		if errs[i] != nil || raws[i] == nil || raws[i].Txid != h.String() {
+			t.Fatalf("index %d: got (%v, %v), want txid %s", i, raws[i], errs[i], h)
+		}
+	}
+}
+
+func TestMempoolRawTxsStopsOnCancel(t *testing.T) {
+	prev := rawTxSeam
+	t.Cleanup(func() {
+		rawTxSeam = prev
+		mempoolTxCache.Retain(nil)
+	})
+	mempoolTxCache.Retain(nil)
+
+	hashes := make([]*chainhash.Hash, 100)
+	for i := range hashes {
+		hashes[i] = hashN(t, 500+i)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var started atomic.Int64
+	rawTxSeam = func(ctx context.Context, h *chainhash.Hash) (*chainjson.TxRawResult, error) {
+		if started.Add(1) == 1 {
+			cancel()
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	mempoolRawTxs(ctx, hashes)
+	if got := started.Load(); got > int64(mempoolFetchWorkers) {
+		t.Fatalf("started %d fetches after cancel, want at most %d", got, mempoolFetchWorkers)
 	}
 }

@@ -682,15 +682,22 @@ func FetchMempoolTransactions(ctx context.Context) (*types.MempoolTransactions, 
 		}
 	}
 
-	// Fetch each transaction
+	// Fetch cache misses with bounded concurrency while keeping output and
+	// warning order deterministic.
+	raws, errs := mempoolRawTxs(ctx, hashes)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	transactions := make([]types.TransactionSummary, 0, len(hashes))
-	for _, hash := range hashes {
-		rawTx, err := mempoolRawTx(ctx, hash)
-		if err != nil {
-			nodeLog.Warnf("Failed to fetch mempool transaction %s: %v", hash, err)
+	for i, hash := range hashes {
+		if errs[i] != nil {
+			nodeLog.Warnf("Failed to fetch mempool transaction %s: %v", hash, errs[i])
 			continue
 		}
-		transactions = append(transactions, transactionDetailFromVerbose(ctx, rawTx).TransactionSummary)
+		if raws[i] == nil {
+			continue
+		}
+		transactions = append(transactions, transactionDetailFromVerbose(ctx, raws[i]).TransactionSummary)
 	}
 
 	return &types.MempoolTransactions{
