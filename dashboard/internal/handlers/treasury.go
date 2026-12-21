@@ -22,7 +22,7 @@ import (
 
 // GetTreasuryInfoHandler returns current treasury status
 func GetTreasuryInfoHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
 	info, err := services.FetchTreasuryInfo(ctx)
@@ -37,6 +37,8 @@ func GetTreasuryInfoHandler(w http.ResponseWriter, r *http.Request) {
 
 // GetTreasuryBalanceHistoryHandler returns the treasury balance-over-time
 // series (the first block of every UTC month plus the tip, cached in-process).
+// Detached from r.Context() like GetAgendaVotesHandler: a client that navigates
+// away must not cancel a shared cache computation mid-way.
 func GetTreasuryBalanceHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -54,7 +56,7 @@ func GetTreasuryBalanceHistoryHandler(w http.ResponseWriter, r *http.Request) {
 // GetTreasurySpendLimitHandler returns dcrd's DCP-0013 treasury spend limit
 // for a TVI block following the tip.
 func GetTreasurySpendLimitHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 
 	limit, err := services.TreasurySpendLimit(ctx)
@@ -70,7 +72,7 @@ func GetTreasurySpendLimitHandler(w http.ResponseWriter, r *http.Request) {
 // GetTreasuryOutlookHandler returns the projected treasury block reward for
 // the next twelve months.
 func GetTreasuryOutlookHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
 	outlook, err := services.TreasuryOutlook(ctx)
@@ -91,7 +93,7 @@ func GetTreasuryRunwayHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "monthlySpendAtoms must be a positive amount of atoms", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
 	runway, err := services.TreasuryRunway(ctx, spend)

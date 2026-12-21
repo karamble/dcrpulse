@@ -23,7 +23,7 @@ func SearchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	result, err := services.UniversalSearch(ctx, query)
@@ -59,7 +59,7 @@ func GetRecentBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
 	response, err := services.FetchRecentBlocksPaginated(ctx, page, pageSize)
@@ -83,7 +83,7 @@ func GetBlockByHeightHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	block, err := services.FetchBlockByHeight(ctx, height)
@@ -106,7 +106,7 @@ func GetBlockByHashHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	block, err := services.FetchBlockByHash(ctx, hash)
@@ -129,7 +129,7 @@ func GetTransactionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	tx, err := services.FetchTransaction(ctx, txHash)
@@ -152,7 +152,7 @@ func GetAddressHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	info, err := services.FetchAddressInfo(ctx, address)
@@ -167,7 +167,7 @@ func GetAddressHandler(w http.ResponseWriter, r *http.Request) {
 
 // GetMempoolTransactionsHandler returns all current mempool transactions
 func GetMempoolTransactionsHandler(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
 	mempool, err := services.FetchMempoolTransactions(ctx)
