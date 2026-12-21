@@ -161,14 +161,18 @@ var resourceCatalog = []resourceDef{
 }
 
 // register adds the resource to a per-agent server. The read handler ignores the
-// request (each resource is a whole snapshot) and serves JSON text.
-func (rd resourceDef) register(s *mcp.Server) {
+// request (each resource is a whole snapshot) and serves JSON text, re-checking
+// the agent's current domain access on every read.
+func (rd resourceDef) register(s *mcp.Server, a *agent) {
 	s.AddResource(&mcp.Resource{
 		URI:         rd.uri,
 		Name:        rd.name,
 		Description: rd.desc,
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		if err := requireDomain(a, rd.domain); err != nil {
+			return nil, err
+		}
 		v, err := rd.read(ctx)
 		if err != nil {
 			return nil, err

@@ -5,14 +5,17 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -513,11 +516,22 @@ func shutdownServer(s *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.Shutdown(ctx); err != nil {
-		mcpLog.Warnf("MCP server stopped with requests still in flight; they finish on their own: %v", err)
+		mcpLog.Warnf("MCP server shutdown timed out with requests still in flight; forcing connections closed: %v", err)
+		_ = s.Close()
 		return
 	}
 	mcpLog.Infof("MCP server stopped")
 }
+
+// listenReadTimeout bounds how long an HTTP request body may take to arrive on
+// the MCP listener, in nanoseconds. The deadline is cleared as soon as the body
+// is read so long-lived SSE listen streams stay open past it. Atomic so tests
+// can shorten it safely.
+var listenReadTimeout atomic.Int64
+
+func init() { listenReadTimeout.Store(int64(30 * time.Second)) }
+
+const maxMCPRequestBodyBytes = 16 << 20
 
 // listenerHandler is the listener's chain. The toggle gate sits outside auth so
 // a request arriving after a disable never reaches a scoped server.
@@ -527,10 +541,47 @@ func listenerHandler() http.Handler {
 
 // agentHandler is the part of the chain below the toggle. The listener and the
 // wire tests share it, so a test cannot pass against a chain the listener does
-// not actually serve. boundWrites sits innermost: the gates above it answer with
-// a single short body, while everything the SDK writes goes to an agent.
+// not actually serve. boundBodyRead buffers the body under a read deadline and
+// re-verifies auth/surface state before dispatching to the SDK handler.
 func agentHandler(r *registry) http.Handler {
-	return r.authMiddleware(boundWrites(buildHandler()))
+	return r.authMiddleware(boundBodyRead(r, boundWrites(buildHandler())))
+}
+
+func boundBodyRead(r *registry, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Body != nil && req.Body != http.NoBody &&
+			(req.Method == http.MethodPost || req.Method == http.MethodPut || req.Method == http.MethodPatch || req.ContentLength != 0) {
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Now().Add(time.Duration(listenReadTimeout.Load())))
+			limited := http.MaxBytesReader(w, req.Body, maxMCPRequestBodyBytes)
+			body, err := io.ReadAll(limited)
+			if err != nil {
+				// Signal net/http not to drain the unread request body (and
+				// keep the expired read deadline armed) before closing.
+				w.Header().Set("Connection", "close")
+				var maxErr *http.MaxBytesError
+				if errors.As(err, &maxErr) {
+					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+					return
+				}
+				http.Error(w, "request body read failed", http.StatusRequestTimeout)
+				return
+			}
+			_ = rc.SetReadDeadline(time.Time{})
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.ContentLength = int64(len(body))
+		}
+		if gated, _ := req.Context().Value(surfaceGatedCtxKey).(bool); gated && !surface.isUp() {
+			http.Error(w, "MCP agent access is turned off", http.StatusServiceUnavailable)
+			return
+		}
+		a, ok := r.authenticate(w, req)
+		if !ok {
+			return
+		}
+		r.touch(a, req.RemoteAddr, time.Now())
+		next.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), agentCtxKey, a)))
+	})
 }
 
 func surfaceGate(next http.Handler) http.Handler {
@@ -539,7 +590,7 @@ func surfaceGate(next http.Handler) http.Handler {
 			http.Error(w, "MCP agent access is turned off", http.StatusServiceUnavailable)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), surfaceGatedCtxKey, true)))
 	})
 }
 
@@ -758,7 +809,7 @@ func buildServer(a *agent) *mcp.Server {
 	}
 	for _, rd := range resourceCatalog {
 		if a.allows(rd.domain) {
-			rd.register(s)
+			rd.register(s, a)
 		}
 	}
 	return s
