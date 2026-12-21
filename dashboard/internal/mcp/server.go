@@ -166,6 +166,10 @@ var surface = &surfaceState{listens: map[uint64]listenEntry{}}
 // unbounded number of streams and connections.
 const maxListensPerAgent = 16
 
+// maxConcurrentCallsPerAgent caps concurrent non-listen JSON-RPC requests per
+// agent so a single token cannot fan out unbounded goroutines or backend RPCs.
+const maxConcurrentCallsPerAgent = 16
+
 // listenEntry is one open stream. The agent is kept so the cap can be counted
 // per token rather than across the surface.
 type listenEntry struct {
@@ -538,7 +542,13 @@ var listenReadTimeout atomic.Int64
 
 func init() { listenReadTimeout.Store(int64(30 * time.Second)) }
 
-const maxMCPRequestBodyBytes = 16 << 20
+const (
+	// defaultMCPRequestBodyBytes caps normal JSON-RPC POST bodies. Agents
+	// holding the bisonrelay domain and write scope get the larger upload cap
+	// below for base64 file tools.
+	defaultMCPRequestBodyBytes = 256 << 10
+	maxMCPRequestBodyBytes     = 16 << 20
+)
 
 // listenerHandler is the listener's chain. boundWrites sits outermost so even
 // unauthenticated 401/403/503 gate rejections run under listenWriteTimeout;
@@ -563,7 +573,13 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 			(req.Method == http.MethodPost || req.Method == http.MethodPut || req.Method == http.MethodPatch || req.ContentLength != 0) {
 			rc := http.NewResponseController(w)
 			_ = rc.SetReadDeadline(time.Now().Add(time.Duration(listenReadTimeout.Load())))
-			limited := http.MaxBytesReader(w, req.Body, maxMCPRequestBodyBytes)
+			bodyLimit := int64(defaultMCPRequestBodyBytes)
+			if a, ok := agentFromContext(req.Context()); ok &&
+				a.allows("bisonrelay") &&
+				grants.precheckScope(a.id, scopeBR, time.Now()) == nil {
+				bodyLimit = maxMCPRequestBodyBytes
+			}
+			limited := http.MaxBytesReader(w, req.Body, bodyLimit)
 			body, err := io.ReadAll(limited)
 			if err != nil {
 				// Signal net/http not to drain the unread request body (and
@@ -578,6 +594,11 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 				return
 			}
 			_ = rc.SetReadDeadline(time.Time{})
+			if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+				w.Header().Set("Connection", "close")
+				http.Error(w, "JSON-RPC batching is not supported", http.StatusBadRequest)
+				return
+			}
 			req.Body = io.NopCloser(bytes.NewReader(body))
 			req.ContentLength = int64(len(body))
 		}
@@ -611,6 +632,25 @@ var errSurfaceDown = errors.New("MCP agent access is turned off")
 // errTooManyListens is kept distinct from errSurfaceDown: the surface is up and
 // the agent simply holds its limit already, which is the agent's to fix.
 var errTooManyListens = fmt.Errorf("too many open subscription streams for this agent (limit %d): close one before opening another", maxListensPerAgent)
+
+var errTooManyConcurrentCalls = fmt.Errorf("too many concurrent requests for this agent (limit %d)", maxConcurrentCallsPerAgent)
+
+// concurrencyLimitMiddleware bounds simultaneous non-listen MCP requests per
+// agent. subscriptions/listen has its own cap in listenGate.
+func concurrencyLimitMiddleware(a *agent) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "subscriptions/listen" {
+				return next(ctx, method, req)
+			}
+			if !a.tryAcquireCallSlot() {
+				return nil, errTooManyConcurrentCalls
+			}
+			defer a.releaseCallSlot()
+			return next(ctx, method, req)
+		}
+	}
+}
 
 // listenGate ties each subscriptions/listen stream to the toggle: the stream
 // ends when the surface goes down, and none opens while it is down.
@@ -813,7 +853,7 @@ func buildServer(a *agent) *mcp.Server {
 		Title:   "Decred Pulse",
 		Version: serverVersion,
 	}, opts)
-	s.AddReceivingMiddleware(recoverMiddleware(), activityMiddleware(a), listenGate(a))
+	s.AddReceivingMiddleware(recoverMiddleware(), concurrencyLimitMiddleware(a), activityMiddleware(a), listenGate(a))
 	for _, t := range toolCatalog {
 		if a.allows(t.domain) {
 			t.register(s, a)
