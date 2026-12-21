@@ -7,10 +7,12 @@ package services
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"testing"
 
 	"dcrpulse/internal/rpc"
+	"dcrpulse/internal/types"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
@@ -225,5 +227,57 @@ func TestGroupedNetFee(t *testing.T) {
 				t.Errorf("groupedNetFee = net %v fee %v, want net %v fee %v", net, gotFee, tc.wantNet, tc.wantFe)
 			}
 		})
+	}
+}
+
+func TestTagVSPFees(t *testing.T) {
+	txs := []types.Transaction{
+		// Two tickets at block 1000: first ticket wins tie-breaking.
+		{TxID: "ticket-first-0001", TxType: "ticket", Category: "send", Amount: -100, BlockHeight: 1000},
+		{TxID: "ticket-second-002", TxType: "ticket", Category: "send", Amount: -100, BlockHeight: 1000},
+		// Matching VSP fee at block 1006.
+		{TxID: "fee-match-000003", TxType: "regular", Category: "send", Amount: -0.005, BlockHeight: 1006},
+		// Non-matches: wrong offset, unmined, amount out of range, wrong category.
+		{TxID: "fee-wrong-offset", TxType: "regular", Category: "send", Amount: -0.005, BlockHeight: 1005},
+		{TxID: "fee-unmined-0005", TxType: "regular", Category: "send", Amount: -0.005, BlockHeight: 0},
+		{TxID: "fee-too-small-06", TxType: "regular", Category: "send", Amount: -0.0005, BlockHeight: 1006},
+		{TxID: "fee-too-large-07", TxType: "regular", Category: "send", Amount: -0.05, BlockHeight: 1006},
+		{TxID: "fee-receive-0008", TxType: "regular", Category: "receive", Amount: 0.005, BlockHeight: 1006},
+		// Unmined ticket at height 0 must not match a send at height 6.
+		{TxID: "ticket-unmined-9", TxType: "ticket", Category: "send", Amount: -100, BlockHeight: 0},
+		{TxID: "send-height-6-10", TxType: "regular", Category: "send", Amount: -0.005, BlockHeight: 6},
+	}
+
+	tagVSPFees(txs)
+
+	if !txs[2].IsVSPFee || txs[2].Category != "vspfee" || txs[2].RelatedTicket != "ticket-first-0001" {
+		t.Fatalf("matching fee row = %+v, want vspfee for ticket-first-0001", txs[2])
+	}
+	for _, idx := range []int{0, 1, 3, 4, 5, 6, 7, 8, 9} {
+		if txs[idx].IsVSPFee || txs[idx].Category == "vspfee" {
+			t.Fatalf("row %d unexpectedly tagged as vspfee: %+v", idx, txs[idx])
+		}
+	}
+}
+
+func TestTagVSPFeesScale(t *testing.T) {
+	const pairs = 5000
+	txs := make([]types.Transaction, 0, pairs*2)
+	for i := 0; i < pairs; i++ {
+		h := int64(10000 + i*10)
+		txs = append(txs,
+			types.Transaction{TxID: fmt.Sprintf("ticket-%06d", i), TxType: "ticket", Category: "send", Amount: -100, BlockHeight: h},
+			types.Transaction{TxID: fmt.Sprintf("fee-%09d", i), TxType: "regular", Category: "send", Amount: -0.005, BlockHeight: h + 6},
+		)
+	}
+	tagVSPFees(txs)
+	tagged := 0
+	for i := 1; i < len(txs); i += 2 {
+		if txs[i].IsVSPFee && txs[i].RelatedTicket == txs[i-1].TxID {
+			tagged++
+		}
+	}
+	if tagged != pairs {
+		t.Fatalf("tagged %d VSP fees, want %d", tagged, pairs)
 	}
 }
