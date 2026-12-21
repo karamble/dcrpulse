@@ -21,7 +21,9 @@ func pointExternalCfg(t *testing.T) string {
 	t.Cleanup(func() {
 		externalCfgPath = prev
 		externalGateDegraded.Store(false)
+		InvalidateExternalRequestsCache()
 	})
+	InvalidateExternalRequestsCache()
 	return path
 }
 
@@ -78,5 +80,89 @@ func TestExternalRequestAllowedRecovers(t *testing.T) {
 	}
 	if externalGateDegraded.Load() {
 		t.Fatal("the recovery was not recorded")
+	}
+}
+
+func TestExternalRequestAllowedCachesUntilChanged(t *testing.T) {
+	path := pointExternalCfg(t)
+	loads := 0
+	prevLoad := loadExternalCfg
+	loadExternalCfg = func(p string) (*config.GlobalCfg, error) {
+		loads++
+		return prevLoad(p)
+	}
+	t.Cleanup(func() { loadExternalCfg = prevLoad })
+
+	// Absent file defaults to allowed without opening/parsing.
+	if !ExternalRequestAllowed(config.ExternalRequestPoliteia) {
+		t.Fatal("absent config should allow")
+	}
+	if loads != 0 {
+		t.Fatalf("absent config triggered %d loads, want 0", loads)
+	}
+
+	// Write a config and query several toggles: only one load should occur.
+	gc, err := config.LoadGlobalCfgAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.SetAllowedExternalRequests(map[string]bool{
+		config.ExternalRequestPoliteia: false,
+		config.ExternalRequestDcrtime:  true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if ExternalRequestAllowed(config.ExternalRequestPoliteia) {
+		t.Fatal("politeia should be false")
+	}
+	if !ExternalRequestAllowed(config.ExternalRequestDcrtime) {
+		t.Fatal("dcrtime should be true")
+	}
+	if !ExternalRequestAllowed(config.ExternalRequestBrseeder) {
+		t.Fatal("omitted brseeder should default true")
+	}
+	if loads != 1 {
+		t.Fatalf("three checks on unchanged config triggered %d loads, want 1", loads)
+	}
+
+	// Atomic save replaces inode, so the updated toggle is seen even without
+	// calling InvalidateExternalRequestsCache.
+	if err := gc.SetAllowedExternalRequests(map[string]bool{
+		config.ExternalRequestPoliteia: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if !ExternalRequestAllowed(config.ExternalRequestPoliteia) {
+		t.Fatal("updated politeia toggle was stale")
+	}
+	if loads != 2 {
+		t.Fatalf("after atomic save triggered %d loads, want 2", loads)
+	}
+
+	// Explicit invalidation forces a fresh load on next check.
+	InvalidateExternalRequestsCache()
+	if !ExternalRequestAllowed(config.ExternalRequestPoliteia) {
+		t.Fatal("politeia should stay true after invalidation")
+	}
+	if loads != 3 {
+		t.Fatalf("after invalidation triggered %d loads, want 3", loads)
+	}
+
+	// Removing the file reverts to default-allowed with no parse.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !ExternalRequestAllowed(config.ExternalRequestPoliteia) {
+		t.Fatal("removed config should default true")
+	}
+	if loads != 3 {
+		t.Fatalf("removed config triggered %d loads, want 3", loads)
 	}
 }

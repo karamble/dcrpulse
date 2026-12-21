@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -118,5 +119,65 @@ func TestBotURLSaveChecksTheBot(t *testing.T) {
 	}
 	if url, _ := stored(t); url != "https://bot.example" {
 		t.Fatalf("stored url %q after a failed check", url)
+	}
+}
+
+func TestGetSettingsHandlerReadsGlobalConfigOnceAndFailsClosed(t *testing.T) {
+	prevPath := globalCfgPath
+	path := filepath.Join(t.TempDir(), "config.json")
+	globalCfgPath = func() string { return path }
+	t.Cleanup(func() { globalCfgPath = prevPath })
+
+	gc, err := config.LoadGlobalCfgAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.Set(config.KeyDecredPulseBotURL, "https://bot.example/"); err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.SetAllowedExternalRequests(map[string]bool{
+		config.ExternalRequestPoliteia:      false,
+		config.ExternalRequestExchangeRates: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gc.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	GetSettingsHandler(w, httptest.NewRequest(http.MethodGet, "/api/wallet/settings", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	var env types.SettingsEnvelope
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Global == nil || env.Global.DecredPulseBotURL == nil || *env.Global.DecredPulseBotURL != "https://bot.example" {
+		t.Fatalf("bot URL = %+v", env.Global)
+	}
+	ext := env.Global.ExternalRequests
+	if ext.Politeia == nil || *ext.Politeia || ext.VSPListing == nil || !*ext.VSPListing ||
+		ext.Brseeder == nil || !*ext.Brseeder || ext.ExchangeRates == nil || !*ext.ExchangeRates {
+		t.Fatalf("externalRequests = %+v", ext)
+	}
+
+	// Corrupt config must fail closed on all external-request toggles.
+	if err := os.WriteFile(path, []byte("{bad json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	GetSettingsHandler(w, httptest.NewRequest(http.MethodGet, "/api/wallet/settings", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("corrupt config status %d: %s", w.Code, w.Body.String())
+	}
+	env = types.SettingsEnvelope{}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	ext = env.Global.ExternalRequests
+	if *ext.Politeia || *ext.VSPListing || *ext.Brseeder || *ext.ExchangeRates {
+		t.Fatalf("corrupt config did not fail closed: %+v", ext)
 	}
 }

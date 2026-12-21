@@ -29,12 +29,14 @@ func GetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	walletName := services.CurrentWalletName()
 
 	walletOut := types.WalletSettings{GapLimit: 20}
+	// Fail closed for external-request toggles if the global config cannot be
+	// read, matching ExternalRequestAllowed, while loading the file once.
 	globalOut := types.GlobalSettings{
 		ExternalRequests: types.ExternalRequestSettings{
-			VSPListing:    new(services.ExternalRequestAllowed(config.ExternalRequestVSPListing)),
-			Politeia:      new(services.ExternalRequestAllowed(config.ExternalRequestPoliteia)),
-			Brseeder:      new(services.ExternalRequestAllowed(config.ExternalRequestBrseeder)),
-			ExchangeRates: new(services.ExternalRequestAllowed(config.ExternalRequestExchangeRates)),
+			VSPListing:    new(false),
+			Politeia:      new(false),
+			Brseeder:      new(false),
+			ExchangeRates: new(false),
 		},
 		DecredPulseBotURL: new(services.DefaultDecredPulseBotURL),
 	}
@@ -52,7 +54,19 @@ func GetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if gc, err := config.LoadGlobalCfg(); err == nil {
+	if gc, err := config.LoadGlobalCfgAt(globalCfgPath()); err == nil {
+		if allowed, aerr := gc.AllowedExternalRequests(); aerr == nil {
+			allow := func(key string) *bool {
+				v, ok := allowed[key]
+				return new(!ok || v)
+			}
+			globalOut.ExternalRequests = types.ExternalRequestSettings{
+				VSPListing:    allow(config.ExternalRequestVSPListing),
+				Politeia:      allow(config.ExternalRequestPoliteia),
+				Brseeder:      allow(config.ExternalRequestBrseeder),
+				ExchangeRates: allow(config.ExternalRequestExchangeRates),
+			}
+		}
 		var botURL string
 		if ok, _ := gc.Get(config.KeyDecredPulseBotURL, &botURL); ok && strings.TrimSpace(botURL) != "" {
 			globalOut.DecredPulseBotURL = new(strings.TrimRight(strings.TrimSpace(botURL), "/"))
@@ -165,6 +179,7 @@ func SaveSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to save global settings", http.StatusInternalServerError)
 			return
 		}
+		services.InvalidateExternalRequestsCache()
 		if ext.ExchangeRates != nil && *ext.ExchangeRates != ratesWere {
 			applyCtx, applyCancel := context.WithTimeout(r.Context(), 30*time.Second)
 			result.NotApplied = services.ApplyExchangeRates(applyCtx)
