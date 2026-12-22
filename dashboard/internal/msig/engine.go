@@ -130,7 +130,7 @@ func handleFrame(fromUID, fromNick, body string, now time.Time, imported bool) {
 	}
 	msg, err := DecodeMessage(frame.Payload)
 	if errors.Is(err, ErrUnknownType) {
-		journalUnknownType(msg, frame, peer, now)
+		journalUnknownType(msg, frame, fromUID, peer, now, imported)
 		return
 	}
 	if err != nil {
@@ -141,9 +141,13 @@ func handleFrame(fromUID, fromNick, body string, now time.Time, imported bool) {
 }
 
 // journalUnknownType records the mid of a structurally valid message this
-// build cannot interpret, when it can be routed to a known record, so a
-// resend never reprocesses it after an upgrade either.
-func journalUnknownType(msg *Message, frame *Frame, peer string, now time.Time) {
+// build cannot interpret, when it comes over Bison Relay from a member of a
+// known record, so a resend never reprocesses it after an upgrade either.
+func journalUnknownType(msg *Message, frame *Frame, fromUID, peer string, now time.Time, imported bool) {
+	if imported || fromUID == "" {
+		msigLog.Warnf("ignoring frame %s of unknown type %q from %s", frame.MID, msg.Type, peer)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	network, err := networkSeam(ctx)
@@ -155,7 +159,13 @@ func journalUnknownType(msg *Message, frame *Frame, peer string, now time.Time) 
 		id = msg.WalletID
 	}
 	if id != "" {
-		if store, rec := manager(network).Route(id, nil); rec != nil {
+		match := func(r *WalletRecord) bool {
+			if r.ManualTransport() {
+				return false
+			}
+			return r.peerByUID(fromUID) != nil || (r.Role == RoleCosigner && r.InitiatorUID == fromUID)
+		}
+		if store, rec := manager(network).Route(id, match); rec != nil {
 			if _, err := store.MarkProcessed(frame.MID, now); err != nil {
 				msigLog.Warnf("journal: %v", err)
 			}

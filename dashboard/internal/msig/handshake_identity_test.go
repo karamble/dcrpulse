@@ -268,3 +268,66 @@ func TestKeySetFingerprintResistsGrinding(t *testing.T) {
 		t.Fatalf("no repeat among the old 4-byte fingerprints; the grind is too small to show anything")
 	}
 }
+
+func TestUnknownTypeFramesRequireMembershipAndBoundProcessedMids(t *testing.T) {
+	hd := newHDHarness(t, "alice", "bob", "dave")
+	tempID := hd.createHD(t, 2, "alice", "bob")
+	hd.queue = nil
+
+	now := time.Now()
+	exp := now.Add(time.Hour)
+	rawPayload := []byte(fmt.Sprintf(`{"type":"future_v2_op","tempId":%q}`, tempID))
+
+	// 1. Non-member dave must not be able to pre-burn MIDs via journalUnknownType.
+	midOutsider, _ := NewID()
+	bodyOutsider, err := Encode(rawPayload, midOutsider, exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dave := hd.nodeByNick("dave")
+	hd.current = hd.nodeByNick("alice")
+	handleInbound(dave.uid, dave.nick, bodyOutsider, now)
+	if hd.store("alice").SeenMid(midOutsider) {
+		t.Fatalf("outsider unknown-type frame was journaled into ProcessedMids")
+	}
+
+	// 2. Round member bob's live unknown-type frame is journaled once.
+	midMember, _ := NewID()
+	bodyMember, err := Encode(rawPayload, midMember, exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := hd.nodeByNick("bob")
+	handleInbound(bob.uid, bob.nick, bodyMember, now)
+	if !hd.store("alice").SeenMid(midMember) {
+		t.Fatalf("member unknown-type frame was not journaled")
+	}
+
+	// 3. Imported unknown-type frames are not journaled.
+	midImported, _ := NewID()
+	bodyImported, err := Encode(rawPayload, midImported, exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handleImportedFrame(bob.uid, bob.nick, bodyImported, now)
+	if hd.store("alice").SeenMid(midImported) {
+		t.Fatalf("imported unknown-type frame was journaled")
+	}
+
+	// 4. Fresh ProcessedMids entries cannot grow unboundedly beyond 8192.
+	st := hd.store("alice")
+	st.mu.Lock()
+	for i := 0; i < 9000; i++ {
+		st.markProcessedLocked(fmt.Sprintf("fresh-mid-%06d", i), now.Add(time.Duration(i)*time.Second))
+	}
+	count := len(st.data.ProcessedMids)
+	_, oldestPresent := st.data.ProcessedMids["fresh-mid-000000"]
+	_, newestPresent := st.data.ProcessedMids["fresh-mid-008999"]
+	st.mu.Unlock()
+	if count > 8192 {
+		t.Fatalf("ProcessedMids grew to %d entries, want <= 8192", count)
+	}
+	if oldestPresent || !newestPresent {
+		t.Fatalf("ProcessedMids eviction broken: oldestPresent=%v newestPresent=%v", oldestPresent, newestPresent)
+	}
+}
