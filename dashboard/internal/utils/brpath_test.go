@@ -32,6 +32,12 @@ func TestSafeBRPath(t *testing.T) {
 		"goods/../../../app-data/dcrlnd/tls.cert", // traversal via segments
 		"..",                     // bare parent
 		"../secret.pdf",          // parent escape
+		".",                      // bare current directory
+		"./manual.pdf",           // leading dot segment
+		"goods/.",                // trailing dot segment
+		"goods/./manual.pdf",     // interior dot segment
+		"goods/",                 // trailing empty segment
+		"goods//manual.pdf",      // interior empty segment
 		"a\\b",                   // backslash segment
 		"a\x00b",                 // NUL
 		strings.Repeat("a", 256), // over the length cap
@@ -54,8 +60,14 @@ func TestSafeStoreMediaPath(t *testing.T) {
 	for _, p := range []string{
 		"index.tmpl",   // template, executed by the store
 		"index.tmp",    // template scratch
-		"INDEX.TMPL",   // case-insensitive
-		"index.tmpl. ", // trailing dot/space evasion
+		"INDEX.TMPL",         // case-insensitive
+		"index.tmpl. ",       // trailing dot/space evasion
+		"index.tmpl/.",       // dot-segment suffix evasion
+		"index.tmpl/",        // trailing-slash suffix evasion
+		"index.tmp/.",        // scratch dot-segment evasion
+		"INDEX.TMPL/.",       // case-insensitive dot-segment evasion
+		"dir.tmpl/cover.png", // interior .tmpl segment
+		"dir.tmp/cover.png",  // interior .tmp segment
 		"../secret.pdf",
 		"",
 	} {
