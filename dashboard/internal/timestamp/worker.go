@@ -71,6 +71,12 @@ func RefreshAnchors(ctx context.Context) {
 // is used by both the worker and the submit handler (immediate verify), so the
 // state mapping lives in one place.
 func ApplyResult(store *Store, digest string, res DigestResult) {
+	if res.State == StateAnchored {
+		if err := verifyAnchoredResult(digest, res); err != nil {
+			tstpLog.Warnf("worker: refusing unverified anchored result for %s: %v", digest, err)
+			return
+		}
+	}
 	err := store.Update(digest, func(r *Record) error {
 		switch res.State {
 		case StateAnchored:

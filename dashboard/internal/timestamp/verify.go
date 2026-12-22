@@ -34,6 +34,76 @@ type Validation struct {
 	Confirmations   int64  `json:"confirmations,omitempty"`
 	MerkleRoot      string `json:"merkleRoot,omitempty"`
 	Note            string `json:"note,omitempty"` // human note when a step blocks/fails
+	chainChecked    bool
+}
+
+// OfflineProofValid reports whether the proof's merkle path is well-formed,
+// includes Digest as a matched leaf, and hashes to MerkleRoot.
+func (v *Validation) OfflineProofValid() bool {
+	return v != nil && v.HasProof && v.MerklePathValid && v.DigestInTree && v.RootMatches
+}
+
+// CanApplyAnchored reports whether an anchored dcrtime result may promote a
+// stored record to terminal StatusAnchored: offline Merkle verification must
+// pass, and if dcrd fetched the anchor transaction, its OP_RETURN must match.
+func (v *Validation) CanApplyAnchored() bool {
+	if !v.OfflineProofValid() {
+		return false
+	}
+	if v.chainChecked && !v.AnchoredOnChain {
+		return false
+	}
+	return true
+}
+
+// verifyAnchoredResult checks that a StateAnchored dcrtime response carries a
+// non-zero 32-byte transaction hash and an authentication path proving digest
+// inclusion under res.MerkleRoot before a record transitions to StatusAnchored.
+func verifyAnchoredResult(digest string, res DigestResult) error {
+	txBytes, err := hex.DecodeString(strings.TrimSpace(res.TxID))
+	if err != nil || len(txBytes) != sha256.Size {
+		return errors.New("invalid anchor transaction hash")
+	}
+	nonZeroTx := false
+	for _, b := range txBytes {
+		if b != 0 {
+			nonZeroTx = true
+			break
+		}
+	}
+	if !nonZeroTx {
+		return errors.New("zero anchor transaction hash")
+	}
+	claimedRoot, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(res.MerkleRoot)))
+	if err != nil || len(claimedRoot) != sha256.Size {
+		return errors.New("invalid merkle root")
+	}
+	digestBytes, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(digest)))
+	if err != nil || len(digestBytes) != sha256.Size {
+		return errors.New("invalid digest")
+	}
+	if len(res.MerklePath) == 0 {
+		return errors.New("missing merkle path")
+	}
+	var br merkle.Branch
+	if err := json.Unmarshal(res.MerklePath, &br); err != nil {
+		return errors.New("invalid merkle path JSON")
+	}
+	root, matched, err := verifyAuthPath(&br)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(root[:], claimedRoot) {
+		return errors.New("computed merkle root does not match")
+	}
+	var wantLeaf [sha256.Size]byte
+	copy(wantLeaf[:], digestBytes)
+	for _, h := range matched {
+		if h == wantLeaf {
+			return nil
+		}
+	}
+	return errors.New("digest is not a matched leaf in merkle path")
 }
 
 // verifyAuthPath runs the upstream check, which indexes a malformed path
@@ -109,6 +179,7 @@ func ValidateProof(ctx context.Context, digest, merkleRoot string, merklePath js
 		v.Note = "Anchor transaction not found on this network: " + err.Error()
 		return v
 	}
+	v.chainChecked = true
 	v.BlockHeight = tx.BlockHeight
 	v.Confirmations = tx.Confirmations
 	if tx.BlockHeight > 0 {
