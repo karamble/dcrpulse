@@ -5,7 +5,9 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -141,3 +143,78 @@ func TestDecodeBRMCPSpend(t *testing.T) {
 		t.Errorf("garbage spend error = %v, want the parse spend prefix", err)
 	}
 }
+
+func TestRequestDisableBRMCPBridgeAndReconnectGate(t *testing.T) {
+	prevGet := brmcpGetSettings
+	prevApply := brmcpApplySettings
+	t.Cleanup(func() {
+		brmcpGetSettings = prevGet
+		brmcpApplySettings = prevApply
+		brMCPDisablePending.Store(false)
+		SetBRMCPPasswordAllowed(nil)
+	})
+
+	online := false
+	state := json.RawMessage(`{"enabled":true,"token_set":true,"mode":"auto","per_week_cap_atoms":777,"last_denied":{"ip":"9.9.9.9","at":"then"},"cert":{"pem":"x"}}`)
+	applies := 0
+	var lastApplied map[string]json.RawMessage
+
+	brmcpGetSettings = func(context.Context) (json.RawMessage, error) {
+		if !online {
+			return nil, errors.New("brclientd offline")
+		}
+		return state, nil
+	}
+	brmcpApplySettings = func(_ context.Context, body any) (json.RawMessage, error) {
+		applies++
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &lastApplied); err != nil {
+			t.Fatal(err)
+		}
+		state = json.RawMessage(`{"enabled":false,"token_set":true,"mode":"auto","per_week_cap_atoms":777}`)
+		return json.RawMessage(`{"enabled":false,"token":"discarded","token_set":true}`), nil
+	}
+
+	// Disabling while brclientd is offline leaves the pending revocation armed.
+	if err := RequestDisableBRMCPBridge(context.Background()); err == nil {
+		t.Fatal("expected error while brclientd is offline")
+	}
+	if !brMCPDisablePending.Load() {
+		t.Fatal("pending disable marker cleared on failed RPC")
+	}
+
+	// Once brclientd comes back while no app password is enabled, the gate
+	// disables the bridge, rotates its token, and preserves unknown fields.
+	online = true
+	SetBRMCPPasswordAllowed(func() bool { return false })
+	EnforceBRMCPPasswordGate(context.Background())
+
+	if applies != 1 {
+		t.Fatalf("applies = %d, want 1", applies)
+	}
+	if string(lastApplied["enabled"]) != "false" || string(lastApplied["recycle_token"]) != "true" {
+		t.Fatalf("applied = %s", lastApplied)
+	}
+	if string(lastApplied["per_week_cap_atoms"]) != "777" {
+		t.Fatalf("unknown field lost: %s", lastApplied)
+	}
+	if _, ok := lastApplied["last_denied"]; ok {
+		t.Fatal("reply-only last_denied posted back")
+	}
+	if _, ok := lastApplied["cert"]; ok {
+		t.Fatal("reply-only cert posted back")
+	}
+	if brMCPDisablePending.Load() {
+		t.Fatal("pending disable marker stayed set after successful disable")
+	}
+
+	// Subsequent gate checks on an already-disabled bridge make zero writes.
+	EnforceBRMCPPasswordGate(context.Background())
+	if applies != 1 {
+		t.Fatalf("applies after steady-state recheck = %d, want 1", applies)
+	}
+}
+

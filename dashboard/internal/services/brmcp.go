@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/decred/dcrd/dcrutil/v4"
 
@@ -178,4 +179,77 @@ func FetchBRMCPSpend(ctx context.Context) (types.BRMCPSpend, error) {
 		return types.BRMCPSpend{}, err
 	}
 	return DecodeBRMCPSpend(raw)
+}
+
+var (
+	brmcpGetSettings   = rpc.BrclientdMCPSettings
+	brmcpApplySettings = rpc.BrclientdMCPApplySettings
+
+	brMCPDisablePending  atomic.Bool
+	brmcpPasswordAllowed atomic.Pointer[func() bool]
+)
+
+// SetBRMCPPasswordAllowed registers the predicate reporting whether the
+// dashboard app-password gate permits BR-MCP to remain active (true while an
+// app password is enabled or the dashboard is locked on a failed config load).
+func SetBRMCPPasswordAllowed(fn func() bool) {
+	if fn == nil {
+		brmcpPasswordAllowed.Store(nil)
+		return
+	}
+	brmcpPasswordAllowed.Store(&fn)
+}
+
+// DisableBRMCPBridge turns brclientd's BR-MCP bridge off and rotates its bearer
+// token (discarding the new plaintext token) while preserving all other daemon
+// settings. When forceRotate is false and the bridge is already disabled, no
+// write is made.
+func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
+	current, err := brmcpGetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	var wire BRMCPSettingsWire
+	if err := json.Unmarshal(current, &wire); err != nil {
+		return fmt.Errorf("parse settings: %w", err)
+	}
+	if !wire.Enabled && (!forceRotate || (!wire.TokenSet && wire.Token == "")) {
+		brMCPDisablePending.Store(false)
+		return nil
+	}
+	merged := make(map[string]json.RawMessage)
+	if err := json.Unmarshal(current, &merged); err != nil {
+		return fmt.Errorf("parse settings: %w", err)
+	}
+	delete(merged, "last_denied")
+	delete(merged, "cert")
+	delete(merged, "token")
+	merged["enabled"] = json.RawMessage("false")
+	merged["recycle_token"] = json.RawMessage("true")
+	if _, err := brmcpApplySettings(ctx, merged); err != nil {
+		return err
+	}
+	brMCPDisablePending.Store(false)
+	return nil
+}
+
+// RequestDisableBRMCPBridge marks a password-disable revocation owed and
+// attempts to disable and rotate brclientd's BR-MCP bridge immediately. If
+// brclientd is temporarily unreachable, the pending marker remains set so
+// EnforceBRMCPPasswordGate completes the rotation on reconnect.
+func RequestDisableBRMCPBridge(ctx context.Context) error {
+	brMCPDisablePending.Store(true)
+	return DisableBRMCPBridge(ctx, true)
+}
+
+// EnforceBRMCPPasswordGate ensures brclientd's BR-MCP bridge cannot stay active
+// while no dashboard app password is enabled.
+func EnforceBRMCPPasswordGate(ctx context.Context) {
+	fnPtr := brmcpPasswordAllowed.Load()
+	if fnPtr == nil || (*fnPtr)() {
+		return
+	}
+	if err := DisableBRMCPBridge(ctx, brMCPDisablePending.Load()); err != nil {
+		brelLog.Warnf("enforce BR-MCP app-password gate: %v", err)
+	}
 }

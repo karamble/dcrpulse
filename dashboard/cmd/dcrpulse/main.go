@@ -204,6 +204,24 @@ func main() {
 	// Channels tab's open-channel form.
 	services.StartBrseederRefresh()
 
+	// Load the optional dashboard app-password gate (off unless configured)
+	// before starting brclientd notification streams so the BR-MCP bridge cannot
+	// remain active when no app password is enabled. An unreadable config locks
+	// the API rather than leaving it open.
+	if err := auth.Init(); err != nil {
+		dcrpLog.Errorf("dashboard locked: app-password config could not be loaded: %v", err)
+	}
+	services.SetBRMCPPasswordAllowed(func() bool {
+		return auth.Enabled() || auth.Locked()
+	})
+	if !auth.Enabled() && !auth.Locked() {
+		go func() {
+			gctx, cancel := context.WithTimeout(rootCtx, 10*time.Second)
+			defer cancel()
+			services.EnforceBRMCPPasswordGate(gctx)
+		}()
+	}
+
 	// Persistent WS subscriptions to brclientd for chat / KX / GC events.
 	services.StartBisonrelayStreams(rootCtx)
 	services.StartBrclientdNotifs(rootCtx)
@@ -217,12 +235,6 @@ func main() {
 	// Background poller that advances dcrtime timestamp records to "anchored" as
 	// the public dcrtime server commits their digests to the chain.
 	timestamp.StartWorker(rootCtx)
-
-	// Load the optional dashboard app-password gate (off unless configured). An
-	// unreadable config locks the API rather than leaving it open.
-	if err := auth.Init(); err != nil {
-		dcrpLog.Errorf("dashboard locked: app-password config could not be loaded: %v", err)
-	}
 
 	// Setup router
 	r := mux.NewRouter()

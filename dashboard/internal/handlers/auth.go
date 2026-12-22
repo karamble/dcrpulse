@@ -5,6 +5,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -13,13 +14,18 @@ import (
 
 	"dcrpulse/internal/auth"
 	"dcrpulse/internal/mcp"
+	"dcrpulse/internal/services"
 )
 
-// stopAgentSurface stops the agent surface and releases the wallet passphrases
-// its spend grants hold. A var so a test can watch that disabling the password
-// reaches it, without binding a port; mirrors rpc.SwapDcrlndClients, which
-// exists for the same reason.
-var stopAgentSurface = func() error { return mcp.SetEnabled(false) }
+// stopAgentSurface stops both agent surfaces (the in-process MCP listener and
+// brclientd's BR-MCP bridge) and releases/rotates the credentials they hold.
+// A var so a test can watch that disabling the password reaches it, without
+// binding a port; mirrors rpc.SwapDcrlndClients, which exists for the same reason.
+var stopAgentSurface = func() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return errors.Join(mcp.SetEnabled(false), services.RequestDisableBRMCPBridge(ctx))
+}
 
 // retryAfter sets the RFC 7231 header, rounded up so a client that waits
 // exactly that long is not refused again. Nothing else in the tree sets it;
