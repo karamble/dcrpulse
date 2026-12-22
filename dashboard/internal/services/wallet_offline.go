@@ -17,6 +17,7 @@ import (
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
+	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/wire"
 )
 
@@ -132,17 +133,57 @@ func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTx
 		return nil, err
 	}
 
+	const maxAtoms = int64(dcrutil.MaxAmount)
+	if len(decoded.Outputs) != len(tx.TxOut) {
+		return nil, fmt.Errorf("decoded output count (%d) does not match transaction (%d)", len(decoded.Outputs), len(tx.TxOut))
+	}
+
 	var inputsTotal, outputsTotal int64
-	feeKnown := true
-	for _, in := range decoded.Inputs {
-		if in.AmountIn <= 0 {
+	feeKnown := len(tx.TxIn) > 0 && len(decoded.Inputs) == len(tx.TxIn)
+	inputOverflow := false
+	for i, txIn := range tx.TxIn {
+		wireAmt := txIn.ValueIn
+		if i < len(decoded.Inputs) && decoded.Inputs[i].AmountIn != wireAmt {
 			feeKnown = false
 		}
-		inputsTotal += in.AmountIn
+		if rpc.WalletGrpcClient != nil {
+			_, _, verifiedAmt, perr := prevoutInfo(ctx, txIn.PreviousOutPoint.Hash, txIn.PreviousOutPoint.Index)
+			if perr != nil || verifiedAmt <= 0 || verifiedAmt > maxAtoms {
+				feeKnown = false
+			} else {
+				if wireAmt != verifiedAmt {
+					feeKnown = false
+				}
+				if !inputOverflow && inputsTotal <= maxAtoms-verifiedAmt {
+					inputsTotal += verifiedAmt
+				} else {
+					inputOverflow = true
+					feeKnown = false
+				}
+				continue
+			}
+		} else {
+			feeKnown = false
+		}
+		if wireAmt <= 0 || wireAmt > maxAtoms || inputOverflow || inputsTotal > maxAtoms-wireAmt {
+			inputOverflow = true
+			feeKnown = false
+		} else {
+			inputsTotal += wireAmt
+		}
+	}
+	if inputOverflow {
+		inputsTotal = 0
 	}
 
 	outputs := make([]types.SignedTxPreviewOutput, 0, len(decoded.Outputs))
-	for _, out := range decoded.Outputs {
+	for i, out := range decoded.Outputs {
+		if out.Value < 0 || out.Value > maxAtoms || tx.TxOut[i].Value != out.Value {
+			return nil, fmt.Errorf("output %d amount %d out of range", i, out.Value)
+		}
+		if outputsTotal > maxAtoms-out.Value {
+			return nil, fmt.Errorf("total output amount exceeds maximum Decred supply")
+		}
 		outputsTotal += out.Value
 		addr := ""
 		if len(out.Addresses) > 0 {

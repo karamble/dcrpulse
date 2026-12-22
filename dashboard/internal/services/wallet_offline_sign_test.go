@@ -331,3 +331,137 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
+	origW, origD := rpc.WalletGrpcClient, rpc.DecodeMessageClient
+	t.Cleanup(func() {
+		rpc.WalletGrpcClient = origW
+		rpc.DecodeMessageClient = origD
+	})
+
+	prevHash := chainhash.Hash{0x11, 0x22, 0x33}
+	serializeTx := func(t *testing.T, inVals []int64, outVals []int64) []byte {
+		t.Helper()
+		tx := wire.NewMsgTx()
+		for i, v := range inVals {
+			h := prevHash
+			h[31] = byte(i)
+			tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&h, 0, 0), v, []byte{0x51}))
+		}
+		for _, v := range outVals {
+			tx.AddTxOut(wire.NewTxOut(v, []byte{0x76, 0xa9, 0x01}))
+		}
+		b, err := tx.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	t.Run("int64 wraparound across witness ValueIn fields cannot spoof FeeKnown", func(t *testing.T) {
+		inVals := []int64{
+			6_148_914_691_236_517_300,
+			6_148_914_691_236_517_300,
+			6_148_914_691_236_617_116, // wraps mod 2^64 to +100_100
+		}
+		raw := serializeTx(t, inVals, []int64{100_000})
+		rpc.WalletGrpcClient = nil
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{
+				Inputs: []*pb.DecodedTransaction_Input{
+					{AmountIn: inVals[0]},
+					{AmountIn: inVals[1]},
+					{AmountIn: inVals[2]},
+				},
+				Outputs: []*pb.DecodedTransaction_Output{
+					{Index: 0, Value: 100_000, Addresses: []string{"DsDest"}},
+				},
+			},
+		}
+		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("PreviewSignedTransaction: %v", err)
+		}
+		if preview.FeeKnown {
+			t.Fatalf("wrapped int64 inputs reported FeeKnown=true with InputsTotalAtoms=%d FeeAtoms=%d",
+				preview.InputsTotalAtoms, preview.FeeAtoms)
+		}
+	})
+
+	t.Run("forged witness ValueIn disagreeing with wallet prevout clears FeeKnown", func(t *testing.T) {
+		h0 := prevHash
+		h0[31] = 0
+		tx := wire.NewMsgTx()
+		tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&h0, 0, 0), 100_500, []byte{0x51}))
+		tx.AddTxOut(wire.NewTxOut(100_000, []byte{0x76, 0xa9, 0x01}))
+		raw, err := tx.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rpc.WalletGrpcClient = &fakeOfflineWallet{
+			prevTx: &pb.GetTransactionResponse{
+				Transaction: &pb.TransactionDetails{
+					Credits: []*pb.TransactionDetails_Output{{
+						Index: 0, Amount: 500_000_000, Address: "DsIn0", OutputScript: []byte{0x76, 0xa9, 0x01},
+					}},
+				},
+			},
+		}
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{
+				Inputs:  []*pb.DecodedTransaction_Input{{AmountIn: 100_500}},
+				Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: 100_000, Addresses: []string{"DsDest"}}},
+			},
+		}
+		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("PreviewSignedTransaction: %v", err)
+		}
+		if preview.FeeKnown || preview.InputsTotalAtoms != 500_000_000 {
+			t.Fatalf("forged ValueIn accepted: FeeKnown=%v InputsTotalAtoms=%d FeeAtoms=%d",
+				preview.FeeKnown, preview.InputsTotalAtoms, preview.FeeAtoms)
+		}
+	})
+
+	t.Run("out-of-range output values are rejected", func(t *testing.T) {
+		for _, badOut := range []int64{-1, int64(dcrutil.MaxAmount) + 1} {
+			raw := serializeTx(t, []int64{100_000}, []int64{badOut})
+			rpc.WalletGrpcClient = nil
+			rpc.DecodeMessageClient = &fakeDecodeClient{
+				decoded: &pb.DecodedTransaction{
+					Inputs:  []*pb.DecodedTransaction_Input{{AmountIn: 100_000}},
+					Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: badOut}},
+				},
+			}
+			if _, err := PreviewSignedTransaction(context.Background(), raw); err == nil {
+				t.Fatalf("PreviewSignedTransaction accepted out-of-range output value %d", badOut)
+			}
+		}
+	})
+
+	t.Run("wallet-verified prevout matching ValueIn preserves FeeKnown", func(t *testing.T) {
+		raw := serializeTx(t, []int64{1_000_000}, []int64{990_000})
+		rpc.WalletGrpcClient = &fakeOfflineWallet{
+			prevTx: &pb.GetTransactionResponse{
+				Transaction: &pb.TransactionDetails{
+					Credits: []*pb.TransactionDetails_Output{{
+						Index: 0, Amount: 1_000_000, Address: "DsIn0", OutputScript: []byte{0x76, 0xa9, 0x01},
+					}},
+				},
+			},
+		}
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{
+				Inputs:  []*pb.DecodedTransaction_Input{{AmountIn: 1_000_000}},
+				Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: 990_000, Addresses: []string{"DsDest"}}},
+			},
+		}
+		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("PreviewSignedTransaction: %v", err)
+		}
+		if !preview.FeeKnown || preview.FeeAtoms != 10_000 || preview.InputsTotalAtoms != 1_000_000 {
+			t.Fatalf("valid preview = %+v, want FeeKnown=true FeeAtoms=10000", preview)
+		}
+	})
+}
