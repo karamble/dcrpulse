@@ -8,8 +8,11 @@
 package archive
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"dcrpulse/internal/politeia/verify"
 )
@@ -260,19 +263,40 @@ func Verify(p *Proposal, serverKey string) (Checked, error) {
 	return ck, nil
 }
 
-// textPresent requires the proposal text and metadata to be there to read.
+// textPresent requires the proposal text and metadata files to carry non-empty,
+// valid UTF-8 payloads (and valid JSON for votemetadata.json).
 func textPresent(rec verify.Record) error {
-	for _, name := range []string{"index.md", "proposalmetadata.json"} {
-		found := false
-		for _, f := range rec.Files {
-			if f.Name == name && f.Payload != "" {
-				found = true
-				break
-			}
+	haveIndex := false
+	haveProposalMeta := false
+	for _, f := range rec.Files {
+		if !textFiles[f.Name] {
+			continue
 		}
-		if !found {
-			return fmt.Errorf("%s missing", name)
+		if f.Payload == "" {
+			return fmt.Errorf("%s missing", f.Name)
 		}
+		raw, err := base64.StdEncoding.DecodeString(f.Payload)
+		if err != nil {
+			return fmt.Errorf("%s: payload is not base64", f.Name)
+		}
+		if !utf8.Valid(raw) {
+			return fmt.Errorf("%s: payload is not valid UTF-8", f.Name)
+		}
+		if f.Name == "votemetadata.json" && !json.Valid(raw) {
+			return errors.New("votemetadata.json: invalid JSON")
+		}
+		if f.Name == "index.md" {
+			haveIndex = true
+		}
+		if f.Name == "proposalmetadata.json" {
+			haveProposalMeta = true
+		}
+	}
+	if !haveIndex {
+		return errors.New("index.md missing")
+	}
+	if !haveProposalMeta {
+		return errors.New("proposalmetadata.json missing")
 	}
 	return nil
 }
