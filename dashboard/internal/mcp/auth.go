@@ -384,6 +384,7 @@ type ctxKey int
 const (
 	agentCtxKey ctxKey = iota
 	surfaceGatedCtxKey
+	remoteAddrCtxKey
 )
 
 func agentFromContext(ctx context.Context) (*agent, bool) {
