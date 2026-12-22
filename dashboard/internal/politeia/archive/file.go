@@ -16,6 +16,21 @@ import (
 // FileFormat names an exported archive.
 const FileFormat = "dcrpulse-politeia-archive"
 
+const (
+	// MaxImportBytes bounds the total size of an imported Politeia archive stream
+	// across HTTP and service callers so a single stream cannot exhaust memory.
+	MaxImportBytes = 128 << 20
+	// MaxImportProposals bounds the number of proposal entries an archive may
+	// carry so tiny invalid entries cannot amplify memory inside ImportResult.
+	MaxImportProposals = 50_000
+	// maxRecordedRefusals caps how many individual refusal reasons ImportResult
+	// retains in memory on a malformed or wrong-key import.
+	maxRecordedRefusals = 1_000
+)
+
+// ErrArchiveTooLarge reports an archive stream exceeding MaxImportBytes.
+var ErrArchiveTooLarge = errors.New("Politeia archive exceeds maximum size")
+
 // File is an exported archive. Its proposals are verified again on import;
 // nothing in the file is trusted.
 type File struct {
@@ -53,35 +68,60 @@ type Refusal struct {
 // newer import; one that fails is refused and the rest go on.
 func (s *Store) Import(r io.Reader) (ImportResult, error) {
 	var res ImportResult
-	dec := json.NewDecoder(r)
+	lr := &io.LimitedReader{R: r, N: MaxImportBytes + 1}
+	wrapErr := func(err error) error {
+		if lr.N <= 0 {
+			return ErrArchiveTooLarge
+		}
+		return err
+	}
+	dec := json.NewDecoder(lr)
 	if err := expectDelim(dec, '{'); err != nil {
-		return res, err
+		return res, wrapErr(err)
 	}
 	format := ""
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
-			return res, err
+			return res, wrapErr(err)
 		}
 		switch t {
 		case "format":
 			if err := dec.Decode(&format); err != nil {
-				return res, err
+				return res, wrapErr(err)
 			}
 			if format != FileFormat {
 				return res, errors.New("not a dcrpulse Politeia archive")
+			}
+		case "schemaVersion":
+			var sv int
+			if err := dec.Decode(&sv); err != nil {
+				return res, wrapErr(err)
+			}
+		case "serverKey":
+			var sk string
+			if err := dec.Decode(&sk); err != nil {
+				return res, wrapErr(err)
 			}
 		case "proposals":
 			if format == "" {
 				return res, errors.New("not a dcrpulse Politeia archive")
 			}
 			if err := expectDelim(dec, '['); err != nil {
-				return res, err
+				return res, wrapErr(err)
 			}
+			seenProposals := 0
 			for dec.More() {
+				seenProposals++
+				if seenProposals > MaxImportProposals {
+					return res, fmt.Errorf("Politeia archive exceeds %d proposals", MaxImportProposals)
+				}
 				var p Proposal
 				if err := dec.Decode(&p); err != nil {
-					return res, err
+					return res, wrapErr(err)
+				}
+				if lr.N <= 0 {
+					return res, ErrArchiveTooLarge
 				}
 				// The file's vote check and date are claims, not signatures.
 				p.Source = SourceImport
@@ -91,7 +131,9 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 				}
 				switch _, stored, err := s.put(&p, true); {
 				case err != nil:
-					res.Refused = append(res.Refused, Refusal{Token: p.Token(), Reason: err.Error()})
+					if len(res.Refused) < maxRecordedRefusals {
+						res.Refused = append(res.Refused, Refusal{Token: p.Token(), Reason: err.Error()})
+					}
 				case stored:
 					res.Imported++
 				default:
@@ -99,14 +141,17 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 				}
 			}
 			if err := expectDelim(dec, ']'); err != nil {
-				return res, err
+				return res, wrapErr(err)
 			}
 		default:
-			var skip json.RawMessage
-			if err := dec.Decode(&skip); err != nil {
-				return res, err
-			}
+			return res, fmt.Errorf("unexpected Politeia archive field %v", t)
 		}
+	}
+	if err := expectDelim(dec, '}'); err != nil {
+		return res, wrapErr(err)
+	}
+	if lr.N <= 0 {
+		return res, ErrArchiveTooLarge
 	}
 	if format == "" {
 		return res, errors.New("not a dcrpulse Politeia archive")

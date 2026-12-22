@@ -154,6 +154,7 @@ func TestImportRefusesOtherFiles(t *testing.T) {
 		"no format":         `{"proposals":[]}`,
 		"format after list": `{"proposals":[],"format":"dcrpulse-politeia-archive"}`,
 		"empty object":      `{}`,
+		"unknown field":     `{"format":"dcrpulse-politeia-archive","extra":"boom","proposals":[]}`,
 	} {
 		if _, err := s.Import(strings.NewReader(doc)); err == nil {
 			t.Errorf("%s: imported", name)

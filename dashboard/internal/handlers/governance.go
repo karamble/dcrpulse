@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"dcrpulse/internal/politeia/archive"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
 	"dcrpulse/internal/utils"
@@ -297,8 +298,14 @@ func ExportPoliteiaArchiveHandler(w http.ResponseWriter, r *http.Request) {
 // ImportPoliteiaArchiveHandler stores the proposals of an exported archive
 // that verify; each one that does not is listed with its reason.
 func ImportPoliteiaArchiveHandler(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, archive.MaxImportBytes)
 	res, err := services.ImportPoliteiaArchive(r.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) || errors.Is(err, archive.ErrArchiveTooLarge) {
+			http.Error(w, "Politeia archive exceeds maximum upload size", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, fmt.Sprintf("import stopped after %d proposals: %v", res.Imported, err), http.StatusBadRequest)
 		return
 	}
