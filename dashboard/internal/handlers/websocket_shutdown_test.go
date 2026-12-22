@@ -23,11 +23,13 @@ func TestShutdownClosesOpenWebSockets(t *testing.T) {
 	t.Cleanup(func() { socketsClosing.Store(false) })
 	returned := make(chan struct{})
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Deferred first: an upgrade that completes after the shutdown sweep
+		// began is closed by upgradeWS itself and never reaches the read loop.
+		defer close(returned)
 		conn, ok := upgradeWS(w, r, slog.Disabled, "test", wsBrowserMsgLimit)
 		if !ok {
 			return
 		}
-		defer close(returned)
 		defer conn.Close()
 		for {
 			if _, _, err := conn.ReadMessage(); err != nil {
