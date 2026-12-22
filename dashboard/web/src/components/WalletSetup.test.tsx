@@ -5,13 +5,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WalletSetup } from './WalletSetup';
-import { createNamedWallet, generateSeed, listWallets } from '../services/api';
+import { createNamedWallet, generateSeed, listWallets, parseAccountExport } from '../services/api';
 
 vi.mock('../services/api', () => ({
   generateSeed: vi.fn(),
   createNamedWallet: vi.fn(),
   importXpub: vi.fn(),
   listWallets: vi.fn(),
+  parseAccountExport: vi.fn(),
 }));
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -73,5 +74,39 @@ describe('watch-only create failure', () => {
     expect(await screen.findByText('bad xpub')).toBeTruthy();
     expect((screen.getByPlaceholderText('Enter public passphrase (optional)') as HTMLInputElement).value).toBe(PUB_PASS);
     expect((screen.getByPlaceholderText('Confirm public passphrase') as HTMLInputElement).value).toBe(PUB_PASS);
+  });
+
+  it('clears the auto-filled non-zero device dpub when all SD-card accounts are unchecked', async () => {
+    const dpub0 = 'dpub0' + 'a'.repeat(100);
+    const dpub1 = 'dpub1' + 'b'.repeat(100);
+    vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
+    vi.mocked(parseAccountExport).mockResolvedValue([
+      { account: 0, name: 'default', dpub: dpub0, fp: '11223344' },
+      { account: 1, name: 'savings', dpub: dpub1, fp: '11223344' },
+    ] as never);
+
+    const { container } = render(<WalletSetup />);
+    fireEvent.click(await screen.findByRole('button', { name: /Watch-only wallet/ }));
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const fakeFile = {
+      name: 'accounts.dcr',
+      arrayBuffer: async () => new Uint8Array([123, 125]).buffer,
+    } as unknown as File;
+    fireEvent.change(fileInput, { target: { files: [fakeFile] } });
+
+    const boxes = (await screen.findAllByRole('checkbox')) as HTMLInputElement[];
+    expect(boxes).toHaveLength(2);
+    const textarea = screen.getByPlaceholderText('dpub...') as HTMLTextAreaElement;
+    expect(textarea.value).toBe(dpub0);
+
+    // Uncheck account 0 (leaving account 1), then uncheck account 1.
+    fireEvent.click(boxes[0]);
+    expect(textarea.value).toBe(dpub1);
+    fireEvent.click(boxes[1]);
+
+    expect(textarea.value).toBe('');
+    expect((screen.getByRole('button', { name: 'Create Watch-only Wallet' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(createNamedWallet).not.toHaveBeenCalled();
   });
 });
