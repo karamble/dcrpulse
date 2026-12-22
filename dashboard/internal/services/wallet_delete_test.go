@@ -5,10 +5,19 @@
 package services
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"dcrpulse/internal/rpc"
+
+	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
+	"google.golang.org/grpc"
 )
 
 // A wallet's Lightning node, Bison Relay identity and DEX profile are filed
@@ -141,3 +150,87 @@ func TestDeleteRemovesTheWalletLast(t *testing.T) {
 		t.Errorf("no removal marker: %v", err)
 	}
 }
+
+type blockingLoaderClient struct {
+	pb.WalletLoaderServiceClient
+	inFlight    atomic.Int32
+	maxInFlight atomic.Int32
+	entered     chan struct{}
+	release     chan struct{}
+}
+
+func (b *blockingLoaderClient) CloseWallet(ctx context.Context, _ *pb.CloseWalletRequest, _ ...grpc.CallOption) (*pb.CloseWalletResponse, error) {
+	cur := b.inFlight.Add(1)
+	for {
+		prev := b.maxInFlight.Load()
+		if cur <= prev || b.maxInFlight.CompareAndSwap(prev, cur) {
+			break
+		}
+	}
+	defer b.inFlight.Add(-1)
+	select {
+	case b.entered <- struct{}{}:
+	default:
+	}
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &pb.CloseWalletResponse{}, nil
+}
+
+func TestWalletLifecycleSerializationAndPauseSyncRefCount(t *testing.T) {
+	t.Run("pause_sync_refcount", func(t *testing.T) {
+		for SyncPaused() {
+			ResumeSync()
+		}
+		t.Cleanup(func() {
+			for SyncPaused() {
+				ResumeSync()
+			}
+		})
+		PauseSync()
+		PauseSync()
+		ResumeSync()
+		if !SyncPaused() {
+			t.Fatal("SyncPaused() = false after inner ResumeSync while outer PauseSync is still active")
+		}
+		ResumeSync()
+		if SyncPaused() {
+			t.Fatal("SyncPaused() = true after final ResumeSync")
+		}
+	})
+
+	t.Run("concurrent_lifecycle_calls_serialize", func(t *testing.T) {
+		withHooks(t, "alpha")
+		withDexOrders(t, 0, nil)
+		fake := &blockingLoaderClient{
+			entered: make(chan struct{}, 2),
+			release: make(chan struct{}),
+		}
+		prevLoader := rpc.WalletLoaderClient
+		rpc.WalletLoaderClient = fake
+		t.Cleanup(func() { rpc.WalletLoaderClient = prevLoader })
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = CloseActiveWallet(context.Background())
+		}()
+		<-fake.entered
+		go func() {
+			defer wg.Done()
+			_ = CloseActiveWallet(context.Background())
+		}()
+		time.Sleep(30 * time.Millisecond)
+		close(fake.release)
+		wg.Wait()
+
+		if got := fake.maxInFlight.Load(); got > 1 {
+			t.Fatalf("concurrent CloseActiveWallet calls overlapped inside CloseWallet (maxInFlight=%d, want 1)", got)
+		}
+	})
+}
+

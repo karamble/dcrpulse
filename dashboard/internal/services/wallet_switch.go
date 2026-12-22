@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"dcrpulse/internal/alerts"
@@ -21,6 +22,11 @@ import (
 )
 
 var walletNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// walletLifecycleMu serializes wallet switch, close, create, delete, and
+// chain-mode restart transitions so supervisor pointer updates, filesystem
+// removals, and gRPC client reconnections never interleave.
+var walletLifecycleMu sync.Mutex
 
 // ValidateWalletName enforces a safe, filesystem-friendly wallet name. The
 // "imported" name is reserved by dcrwallet for its private-key bucket.
@@ -41,6 +47,8 @@ func SwitchWallet(ctx context.Context, name, publicPass string) error {
 	if err := ValidateWalletName(name); err != nil {
 		return err
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	// Refused before any lookup so a busy wallet reports the worker holding it
 	// rather than whichever daemon call fails first. Re-selecting the active
 	// wallet only reloads it, so it is exempt: the workers already belong to it.
@@ -128,6 +136,8 @@ func reconnectStackServices(ctx context.Context, name string) {
 // CloseActiveWallet closes the current wallet and idles the supervisor so the UI
 // returns to the wallet list.
 func CloseActiveWallet(ctx context.Context) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	if err := walletSwitchGuard(); err != nil {
 		return err
 	}
@@ -153,6 +163,8 @@ func CloseActiveWallet(ctx context.Context) error {
 // switching the daemon to its appdata first, then running the standard
 // create/restore flow.
 func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass []byte, seedHex string, discoverAccounts bool) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	network, err := newWalletSlot(ctx, name)
 	if err != nil {
 		return err
@@ -179,6 +191,8 @@ func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass
 // for the wallet's default account 0, so offline signing derives against the
 // right account even when the wallet was created from a non-zero device account.
 func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub string, accountIndex *uint32) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	network, err := newWalletSlot(ctx, name)
 	if err != nil {
 		return err
@@ -369,6 +383,8 @@ func DeleteWallet(ctx context.Context, name string) error {
 	if name == config.DefaultWalletName {
 		return fmt.Errorf("the default wallet cannot be deleted")
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	if name == ActiveWalletName() {
 		return fmt.Errorf("close the wallet before deleting it")
 	}

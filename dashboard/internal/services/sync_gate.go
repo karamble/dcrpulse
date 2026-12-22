@@ -16,16 +16,17 @@ import (
 // against the relaunching daemon and the post-switch OpenWallet. Mirrors the
 // restoreDiscoveryActive gate used during a seed restore.
 var (
-	switchInProgress atomic.Bool
+	switchInProgress atomic.Int32
 
 	syncCancelMu sync.Mutex
 	syncCancelFn context.CancelFunc
 )
 
 // PauseSync marks a wallet switch as owning the RpcSync slot and cancels any
-// in-flight sync stream so the supervisor parks promptly.
+// in-flight sync stream so the supervisor parks promptly. Reference-counted so
+// nested or overlapping pause holders do not release the gate early.
 func PauseSync() {
-	switchInProgress.Store(true)
+	switchInProgress.Add(1)
 	syncCancelMu.Lock()
 	if syncCancelFn != nil {
 		syncCancelFn()
@@ -33,11 +34,22 @@ func PauseSync() {
 	syncCancelMu.Unlock()
 }
 
-// ResumeSync releases the slot so the supervisor reconnects RpcSync.
-func ResumeSync() { switchInProgress.Store(false) }
+// ResumeSync releases one PauseSync hold so the supervisor reconnects RpcSync
+// once the last holder finishes.
+func ResumeSync() {
+	for {
+		cur := switchInProgress.Load()
+		if cur <= 0 {
+			return
+		}
+		if switchInProgress.CompareAndSwap(cur, cur-1) {
+			return
+		}
+	}
+}
 
 // SyncPaused reports whether a wallet switch currently owns the slot.
-func SyncPaused() bool { return switchInProgress.Load() }
+func SyncPaused() bool { return switchInProgress.Load() > 0 }
 
 // RegisterSyncCancel stores the cancel for the current RpcSync attempt so a
 // switch can interrupt the otherwise-blocking stream.
