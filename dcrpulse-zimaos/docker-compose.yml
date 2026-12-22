@@ -300,8 +300,30 @@ services:
             en_US: Extra host names the dashboard answers to, comma separated, for example zimaos.lan. IP addresses and .local names work without it.
     volumes:
       - type: bind
-        source: /DATA/AppData/$AppID
-        target: /app-data
+        source: /DATA/AppData/$AppID/control
+        target: /app-data/control
+      - type: bind
+        source: /DATA/AppData/$AppID/dcrwallet
+        target: /app-data/dcrwallet
+      - type: bind
+        source: /DATA/AppData/$AppID/dcrlnd
+        target: /app-data/dcrlnd
+      - type: bind
+        source: /DATA/AppData/$AppID/dcrd
+        target: /app-data/dcrd
+        read_only: true
+      - type: bind
+        source: /DATA/AppData/$AppID/brclientd
+        target: /app-data/brclientd
+        read_only: true
+      - type: bind
+        source: /DATA/AppData/$AppID/dcrdex
+        target: /app-data/dcrdex
+        read_only: true
+      - type: bind
+        source: /DATA/AppData/$AppID/tor
+        target: /app-data/tor
+        read_only: true
       - type: bind
         source: /DATA/AppData/$AppID/dashboard
         target: /dashboard-data

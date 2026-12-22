@@ -59,6 +59,11 @@ build_tor_args() {
     # from --externalip is, keeping the clearnet address private.
     if [ "$(tor_field lnOnion false)" = "true" ] && [ -f /app-data/tor/dcrlnd-hs/hostname ]; then
         host=$(cat /app-data/tor/dcrlnd-hs/hostname 2>/dev/null)
+        case "${host}" in
+            *[!a-z2-7.]* | .* | *..* | ".onion") host="" ;;
+            *.onion) ;;
+            *) host="" ;;
+        esac
         [ -n "${host}" ] && LISTEN_ARGS="--listen=0.0.0.0:9735 --externalip=${host}:9735"
     fi
 }

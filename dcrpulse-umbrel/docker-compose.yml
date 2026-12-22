@@ -160,7 +160,13 @@ services:
     restart: on-failure
     stop_grace_period: 90s
     volumes:
-      - ${APP_DATA_DIR}/data:/app-data
+      - ${APP_DATA_DIR}/data/control:/app-data/control
+      - ${APP_DATA_DIR}/data/dcrwallet:/app-data/dcrwallet
+      - ${APP_DATA_DIR}/data/dcrlnd:/app-data/dcrlnd
+      - ${APP_DATA_DIR}/data/dcrd:/app-data/dcrd:ro
+      - ${APP_DATA_DIR}/data/brclientd:/app-data/brclientd:ro
+      - ${APP_DATA_DIR}/data/dcrdex:/app-data/dcrdex:ro
+      - ${APP_DATA_DIR}/data/tor:/app-data/tor:ro
       - ${APP_DATA_DIR}/data/dashboard:/dashboard-data
     ports:
       # The agents MCP server, beside the app proxy: MCP clients present a
