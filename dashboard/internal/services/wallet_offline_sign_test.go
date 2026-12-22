@@ -464,4 +464,51 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 			t.Fatalf("valid preview = %+v, want FeeKnown=true FeeAtoms=10000", preview)
 		}
 	})
+
+	t.Run("change classification rejects multi-address, script, external, and uninvolved-account outputs", func(t *testing.T) {
+		raw := serializeTx(t, []int64{1_000_000}, []int64{200_000, 200_000, 200_000, 200_000, 190_000})
+		rpc.WalletGrpcClient = &fakeOfflineWallet{
+			prevTx: &pb.GetTransactionResponse{
+				Transaction: &pb.TransactionDetails{
+					Credits: []*pb.TransactionDetails_Output{{
+						Index: 0, Amount: 1_000_000, Address: "DsIn0", OutputScript: []byte{0x76, 0xa9, 0x01},
+					}},
+				},
+			},
+			validate: map[string]*pb.ValidateAddressResponse{
+				"DsIn0":        {IsValid: true, IsMine: true, AccountNumber: 0},
+				"DsMineInt0":   {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true, IsScript: false},
+				"DsMineExt0":   {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: false, IsScript: false},
+				"DcMineScript": {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true, IsScript: true},
+				"DsOtherInt1":  {IsValid: true, IsMine: true, AccountNumber: 1, IsInternal: true, IsScript: false},
+			},
+		}
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{
+				Inputs: []*pb.DecodedTransaction_Input{{AmountIn: 1_000_000}},
+				Outputs: []*pb.DecodedTransaction_Output{
+					{Index: 0, Value: 200_000, Addresses: []string{"DsMineInt0", "DsAttacker"}},
+					{Index: 1, Value: 200_000, Addresses: []string{"DcMineScript"}},
+					{Index: 2, Value: 200_000, Addresses: []string{"DsMineExt0"}},
+					{Index: 3, Value: 200_000, Addresses: []string{"DsOtherInt1"}},
+					{Index: 4, Value: 190_000, Addresses: []string{"DsMineInt0"}},
+				},
+			},
+		}
+		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		if err != nil {
+			t.Fatalf("PreviewSignedTransaction: %v", err)
+		}
+		if len(preview.Outputs[0].Addresses) != 2 || preview.Outputs[0].IsChange || preview.Outputs[0].IsMine {
+			t.Fatalf("multi-address output classified as own/change: %+v", preview.Outputs[0])
+		}
+		for idx := 1; idx <= 3; idx++ {
+			if preview.Outputs[idx].IsChange {
+				t.Fatalf("output %d unexpectedly marked IsChange=true: %+v", idx, preview.Outputs[idx])
+			}
+		}
+		if !preview.Outputs[4].IsChange {
+			t.Fatalf("true internal source-account change output not marked IsChange=true: %+v", preview.Outputs[4])
+		}
+	})
 }

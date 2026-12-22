@@ -141,16 +141,22 @@ func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTx
 	var inputsTotal, outputsTotal int64
 	feeKnown := len(tx.TxIn) > 0 && len(decoded.Inputs) == len(tx.TxIn)
 	inputOverflow := false
+	inputAccounts := make(map[uint32]bool)
 	for i, txIn := range tx.TxIn {
 		wireAmt := txIn.ValueIn
 		if i < len(decoded.Inputs) && decoded.Inputs[i].AmountIn != wireAmt {
 			feeKnown = false
 		}
 		if rpc.WalletGrpcClient != nil {
-			_, _, verifiedAmt, perr := prevoutInfo(ctx, txIn.PreviousOutPoint.Hash, txIn.PreviousOutPoint.Index)
+			_, inAddr, verifiedAmt, perr := prevoutInfo(ctx, txIn.PreviousOutPoint.Hash, txIn.PreviousOutPoint.Index)
 			if perr != nil || verifiedAmt <= 0 || verifiedAmt > maxAtoms {
 				feeKnown = false
 			} else {
+				if inAddr != "" {
+					if va, verr := ValidateAddress(ctx, inAddr); verr == nil && va.IsMine {
+						inputAccounts[va.AccountNumber] = true
+					}
+				}
 				if wireAmt != verifiedAmt {
 					feeKnown = false
 				}
@@ -185,22 +191,28 @@ func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTx
 			return nil, fmt.Errorf("total output amount exceeds maximum Decred supply")
 		}
 		outputsTotal += out.Value
+		addrs := append([]string(nil), out.Addresses...)
 		addr := ""
-		if len(out.Addresses) > 0 {
-			addr = out.Addresses[0]
-		}
 		mine := false
-		if addr != "" {
+		isChange := false
+		if len(addrs) == 1 && addrs[0] != "" {
+			addr = addrs[0]
 			if v, verr := ValidateAddress(ctx, addr); verr == nil {
 				mine = v.IsMine
+				const importedSingleKeyAcct = uint32(1<<31 - 1)
+				isChange = v.IsMine && !v.IsScript && v.IsInternal &&
+					v.AccountNumber != importedSingleKeyAcct &&
+					(len(inputAccounts) == 0 || inputAccounts[v.AccountNumber])
 			}
 		}
 		outputs = append(outputs, types.SignedTxPreviewOutput{
 			Index:       out.Index,
 			Address:     addr,
+			Addresses:   addrs,
 			AmountAtoms: out.Value,
 			ScriptClass: out.ScriptClass.String(),
 			IsMine:      mine,
+			IsChange:    isChange,
 		})
 	}
 
