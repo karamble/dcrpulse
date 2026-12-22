@@ -78,7 +78,7 @@ func inboundSpend(ctx context.Context, m *Manager, msg *Message, frame *Frame, f
 func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNick string) {
 	expired := msg.Reason == EndedExpired
 	_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
-	if !ok {
+	if !ok || endedMarker(prop) {
 		recordEnded(store, rec, msg.TxID, expired, fromUID, fromNick)
 		return
 	}
@@ -116,40 +116,137 @@ func inboundAbort(store *Store, rec *WalletRecord, msg *Message, fromUID, fromNi
 	}
 }
 
-// maxEndedMarkers bounds how many ended requests a wallet remembers without
-// ever having held them; the oldest go first.
+// maxEndedMarkers bounds how many ended requests a wallet remembers per
+// reporting member without ever having held them; the oldest go first.
 const maxEndedMarkers = 200
 
+func ensureMarkerReporters(p *Proposal) {
+	if p.EndedBy == nil {
+		p.EndedBy = make(map[string]int64, 1)
+		if p.FromUID != "" {
+			p.EndedBy[p.FromUID] = p.CreatedAt * int64(time.Second)
+		}
+	}
+}
+
+func markerTimestamp(p *Proposal, uid string) (int64, bool) {
+	if len(p.EndedBy) > 0 {
+		ts, ok := p.EndedBy[uid]
+		return ts, ok
+	}
+	if p.FromUID == uid {
+		return p.CreatedAt * int64(time.Second), true
+	}
+	return 0, false
+}
+
+func evictPeerEndedMarkers(r *WalletRecord, fromUID string) {
+	type entry struct {
+		p  *Proposal
+		ts int64
+	}
+	var markers []entry
+	for _, p := range r.Proposals {
+		if !endedMarker(p) {
+			continue
+		}
+		if ts, ok := markerTimestamp(p, fromUID); ok {
+			markers = append(markers, entry{p: p, ts: ts})
+		}
+	}
+	if len(markers) < maxEndedMarkers {
+		return
+	}
+	sort.Slice(markers, func(i, j int) bool {
+		if markers[i].ts != markers[j].ts {
+			return markers[i].ts < markers[j].ts
+		}
+		return markers[i].p.TxID < markers[j].p.TxID
+	})
+	for _, m := range markers[:len(markers)-maxEndedMarkers+1] {
+		ensureMarkerReporters(m.p)
+		delete(m.p.EndedBy, fromUID)
+		if len(m.p.EndedBy) == 0 {
+			delete(r.Proposals, m.p.TxID)
+			continue
+		}
+		if m.p.FromUID == fromUID {
+			for remUID := range m.p.EndedBy {
+				m.p.FromUID = remUID
+				if rp := r.peerByUID(remUID); rp != nil {
+					m.p.FromNick = rp.Nick
+				}
+				break
+			}
+		}
+	}
+}
+
+// markerBlocksRequest reports whether an endedMarker came from the sender of
+// the incoming request or from a member whose cryptographic signature is
+// present on the incoming transaction.
+func markerBlocksRequest(r *WalletRecord, p *Proposal, senderUID string, signers map[string]bool) bool {
+	checkUID := func(uid string) bool {
+		if uid == "" {
+			return false
+		}
+		if uid == senderUID {
+			return true
+		}
+		if signers != nil && r != nil {
+			if kp := r.peerByUID(uid); kp != nil && kp.Xpub != "" && signers[kp.Xpub] {
+				return true
+			}
+		}
+		return false
+	}
+	if len(p.EndedBy) > 0 {
+		for uid := range p.EndedBy {
+			if checkUID(uid) {
+				return true
+			}
+		}
+		return false
+	}
+	return checkUID(p.FromUID)
+}
+
 // recordEnded keeps a marker for a payment request this node never held, so
-// a later request for that exact transaction is refused as already settled.
+// a later request for that exact transaction is refused as already settled
+// when sent by the reporter or carrying the reporter's signature.
 func recordEnded(store *Store, rec *WalletRecord, txid string, expired bool, fromUID, fromNick string) {
 	status := ProposalAborted
 	if expired {
 		status = ProposalExpired
 	}
 	now := time.Now().Unix()
+	nowNano := time.Now().UnixNano()
 	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
 		if r.Proposals == nil {
 			r.Proposals = make(map[string]*Proposal)
 		}
-		if _, ok := r.Proposals[txid]; ok {
-			return fmt.Errorf("already known")
-		}
-		var markers []*Proposal
-		for _, p := range r.Proposals {
-			if endedMarker(p) {
-				markers = append(markers, p)
+		if existing, ok := r.Proposals[txid]; ok {
+			if !endedMarker(existing) {
+				return fmt.Errorf("already known")
 			}
-		}
-		if len(markers) >= maxEndedMarkers {
-			sort.Slice(markers, func(i, j int) bool { return markers[i].CreatedAt < markers[j].CreatedAt })
-			for _, p := range markers[:len(markers)-maxEndedMarkers+1] {
-				delete(r.Proposals, p.TxID)
+			if _, dup := markerTimestamp(existing, fromUID); dup {
+				return fmt.Errorf("already known")
 			}
+			evictPeerEndedMarkers(r, fromUID)
+			ensureMarkerReporters(existing)
+			existing.EndedBy[fromUID] = nowNano
+			if expired {
+				existing.Status = ProposalExpired
+			}
+			existing.UpdatedAt = now
+			return nil
 		}
+		evictPeerEndedMarkers(r, fromUID)
 		r.Proposals[txid] = &Proposal{
 			TxID: txid, Role: RoleCosigner, Status: status, NoticeOnly: true,
-			FromUID: fromUID, FromNick: fromNick, Reason: "ended, as " + fromNick + " reported",
+			FromUID: fromUID, FromNick: fromNick,
+			EndedBy: map[string]int64{fromUID: nowNano},
+			Reason:  "ended, as " + fromNick + " reported",
 			CreatedAt: now, UpdatedAt: now,
 		}
 		return nil
@@ -200,14 +297,21 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 	// coming back, and taking it would hand the payment's identity - who is
 	// relaying it, who to answer, and the queue itself - to whoever sent it.
 	if _, known, ok := store.Proposal(rec.TempID, msg.TxID); ok {
-		// One this node already settled is answered at once, so the
-		// proposer's relay moves on instead of waiting out the window.
-		if known.Terminal() {
-			autoDecline("this payment was already settled here")
+		if endedMarker(known) {
+			if markerBlocksRequest(rec, known, fromUID, nil) {
+				autoDecline("this payment was already settled here")
+				return
+			}
+		} else {
+			// One this node already settled is answered at once, so the
+			// proposer's relay moves on instead of waiting out the window.
+			if known.Terminal() {
+				autoDecline("this payment was already settled here")
+				return
+			}
+			msigLog.Warnf("payment request %s for %q is already known; leaving it as it stands", msg.TxID[:12], rec.Label)
 			return
 		}
-		msigLog.Warnf("payment request %s for %q is already known; leaving it as it stands", msg.TxID[:12], rec.Label)
-		return
 	}
 	// Refuse anything spending outputs a local proposal already claims.
 	for _, in := range tx.TxIn {
@@ -271,6 +375,10 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		autoDecline("the payment request is not signed by its sender")
 		return
 	}
+	if curRec, known, ok := store.Proposal(rec.TempID, msg.TxID); ok && endedMarker(known) && markerBlocksRequest(curRec, known, fromUID, signers) {
+		autoDecline("this payment was already settled here")
+		return
+	}
 	prop := &Proposal{
 		TxID: msg.TxID, Role: RoleCosigner, Status: ProposalIncoming,
 		RawTx: msg.RawTx, SigCount: len(signers), SignedBy: signers,
@@ -282,10 +390,16 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		autoDecline(err.Error())
 		return
 	}
-	err = store.UpdateProposal(rec.TempID, msg.TxID, true, func(_ *WalletRecord, p *Proposal) error {
-		// Only a proposal this call just minted has no role yet, so this is
-		// the check above again, re-run under the lock.
-		if p.Role != "" {
+	settled := false
+	err = store.UpdateProposal(rec.TempID, msg.TxID, true, func(r *WalletRecord, p *Proposal) error {
+		// Only a proposal this call just minted (or an unverified endedMarker
+		// from a peer who did not sign tx) may be written here.
+		if endedMarker(p) {
+			if markerBlocksRequest(r, p, fromUID, signers) {
+				settled = true
+				return fmt.Errorf("already settled")
+			}
+		} else if p.Role != "" {
 			return fmt.Errorf("already known")
 		}
 		*p = *prop
@@ -293,6 +407,9 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		return nil
 	})
 	if err != nil {
+		if settled {
+			autoDecline("this payment was already settled here")
+		}
 		return
 	}
 	msigLog.Infof("payment request %s received for %q from %s", msg.TxID[:12], rec.Label, fromNick)

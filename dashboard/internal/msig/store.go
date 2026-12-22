@@ -223,6 +223,7 @@ type Proposal struct {
 	HopTTLSecs int64            `json:"hopTtlSecs,omitempty"`
 	FromUID    string           `json:"fromUid,omitempty"`
 	FromNick   string           `json:"fromNick,omitempty"`
+	EndedBy    map[string]int64 `json:"endedBy,omitempty"`
 	CreatedAt  int64            `json:"createdAt"`
 	UpdatedAt  int64            `json:"updatedAt"`
 
@@ -528,6 +529,12 @@ func cloneProposal(p *Proposal) *Proposal {
 		c.SignedBy = make(map[string]bool, len(p.SignedBy))
 		for k, v := range p.SignedBy {
 			c.SignedBy[k] = v
+		}
+	}
+	if p.EndedBy != nil {
+		c.EndedBy = make(map[string]int64, len(p.EndedBy))
+		for k, v := range p.EndedBy {
+			c.EndedBy[k] = v
 		}
 	}
 	return &c
