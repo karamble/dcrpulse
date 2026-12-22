@@ -9,6 +9,7 @@ import (
 
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -116,7 +117,7 @@ func ExportBackupCard(ctx context.Context, id string) (*BackupCard, error) {
 			return nil, err
 		}
 	}
-	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions = nil, nil, nil
+	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions, rec.PendingRescan = nil, nil, nil, nil
 	rec.BackupExportedAt = 0
 	return &BackupCard{
 		CardVersion:      backupCardVersion,
@@ -184,7 +185,7 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 		return nil, fmt.Errorf("the backup file is malformed: %v", err)
 	}
 	// In-flight state belongs to the wallet the card was taken from.
-	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions = nil, nil, nil
+	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions, rec.PendingRescan = nil, nil, nil, nil
 	// Recompute the wallet id rather than trusting the card.
 	derived, err := WalletIDForRoster(rec.M, rec.Xpubs, params)
 	if err != nil {
@@ -217,6 +218,9 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 		return nil, err
 	}
 	if _, exists := store.Wallet(rec.Address); exists {
+		return nil, fmt.Errorf("this shared wallet is already restored here")
+	}
+	if _, exists := store.Wallet(rec.TempID); exists {
 		return nil, fmt.Errorf("this shared wallet is already restored here")
 	}
 	account, err := locateAccountByXpub(ctx, rec.OwnHD.Xpub)
@@ -282,14 +286,27 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	if err := store.PutWallet(restored); err != nil {
 		return nil, err
 	}
-	scanFrom := restored.CreatedHeight - 1
-	if scanFrom < 0 {
+	scanFrom := int64(0)
+	if restored.CreatedHeight > 1 {
+		scanFrom = restored.CreatedHeight - 1
+	}
+	if tip, terr := tipHeightSeam(ctx); terr == nil && tip >= 0 && restored.CreatedHeight > tip {
 		scanFrom = 0
 	}
 	requestRescan(store, restored.TempID, scanFrom)
 	out, _ := store.Wallet(restored.TempID)
 	return out, nil
 }
+
+const (
+	// maxRestoreCursor bounds the unauthenticated cursor hints a backup card
+	// may request during initial script import; deeper usage on chain is walked
+	// gap-by-gap by discoverUsage after the restore rescan settles.
+	maxRestoreCursor = 16_384
+	// maxRestoreChangeSlack bounds how far Int.Next may lead Int.LastUsed from
+	// unbroadcast or cancelled spend proposals before restore refuses the card.
+	maxRestoreChangeSlack = 2_048
+)
 
 // validateCardRecord checks the parts of a backup card the restore keeps, so a
 // malformed card is refused before anything is written.
@@ -306,21 +323,29 @@ func validateCardRecord(rec *WalletRecord) error {
 	if rec.Transport != "" && rec.Transport != TransportManual {
 		return fmt.Errorf("unknown transport %q", rec.Transport)
 	}
+	if rec.CreatedHeight < 0 || rec.CreatedHeight > math.MaxInt32 {
+		return fmt.Errorf("invalid creation height %d", rec.CreatedHeight)
+	}
 	if _, err := rosterMembers(rec); err != nil {
 		return err
 	}
-	// dcrwallet derives no index past MaxAddressesPerAccount, and no member
-	// hands out a receive address past the last used one plus the gap.
+	// Bound unauthenticated card cursors so a tampered card cannot force
+	// billions of key derivations and importscript RPCs; no member hands out a
+	// receive address past the last used one plus the gap.
 	for _, b := range []struct {
 		c   *CursorState
 		gap uint32
 	}{{rec.Ext, GapExt}, {rec.Int, GapInt}} {
-		if b.c != nil && (b.c.Next > udb.MaxAddressesPerAccount-b.gap || b.c.LastUsed > udb.MaxAddressesPerAccount-b.gap) {
+		if b.c != nil && (b.c.Next > maxRestoreCursor || b.c.LastUsed > maxRestoreCursor ||
+			b.c.Next > udb.MaxAddressesPerAccount-b.gap || b.c.LastUsed > udb.MaxAddressesPerAccount-b.gap) {
 			return fmt.Errorf("address cursor out of range")
 		}
 	}
 	if c := rec.Ext; c != nil && c.Next > c.LastUsed+GapExt {
 		return fmt.Errorf("receive cursor is past the gap")
+	}
+	if c := rec.Int; c != nil && c.Next > c.LastUsed+maxRestoreChangeSlack {
+		return fmt.Errorf("change cursor is past the gap")
 	}
 	return nil
 }

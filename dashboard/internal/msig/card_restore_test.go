@@ -215,3 +215,47 @@ func TestWindowEndStopsAtDcrwalletsLastIndex(t *testing.T) {
 		t.Fatalf("windowEnd = %d, want %d", got, 7+GapExt)
 	}
 }
+
+func TestRestoreRefusesTamperedCursorsHeightAndClearsPendingRescan(t *testing.T) {
+	hd, raw := restoreHarness(t)
+
+	for name, spoil := range map[string]func(r *WalletRecord){
+		"min-int64 CreatedHeight underflow": func(r *WalletRecord) { r.CreatedHeight = math.MinInt64 },
+		"negative CreatedHeight":            func(r *WalletRecord) { r.CreatedHeight = -5 },
+		"over-int32 CreatedHeight":          func(r *WalletRecord) { r.CreatedHeight = int64(math.MaxInt32) + 1 },
+		"unbounded receive cursor":          func(r *WalletRecord) { r.Ext = &CursorState{Next: 50_000, LastUsed: 50_000} },
+		"unbounded change cursor":           func(r *WalletRecord) { r.Int = &CursorState{Next: 50_000, LastUsed: 0} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			card := cardFrom(t, raw)
+			spoil(card.Record)
+			if _, err := ImportBackupCard(hd.ctx, card, nil); err == nil {
+				t.Fatalf("ImportBackupCard accepted tampered card (%s); want error", name)
+			}
+			if n := restoredCount(t, hd); n != 0 {
+				t.Fatalf("tampered card (%s) left %d restored record(s)", name, n)
+			}
+		})
+	}
+
+	// Tampered PendingRescan and future CreatedHeight > tip must not poison the
+	// post-restore rescan range.
+	tip := int64(500)
+	stubTip(t, &tip)
+	var askedFrom int64 = -1
+	origRescan := rescanSeam
+	t.Cleanup(func() { rescanSeam = origRescan })
+	rescanSeam = func(from int64) { askedFrom = from }
+
+	card := cardFrom(t, raw)
+	card.Record.CreatedHeight = 900_000
+	card.Record.PendingRescan = &RescanRequest{From: 800_000, RequestedAt: 1}
+	rec, err := ImportBackupCard(hd.ctx, card, nil)
+	if err != nil {
+		t.Fatalf("ImportBackupCard with valid roster and future height: %v", err)
+	}
+	if askedFrom != 0 || rec.PendingRescan == nil || rec.PendingRescan.From != 0 {
+		t.Fatalf("rescan scheduled from %d (record=%+v), want 0 when CreatedHeight > tip", askedFrom, rec.PendingRescan)
+	}
+}
+

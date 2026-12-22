@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/decred/dcrd/txscript/v4"
@@ -86,7 +87,11 @@ func History(ctx context.Context, walletID string) ([]HistoryEntry, int64, error
 	if err != nil {
 		return nil, 0, fmt.Errorf("read the chain tip: %v", err)
 	}
-	txs, err := walletTxsSeam(ctx, int32(max(rec.CreatedHeight-1, 0)))
+	startHeight := int64(0)
+	if rec.CreatedHeight > 1 && rec.CreatedHeight <= tip {
+		startHeight = min(rec.CreatedHeight-1, math.MaxInt32)
+	}
+	txs, err := walletTxsSeam(ctx, int32(startHeight))
 	if err != nil {
 		return nil, 0, err
 	}
