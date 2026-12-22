@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"dcrpulse/internal/rpc"
+
+	"github.com/decred/dcrlnd/lnrpc"
 )
 
 // Repointing the daemon does not stop the mixer, the autobuyer or a ticket
@@ -258,3 +260,72 @@ func TestCreatePathRefusedWhileTheDexTrades(t *testing.T) {
 		t.Fatalf("the active wallet moved to %q despite the refusal", ActiveWalletName())
 	}
 }
+
+type stubLightningClient struct{ lnrpc.LightningClient }
+
+func TestWalletTransitionDropsPreviousWalletDaemonClients(t *testing.T) {
+	withHooks(t, "alpha")
+	withDexOrders(t, 0, nil)
+	useNetwork(t, "mainnet", "mainnet\n")
+
+	prevDex := rpc.DcrdexCfg
+	prevBr := rpc.BrclientdCfg
+	prevLn := rpc.SwapDcrlndClients(rpc.DcrlndClients{Lightning: stubLightningClient{}})
+	t.Cleanup(func() {
+		rpc.InitDcrdexConfig(prevDex)
+		rpc.InitBrclientdConfig(prevBr)
+		rpc.SwapDcrlndClients(prevLn)
+	})
+
+	seedAlpha := func() {
+		rpc.SwapDcrlndClients(rpc.DcrlndClients{Lightning: stubLightningClient{}})
+		rpc.InitDcrdexConfig(rpc.DcrdexConfig{
+			Host:       "127.0.0.1",
+			Port:       "5757",
+			WSPort:     "5758",
+			CertPath:   "/alpha/dex-rpc.cert",
+			WSCertPath: "/alpha/dex-ws.cert",
+		})
+		rpc.InitBrclientdConfig(rpc.BrclientdConfig{
+			Host:           "127.0.0.1",
+			Port:           "7676",
+			ServerCertPath: "/alpha/br-server.cert",
+			ClientCertPath: "/alpha/br-client.cert",
+			ClientKeyPath:  "/alpha/br-client.key",
+		})
+	}
+
+	// 1. Mid-switch failure after activeWallet moves from "alpha" to "beta":
+	// Wallet A's daemon clients and cert paths must still be dropped/repointed to "beta".
+	seedAlpha()
+	_ = switchDaemonToNewWallet(context.Background(), "beta", "mainnet")
+	if got := ActiveWalletName(); got != "beta" {
+		t.Fatalf("ActiveWalletName() = %q, want beta", got)
+	}
+	if rpc.Dcrlnd().Lightning != nil {
+		t.Fatal("failed switch after SetActiveWallet left previous wallet's dcrlnd Lightning client active")
+	}
+	if rpc.DcrdexCfg.CertPath == "/alpha/dex-rpc.cert" || rpc.DcrdexCfg.WSCertPath == "/alpha/dex-ws.cert" {
+		t.Fatalf("failed switch after SetActiveWallet left previous wallet's DCRDEX cert paths intact: %+v", rpc.DcrdexCfg)
+	}
+	if rpc.BrclientdCfg.ServerCertPath == "/alpha/br-server.cert" || rpc.BrclientdCfg.ClientCertPath == "/alpha/br-client.cert" {
+		t.Fatalf("failed switch after SetActiveWallet left previous wallet's brclientd cert paths intact: %+v", rpc.BrclientdCfg)
+	}
+
+	// 2. CloseActiveWallet moving activeWallet to "":
+	seedAlpha()
+	_ = CloseActiveWallet(context.Background())
+	if got := ActiveWalletName(); got != "" {
+		t.Fatalf("ActiveWalletName() = %q, want empty after CloseActiveWallet", got)
+	}
+	if rpc.Dcrlnd().Lightning != nil {
+		t.Fatal("CloseActiveWallet left previous wallet's dcrlnd Lightning client active")
+	}
+	if rpc.DcrdexCfg.CertPath == "/alpha/dex-rpc.cert" || rpc.DcrdexCfg.WSCertPath == "/alpha/dex-ws.cert" {
+		t.Fatalf("CloseActiveWallet left previous wallet's DCRDEX cert paths intact: %+v", rpc.DcrdexCfg)
+	}
+	if rpc.BrclientdCfg.ServerCertPath == "/alpha/br-server.cert" || rpc.BrclientdCfg.ClientCertPath == "/alpha/br-client.cert" {
+		t.Fatalf("CloseActiveWallet left previous wallet's brclientd cert paths intact: %+v", rpc.BrclientdCfg)
+	}
+}
+
