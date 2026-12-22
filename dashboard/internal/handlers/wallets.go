@@ -47,7 +47,8 @@ func walletSwitchStatus(err error) int {
 	switch {
 	case errors.Is(err, services.ErrSwitchWhileMixing),
 		errors.Is(err, services.ErrSwitchWhilePurchasing),
-		errors.Is(err, services.ErrSwitchWhileTrading):
+		errors.Is(err, services.ErrSwitchWhileTrading),
+		errors.Is(err, services.ErrSwitchWhileRescanning):
 		return http.StatusConflict
 	// A passphrase mismatch surfaces from OpenWallet; report it as a 401 so the
 	// UI can prompt again (mirrors OpenWalletHandler).
