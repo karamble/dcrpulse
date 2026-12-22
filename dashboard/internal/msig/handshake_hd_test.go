@@ -855,3 +855,85 @@ func TestHDSecondRosterNeverFailsAnActiveWallet(t *testing.T) {
 		t.Errorf("the active wallet's address changed to %q", after.Address)
 	}
 }
+
+func TestInvalidAttestSetCannotBrickCosigner(t *testing.T) {
+	hd := newHDHarness(t, "alice", "bob", "carol")
+	tempID := hd.createHD(t, 2, "alice", "bob", "carol")
+	hd.acceptAll(t, tempID, "bob", "carol")
+	hd.as("alice")
+	if err := ActivateRound(hd.ctx, tempID, []byte("wallet-pass")); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	hd.pump()
+
+	hd.as("bob")
+	if err := ConfirmRoster(hd.ctx, tempID, []byte("wallet-pass")); err != nil {
+		t.Fatalf("bob confirm: %v", err)
+	}
+	hd.pump()
+
+	bob := hd.record("bob", tempID)
+	if bob.Status != StatusAttested {
+		t.Fatalf("bob is %s, want attested", bob.Status)
+	}
+	carolUID := hd.nodeByNick("carol").uid
+	bad := &Message{
+		Type:     TypeAttestSet,
+		TempID:   tempID,
+		WalletID: bob.Address,
+		Attests:  []RosterAttest{{Xpub: bob.Xpubs[0], Sig: "deadbeef"}},
+	}
+	hd.as("bob")
+	inboundAttestSet(hd.ctx, hd.store("bob"), bob, bad, carolUID)
+
+	if got := hd.record("bob", tempID).Status; got != StatusAttested {
+		t.Fatalf("malicious invalid TypeAttestSet moved bob to %s, want attested", got)
+	}
+
+	// Genuine completion from carol must still activate bob's wallet.
+	hd.as("carol")
+	if err := ConfirmRoster(hd.ctx, tempID, []byte("wallet-pass")); err != nil {
+		t.Fatalf("carol confirm: %v", err)
+	}
+	hd.pump()
+	if got := hd.record("bob", tempID).Status; got != StatusActive {
+		t.Fatalf("bob is %s after valid TypeAttestSet, want active", got)
+	}
+}
+
+func TestContradictoryRosterNeverFailsAttestedOrPendingImport(t *testing.T) {
+	for _, status := range []string{StatusAttested, StatusPendingImport} {
+		t.Run(status, func(t *testing.T) {
+			hd := newHDHarness(t, "alice", "bob", "carol")
+			tempID := hd.createHD(t, 2, "alice", "bob", "carol")
+			hd.acceptAll(t, tempID, "bob", "carol")
+			hd.as("alice")
+			if err := ActivateRound(hd.ctx, tempID, []byte("wallet-pass")); err != nil {
+				t.Fatalf("activate: %v", err)
+			}
+			hd.pump()
+			hd.as("bob")
+			if err := ConfirmRoster(hd.ctx, tempID, []byte("wallet-pass")); err != nil {
+				t.Fatalf("bob confirm: %v", err)
+			}
+			hd.pump()
+
+			if status == StatusPendingImport {
+				if err := hd.store("bob").UpdateWallet(tempID, func(r *WalletRecord) error {
+					r.Status = StatusPendingImport
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			before := hd.record("bob", tempID)
+			hd.deliverRoster(t, tempID, "alice", "bob", 2, 3, swapLastXpub(t, before.Xpubs, "mallory"))
+
+			after := hd.record("bob", tempID)
+			if after.Status != status {
+				t.Fatalf("contradictory roster moved bob from %s to %s", status, after.Status)
+			}
+		})
+	}
+}

@@ -206,6 +206,9 @@ func checkPlainPayment(tx *wire.MsgTx, totalIn int64, m, redeemLen int) error {
 	}
 	fee := totalIn - totalOut
 	size := EstimateSize(tx, m, redeemLen)
+	if size > MaxRawTxHex/2 {
+		return fmt.Errorf("this payment exceeds the %d-byte transaction size limit", MaxRawTxHex/2)
+	}
 	if floor := int64(txrules.FeeForSerializeSize(txrules.DefaultRelayFeePerKb, size)); fee < floor {
 		return fmt.Errorf("this payment pays less than the network's minimum fee and would not be relayed")
 	}
@@ -362,10 +365,16 @@ func BuildSpend(p BuildSpendParams) (*wire.MsgTx, int64, int64, error) {
 		out := &wire.TxOut{Value: change, Version: changeVers, PkScript: changeScript}
 		if !txrules.IsDustOutput(out, relayFee) {
 			tx.AddTxOut(out)
+			if EstimateSize(tx, m, len(p.RedeemScript)) > MaxRawTxHex/2 {
+				return nil, 0, 0, fmt.Errorf("this payment exceeds the %d-byte transaction size limit", MaxRawTxHex/2)
+			}
 			return tx, feeWithChange, change, nil
 		}
 	}
 
+	if sizeNoChange > MaxRawTxHex/2 {
+		return nil, 0, 0, fmt.Errorf("this payment exceeds the %d-byte transaction size limit", MaxRawTxHex/2)
+	}
 	feeNoChange := int64(txrules.FeeForSerializeSize(relayFee, sizeNoChange))
 	if totalIn-totalOut-feeNoChange < 0 {
 		return nil, 0, 0, fmt.Errorf("insufficient funds: inputs %v, outputs %v plus fee %v",

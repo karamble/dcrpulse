@@ -340,7 +340,9 @@ func inboundHandshake(ctx context.Context, m *Manager, msg *Message, frame *Fram
 	case TypeDecline:
 		inboundDecline(store, rec, msg, fromUID, fromNick)
 	case TypeRoster:
-		inboundRosterHD(ctx, store, rec, msg, fromUID)
+		if inboundRosterHD(ctx, store, rec, msg, fromUID) {
+			_ = store.UnmarkProcessed(frame.MID)
+		}
 	case TypeReady:
 		inboundReady(store, rec, msg, fromUID, now)
 	case TypeInviteCancel:

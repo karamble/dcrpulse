@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -709,17 +710,57 @@ func (s *Store) MarkProcessed(mid string, now time.Time) (bool, error) {
 	return true, s.saveLocked()
 }
 
+// UnmarkProcessed removes a frame mid from the replay journal when an inbound
+// handler had to hold the verified frame back for a transient wallet RPC error.
+func (s *Store) UnmarkProcessed(mid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.ProcessedMids[mid]; !ok {
+		return nil
+	}
+	delete(s.data.ProcessedMids, mid)
+	return s.saveLocked()
+}
+
+const maxProcessedMids = 8192
+
 // markProcessedLocked journals a mid and reports whether it was new. The
 // caller must hold s.mu and save.
 func (s *Store) markProcessedLocked(mid string, now time.Time) bool {
 	if _, dup := s.data.ProcessedMids[mid]; dup {
 		return false
 	}
-	if len(s.data.ProcessedMids) > 8192 {
+	if len(s.data.ProcessedMids) >= maxProcessedMids {
 		cutoff := now.Add(-seenTTL).Unix()
 		for k, ts := range s.data.ProcessedMids {
 			if ts < cutoff {
 				delete(s.data.ProcessedMids, k)
+			}
+		}
+		if len(s.data.ProcessedMids) >= maxProcessedMids {
+			type midEntry struct {
+				mid string
+				ts  int64
+			}
+			entries := make([]midEntry, 0, len(s.data.ProcessedMids))
+			for k, ts := range s.data.ProcessedMids {
+				entries = append(entries, midEntry{mid: k, ts: ts})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				if entries[i].ts != entries[j].ts {
+					return entries[i].ts < entries[j].ts
+				}
+				return entries[i].mid < entries[j].mid
+			})
+			evict := len(s.data.ProcessedMids) - maxProcessedMids + 1
+			if evict < maxProcessedMids/8 {
+				evict = maxProcessedMids / 8
+			}
+			if evict > len(entries) {
+				evict = len(entries)
+			}
+			for i := 0; i < evict; i++ {
+				delete(s.data.ProcessedMids, entries[i].mid)
 			}
 		}
 	}

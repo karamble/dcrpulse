@@ -60,13 +60,15 @@ type MsigPreviewRequest struct {
 // the wallet's whole spendable balance to a single recipient, whose
 // amount is then computed server-side.
 type MsigProposeRequest struct {
-	WalletID   string          `json:"walletId"`
-	Recipients []MsigRecipient `json:"recipients"`
-	SendAll    bool            `json:"sendAll,omitempty"`
-	QueueUIDs  []string        `json:"queueUids"`
-	Note       string          `json:"note,omitempty"`
-	HopTTLSecs int64           `json:"hopTtlSecs,omitempty"`
-	Passphrase string          `json:"passphrase"`
+	WalletID           string          `json:"walletId"`
+	Recipients         []MsigRecipient `json:"recipients"`
+	SendAll            bool            `json:"sendAll,omitempty"`
+	QueueUIDs          []string        `json:"queueUids"`
+	Note               string          `json:"note,omitempty"`
+	HopTTLSecs         int64           `json:"hopTtlSecs,omitempty"`
+	ExpectedTotalAtoms int64           `json:"expectedTotalAtoms,omitempty"`
+	ExpectedFeeAtoms   int64           `json:"expectedFeeAtoms,omitempty"`
+	Passphrase         string          `json:"passphrase"`
 }
 
 // MsigProposalActionRequest targets one proposal of a shared wallet.

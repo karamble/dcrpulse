@@ -86,12 +86,14 @@ export const ProposalComposePanel = ({
     });
   }, [wallet.peers]);
   const [askPass, setAskPass] = useState(false);
+  const [confirmedPreview, setConfirmedPreview] = useState<MsigSpendPreview | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseDcrAmount(amount), [amount]);
   const manual = wallet.transport === 'manual';
   const needed = wallet.m - 1;
-  const enough = queue.length >= needed;
+  const singleSig = needed <= 0;
+  const enough = singleSig || queue.length >= needed;
   const recipient = address.trim();
   const amountOk = sendAll || parsed.error === null;
 
@@ -151,35 +153,53 @@ export const ProposalComposePanel = ({
 
   const submit = async (passphrase: string) => {
     setErr(null);
+    if (!confirmedPreview) {
+      setAskPass(false);
+      setErr('Review the payment preview before signing.');
+      return;
+    }
     try {
-      await proposeMsigSpend(
+      const prop = await proposeMsigSpend(
         wallet.tempId,
         [{ address: recipient, amountAtoms: atoms }],
         sendAll,
-        queue,
+        singleSig ? [] : queue,
         note.trim(),
-        manual ? 0 : ttl,
+        singleSig || manual ? 0 : ttl,
         passphrase,
+        {
+          expectedTotalAtoms: confirmedPreview.totalAtoms,
+          expectedFeeAtoms: confirmedPreview.feeAtoms,
+        },
       );
-      setSuccess(
-        manual
-          ? `Payment created. Hand it to ${names[0]} from the Coordination card.`
-          : `Payment created. It went to ${names[0]} for approval.`,
-      );
+      if (singleSig || prop?.status === 'broadcast' || prop?.status === 'confirmed') {
+        setSuccess('Payment signed and broadcast.');
+      } else if (names.length > 0) {
+        setSuccess(
+          manual
+            ? `Payment created. Hand it to ${names[0]} from the Coordination card.`
+            : `Payment created. It went to ${names[0]} for approval.`,
+        );
+      } else {
+        setSuccess('Payment created.');
+      }
       setAddress('');
       setAmount('');
       setSendAll(false);
       setNote('');
+      setConfirmedPreview(null);
       setAskPass(false);
       onProposed();
     } catch (e: any) {
       if (passphraseRejected(e)) throw e;
+      setConfirmedPreview(null);
       setAskPass(false);
       setErr(apiError(e, 'Could not create the payment'));
     }
   };
 
   const sweep = preview.state === 'ready' ? preview.data.outputs.find((o) => !o.isChange) : undefined;
+  const modalSweep = confirmedPreview?.outputs.find((o) => !o.isChange);
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
@@ -261,7 +281,7 @@ export const ProposalComposePanel = ({
             </p>
           )}
         </div>
-        {!manual && (
+        {!manual && !singleSig && (
           <div>
             <label htmlFor={ids.ttl} className="block text-sm font-medium mb-1">
               Time each cosigner has to answer
@@ -283,7 +303,7 @@ export const ProposalComposePanel = ({
         )}
         <div className="sm:col-span-2">
           <label htmlFor={ids.note} className="block text-sm font-medium mb-1">
-            Note for cosigners (optional)
+            {singleSig ? 'Note (optional)' : 'Note for cosigners (optional)'}
           </label>
           <input
             id={ids.note}
@@ -298,56 +318,60 @@ export const ProposalComposePanel = ({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        {manual
-          ? lifetime
-            ? `Hand the request over and import the answers within about ${lifetime}, or it expires.`
-            : 'Hand the request over and import the answers soon, or it expires.'
-          : lifetime
-            ? `A payment request expires about ${lifetime} after you create it. If it has not collected ${wallet.m} signatures by then, create it again.`
-            : `A payment request expires if it does not collect ${wallet.m} signatures in time. Create it again then.`}
+        {singleSig
+          ? 'Only 1 signature is required on this shared wallet: signing sends the payment to the network right away without asking cosigners.'
+          : manual
+            ? lifetime
+              ? `Hand the request over and import the answers within about ${lifetime}, or it expires.`
+              : 'Hand the request over and import the answers soon, or it expires.'
+            : lifetime
+              ? `A payment request expires about ${lifetime} after you create it. If it has not collected ${wallet.m} signatures by then, create it again.`
+              : `A payment request expires if it does not collect ${wallet.m} signatures in time. Create it again then.`}
       </p>
 
-      <div>
-        <p id={ids.queue} className="text-sm font-medium">
-          Who to ask, in order
-        </p>
-        <p className="text-xs text-muted-foreground mb-2">
-          {manual
-            ? `The request goes to the first person. If they decline, it moves to the next. You need ${needed}; extra people are backups.`
-            : `The request goes to the first person. If they decline or do not answer in time, it moves to the next. You need ${needed}; extra people are backups.`}
-        </p>
-        <div role="group" aria-labelledby={ids.queue} className="space-y-1">
-          {wallet.peers.map((p) => {
-            const pos = queue.indexOf(p.uid);
-            const name = msigMemberName(p);
-            return (
-              <button
-                key={p.uid}
-                type="button"
-                onClick={() => toggle(p.uid)}
-                aria-pressed={pos >= 0}
-                aria-label={pos >= 0 ? `Ask ${name}, number ${pos + 1}` : `Ask ${name}`}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg border border-border/50 hover:bg-muted/30 text-left"
-              >
-                <span
-                  className={`h-5 w-5 shrink-0 rounded-full border text-[10px] font-semibold flex items-center justify-center ${
-                    pos >= 0 ? 'bg-primary border-primary text-primary-foreground' : 'border-border'
-                  }`}
-                >
-                  {pos >= 0 ? pos + 1 : ''}
-                </span>
-                <span className="flex-1 min-w-0 truncate text-sm">{name}</span>
-              </button>
-            );
-          })}
-        </div>
-        {!enough && (
-          <p className="text-xs text-destructive mt-2">
-            Pick at least {needed} cosigner{needed === 1 ? '' : 's'} so the payment can reach{' '}
-            {wallet.m} signatures.
+      {!singleSig && (
+        <div>
+          <p id={ids.queue} className="text-sm font-medium">
+            Who to ask, in order
           </p>
-        )}
-      </div>
+          <p className="text-xs text-muted-foreground mb-2">
+            {manual
+              ? `The request goes to the first person. If they decline, it moves to the next. You need ${needed}; extra people are backups.`
+              : `The request goes to the first person. If they decline or do not answer in time, it moves to the next. You need ${needed}; extra people are backups.`}
+          </p>
+          <div role="group" aria-labelledby={ids.queue} className="space-y-1">
+            {wallet.peers.map((p) => {
+              const pos = queue.indexOf(p.uid);
+              const name = msigMemberName(p);
+              return (
+                <button
+                  key={p.uid}
+                  type="button"
+                  onClick={() => toggle(p.uid)}
+                  aria-pressed={pos >= 0}
+                  aria-label={pos >= 0 ? `Ask ${name}, number ${pos + 1}` : `Ask ${name}`}
+                  className="w-full flex items-center gap-3 px-3 py-2 rounded-lg border border-border/50 hover:bg-muted/30 text-left"
+                >
+                  <span
+                    className={`h-5 w-5 shrink-0 rounded-full border text-[10px] font-semibold flex items-center justify-center ${
+                      pos >= 0 ? 'bg-primary border-primary text-primary-foreground' : 'border-border'
+                    }`}
+                  >
+                    {pos >= 0 ? pos + 1 : ''}
+                  </span>
+                  <span className="flex-1 min-w-0 truncate text-sm">{name}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!enough && (
+            <p className="text-xs text-destructive mt-2">
+              Pick at least {needed} cosigner{needed === 1 ? '' : 's'} so the payment can reach{' '}
+              {wallet.m} signatures.
+            </p>
+          )}
+        </div>
+      )}
 
       {preview.state === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground flex items-center gap-2">
@@ -374,7 +398,11 @@ export const ProposalComposePanel = ({
 
       <button
         type="button"
-        onClick={() => setAskPass(true)}
+        onClick={() => {
+          if (preview.state !== 'ready') return;
+          setConfirmedPreview(preview.data);
+          setAskPass(true);
+        }}
         disabled={!valid}
         className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
       >
@@ -384,27 +412,34 @@ export const ProposalComposePanel = ({
       <PassphraseModal
         isOpen={askPass}
         title="Sign this payment"
-        description="Your signature is added first, then the payment goes to your cosigners for approval."
+        description={
+          singleSig
+            ? 'Only 1 signature is required: signing broadcasts this payment immediately without cosigner approval.'
+            : 'Your signature is added first, then the payment goes to your cosigners for approval.'
+        }
         submitLabel="Sign and send"
         busyLabel="Signing..."
         onSubmit={submit}
-        onClose={() => setAskPass(false)}
+        onClose={() => {
+          setConfirmedPreview(null);
+          setAskPass(false);
+        }}
       >
-        {preview.state === 'ready' && (
+        {confirmedPreview && (
           <div className="space-y-3 p-4 rounded-lg bg-background border border-border text-sm">
             <div className="space-y-1">
               <p className="text-muted-foreground">To</p>
               <AddressGroups value={recipient} wrap className="text-xs" />
             </div>
             <SummaryRow label="Amount">
-              {sendAll ? `Everything available (${formatAtomsDcr(sweep?.atoms ?? 0)})` : formatAtomsDcr(atoms)}
+              {sendAll ? `Everything available (${formatAtomsDcr(modalSweep?.atoms ?? 0)})` : formatAtomsDcr(atoms)}
             </SummaryRow>
-            <SummaryRow label="Network fee">{formatAtomsDcr(preview.data.feeAtoms)}</SummaryRow>
+            <SummaryRow label="Network fee">{formatAtomsDcr(confirmedPreview.feeAtoms)}</SummaryRow>
             <SummaryRow label="Total from the shared funds">
-              <span className="font-semibold">{formatAtomsDcr(preview.data.totalAtoms)}</span>
+              <span className="font-semibold">{formatAtomsDcr(confirmedPreview.totalAtoms)}</span>
             </SummaryRow>
-            <SummaryRow label="Asked in order">{names.join(', then ')}</SummaryRow>
-            {!manual && <SummaryRow label="Each has">{ttlLabel} to answer</SummaryRow>}
+            {!singleSig && <SummaryRow label="Asked in order">{names.join(', then ')}</SummaryRow>}
+            {!singleSig && !manual && <SummaryRow label="Each has">{ttlLabel} to answer</SummaryRow>}
             {note.trim() && <SummaryRow label="Note">{note.trim()}</SummaryRow>}
           </div>
         )}

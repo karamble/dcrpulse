@@ -158,7 +158,15 @@ func MsigInviteHandler(w http.ResponseWriter, r *http.Request) {
 	req.Passphrase = ""
 	invitees := make([]msig.InviteePeer, 0, len(req.Invitees))
 	for _, p := range req.Invitees {
-		invitees = append(invitees, msig.InviteePeer{UID: p.UID, Nick: p.Nick})
+		uid := p.UID
+		if req.Transport == "" {
+			norm, ok := brID(w, uid, "invitee uid")
+			if !ok {
+				return
+			}
+			uid = norm
+		}
+		invitees = append(invitees, msig.InviteePeer{UID: uid, Nick: p.Nick})
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
@@ -533,10 +541,14 @@ func MsigProposeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.ExpectedTotalAtoms <= 0 || req.ExpectedFeeAtoms <= 0 {
+		http.Error(w, "Preview totals are required; review the payment before signing", http.StatusBadRequest)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	prop, err := msig.ProposeSpend(ctx, req.WalletID, recipients, req.SendAll, req.QueueUIDs, req.Note,
-		time.Duration(req.HopTTLSecs)*time.Second, passphrase)
+	prop, err := msig.ProposeSpendChecked(ctx, req.WalletID, recipients, req.SendAll, req.QueueUIDs, req.Note,
+		time.Duration(req.HopTTLSecs)*time.Second, req.ExpectedTotalAtoms, req.ExpectedFeeAtoms, passphrase)
 	if err != nil {
 		msigPassphraseError(w, err)
 		return

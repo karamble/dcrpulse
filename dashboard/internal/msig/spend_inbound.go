@@ -258,6 +258,19 @@ func inboundSignReq(ctx context.Context, store *Store, rec *WalletRecord, msg *M
 		autoDecline("the transaction carries signatures this wallet cannot verify")
 		return
 	}
+	if len(signers) == 0 {
+		autoDecline("the payment request carries no valid signatures")
+		return
+	}
+	if len(signers) >= rec.M {
+		autoDecline("the payment request already carries enough signatures")
+		return
+	}
+	peer := rec.peerByUID(fromUID)
+	if peer == nil || peer.Xpub == "" || !signers[peer.Xpub] {
+		autoDecline("the payment request is not signed by its sender")
+		return
+	}
 	prop := &Proposal{
 		TxID: msg.TxID, Role: RoleCosigner, Status: ProposalIncoming,
 		RawTx: msg.RawTx, SigCount: len(signers), SignedBy: signers,
@@ -390,11 +403,16 @@ func inboundSigDecline(store *Store, rec *WalletRecord, msg *Message, fromUID, f
 		return
 	}
 	err := store.UpdateProposal(rec.TempID, msg.TxID, false, func(_ *WalletRecord, p *Proposal) error {
+		matched := false
 		for _, h := range p.Queue {
 			if h.UID == fromUID && h.State == HopSent {
 				h.State = HopDeclined
 				h.Reason = msg.Reason
+				matched = true
 			}
+		}
+		if !matched {
+			return fmt.Errorf("no active hop for %s", fromUID)
 		}
 		return nil
 	})
