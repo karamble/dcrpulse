@@ -22,7 +22,7 @@ The backend also requires RPC credentials to reach the underlying daemons (`dcrd
 
 Decred Pulse is a single-user dashboard. There are two layers in front of every `/api` route:
 
-1. **Same-origin enforcement.** State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) must carry an `Origin` header matching the dashboard's own host, otherwise they are rejected with `403 Forbidden`. Read-only requests (`GET`, `HEAD`, `OPTIONS`) bypass this check. WebSocket upgrades use the same host check. Behind a reverse proxy, set `TRUSTED_PROXY=true` so the forwarded host is honored.
+1. **Same-origin enforcement.** State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) must carry an `Origin` header matching the dashboard's own host, otherwise they are rejected with `403 Forbidden`. Read-only requests (`GET`, `HEAD`, `OPTIONS`) are rejected with `403 Forbidden` when the browser marks them as cross-site (`Sec-Fetch-Site: cross-site`) or when they carry an `Origin` header of another host; requests without those headers pass. Browsers send `Sec-Fetch-Site` only on HTTPS and on localhost, so on a plain-HTTP LAN address that part does not apply. WebSocket upgrades use the same host check. Behind a reverse proxy, set `TRUSTED_PROXY=true` so the forwarded host is honored.
 
 2. **Optional app-password gate.** A single dashboard-wide password can be enabled under `/api/auth/*`. It is **off by default**, in which case the gate is a pass-through. When enabled, every `/api` route requires a valid signed session cookie (`dcrpulse_session`, HttpOnly, SameSite=Strict, 30-day TTL); only the login handshake (`/api/auth/login` and `/api/auth/status`) is exempt so the client can reach it. A failed gate returns `401 Unauthorized` with an `X-Dashboard-Auth: required` header so the frontend can distinguish it from a downstream daemon `401`.
 
@@ -39,7 +39,7 @@ Most successful responses return JSON with appropriate HTTP status codes:
 - **200 OK**: Successful request
 - **400 Bad Request**: Invalid request body or parameters
 - **401 Unauthorized**: App-password gate enabled and the session cookie is missing or invalid
-- **403 Forbidden**: Cross-origin state-changing request rejected
+- **403 Forbidden**: Cross-origin request rejected
 - **429 Too Many Requests**: Rate-limited route called too frequently
 - **500 Internal Server Error**: Server-side error
 - **503 Service Unavailable**: Required RPC client (dcrd, dcrwallet, or a feature daemon) not initialized
@@ -1621,10 +1621,10 @@ Most endpoints are not rate limited (the dashboard is single-user). A token-buck
 
 ## Security Model
 
-- **Same-origin protected.** State-changing requests must originate from the dashboard's own host; cross-origin POST/PUT/PATCH/DELETE are rejected with `403`. WebSocket upgrades enforce the same origin check.
+- **Same-origin protected.** State-changing requests must originate from the dashboard's own host; cross-origin POST/PUT/PATCH/DELETE are rejected with `403`, and so are read requests that a browser marks as cross-site. WebSocket upgrades enforce the same origin check.
 - **Optional app-password gate.** When enabled, every `/api` route requires a signed `dcrpulse_session` cookie (see Authentication).
 - **Request-body cap.** Bodies on state-changing methods are limited to Bison Relay's payload maximum for the shipped protocol version, currently 1 MiB, regardless of content type. The four multipart upload routes are exempt by path and apply their own larger caps; exempting by path rather than by header matters, because a caller chooses its header but not the route it reached.
-- **Hardening headers.** Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, and a restrictive `Permissions-Policy`.
+- **Hardening headers.** Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, and a restrictive `Permissions-Policy`.
 - **Credentials stay server-side.** RPC credentials for the daemons are read from environment variables and never exposed to the frontend.
 
 ### Deployment notes

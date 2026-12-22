@@ -661,7 +661,8 @@ default; when enabled, a signed HttpOnly session cookie protects every `/api`
 route except the login handshake.
 
 **Origin protection**: `RequireSameOrigin` rejects cross-origin state-changing
-requests; WebSocket upgrades use the same host check.
+requests and read requests that a browser marks as cross-site; WebSocket
+upgrades use the same host check.
 
 ---
 
@@ -855,9 +856,10 @@ since it cannot tell whether a password was set; an absent config leaves it off.
 
 **Request hardening** (`internal/middleware`):
 - `SecurityHeaders` sets a strict Content-Security-Policy plus
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and
-  `Permissions-Policy`
-- `RequireSameOrigin` blocks cross-origin state-changing requests
+  `X-Content-Type-Options`, `X-Frame-Options`,
+  `Cross-Origin-Resource-Policy`, `Referrer-Policy`, and `Permissions-Policy`
+- `RequireSameOrigin` blocks cross-origin state-changing requests and read
+  requests that a browser marks as cross-site
 - `LimitJSONBody` caps request body sizes
 - `RateLimit` throttles sensitive endpoints (login, wallet switch, rescans,
   treasury scans)
