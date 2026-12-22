@@ -2,9 +2,11 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeVideo, parseMedia, type VideoPiece } from './mediaFrame';
 import { VideoPipeline, type VideoTransport } from './VideoPipeline';
+import { PeerVideo } from './call/VideoTile';
 
 class FakeDecoder {
   static instances: FakeDecoder[] = [];
@@ -84,6 +86,7 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: gum } });
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -141,6 +144,73 @@ describe('receiving video', () => {
     t += 600;
     vi.advanceTimersByTime(1000);
     expect(v.getState().videoPeers).toEqual([]);
+  });
+
+  it('rejects oversized VP8 keyframes and oversized decoded VideoFrames and clamps PeerVideo canvas', () => {
+    const vp8Keyframe = (w: number, h: number, scaleW = 0, scaleH = 0): Uint8Array => {
+      const rawW = (w & 0x3fff) | ((scaleW & 0x3) << 14);
+      const rawH = (h & 0x3fff) | ((scaleH & 0x3) << 14);
+      return Uint8Array.of(
+        0x10, 0x00, 0x00, // keyframe bit 0 == 0
+        0x9d, 0x01, 0x2a, // RFC 6386 VP8 start code
+        rawW & 0xff, (rawW >> 8) & 0xff,
+        rawH & 0xff, (rawH >> 8) & 0xff,
+        0x00, 0x00,
+      );
+    };
+    const vp8Piece = (frameNo: number, data: Uint8Array): VideoPiece => {
+      const m = parseMedia(encodeVideo(data, { key: true, droppable: false, frameNo, ts: frameNo })[0]);
+      if (m?.kind !== 'video') throw new Error('not video');
+      return m;
+    };
+
+    const v = make();
+    const draw = vi.fn();
+    v.subscribe(9, draw);
+
+    // 1. 16383x16383 VP8 keyframe must be rejected before VideoDecoder.decode.
+    sink!(9, vp8Piece(1, vp8Keyframe(16383, 16383)));
+    expect(FakeDecoder.instances.reduce((n, d) => n + d.decode.mock.calls.length, 0)).toBe(0);
+
+    // 2. 1200x900 with 2x VP8 scale (2400x1800 > 1920x1080) must also be rejected.
+    sink!(9, vp8Piece(2, vp8Keyframe(1200, 900, 3, 3)));
+    expect(FakeDecoder.instances.reduce((n, d) => n + d.decode.mock.calls.length, 0)).toBe(0);
+
+    // 3. Valid 320x240 VP8 keyframe decodes normally.
+    sink!(9, vp8Piece(3, vp8Keyframe(320, 240)));
+    const dec = last(FakeDecoder.instances);
+    expect(dec.decode).toHaveBeenCalledTimes(1);
+
+    // 4. Oversized decoded VideoFrame emitted by VideoDecoder is closed without drawing.
+    const hugeFrame = {
+      codedWidth: 16383,
+      codedHeight: 16383,
+      displayWidth: 16383,
+      displayHeight: 16383,
+      close: vi.fn(),
+    };
+    dec.init.output(hugeFrame);
+    expect(hugeFrame.close).toHaveBeenCalled();
+    expect(draw).not.toHaveBeenCalled();
+
+    // 5. Defense-in-depth: PeerVideo clamps canvas backing dimensions to <= 1920x1080.
+    let directDraw: ((f: any) => void) | null = null;
+    const fakeCall = {
+      getState: () => v.getState(),
+      onChange: () => () => {},
+      setCamera: async () => {},
+      setPeerVisible: () => {},
+      subscribe: (_id: number, fn: (f: any) => void) => {
+        directDraw = fn;
+        return () => {};
+      },
+    };
+    const { container } = render(<PeerVideo video={fakeCall as any} peerID={9} label="peer-9" />);
+    const canvas = container.querySelector('canvas')!;
+    vi.spyOn(canvas, 'getContext').mockReturnValue({ drawImage: vi.fn() } as any);
+    directDraw!({ displayWidth: 16383, displayHeight: 16383 });
+    expect(canvas.width).toBeLessThanOrEqual(1920);
+    expect(canvas.height).toBeLessThanOrEqual(1080);
   });
 });
 
