@@ -151,6 +151,8 @@ func SetChainMode(ctx context.Context, mode string) error {
 	if mode != ChainModeFull && mode != ChainModeSPV {
 		return ErrUnknownChainMode
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	cur := ReadChainMode()
 	if cur.Mode == mode {
 		return nil
