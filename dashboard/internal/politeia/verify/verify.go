@@ -70,8 +70,16 @@ func CensorshipRecordVerify(r Record, serverKey string) error {
 	if len(r.Files) == 0 {
 		return errors.New("record has no files")
 	}
+	seenNames := make(map[string]struct{}, len(r.Files))
 	digests := make([]*[sha256.Size]byte, 0, len(r.Files))
 	for _, f := range r.Files {
+		if f.Name == "" {
+			return errors.New("record contains a file with an empty name")
+		}
+		if _, dup := seenNames[f.Name]; dup {
+			return fmt.Errorf("file %q appears more than once", f.Name)
+		}
+		seenNames[f.Name] = struct{}{}
 		d, err := hex.DecodeString(f.Digest)
 		if err != nil || len(d) != sha256.Size {
 			return fmt.Errorf("file %v: invalid digest", f.Name)
