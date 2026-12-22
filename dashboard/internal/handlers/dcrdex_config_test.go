@@ -159,25 +159,43 @@ func TestCachedDEXConfigTTLs(t *testing.T) {
 	}
 }
 
-func TestCachedDEXConfigCapsEntriesAndInflight(t *testing.T) {
+// The cache takes a bounded number of hosts: a further one is refused until
+// an entry has expired.
+func TestCachedDEXConfigCapsEntries(t *testing.T) {
 	resetDexCfgCache(t)
 	client, _ := dexCfgTestServer(t, nil)
-
-	for i := 0; i < 120; i++ {
-		h := "dex-" + strings.Repeat("a", 4) + "-" + string(rune('a'+(i/26))) + string(rune('a'+(i%26))) + ".example.org:7232"
-		if _, err := cachedDEXConfig(context.Background(), client, h); err != nil {
-			t.Fatalf("host %d (%s): %v", i, h, err)
+	hostN := func(i int) string {
+		return "dex-" + string(rune('a'+(i/26))) + string(rune('a'+(i%26))) + ".example.org:7232"
+	}
+	for i := 0; i < dexCfgMaxEntries; i++ {
+		if _, err := cachedDEXConfig(context.Background(), client, hostN(i)); err != nil {
+			t.Fatalf("host %d: %v", i, err)
 		}
 	}
+	extra := hostN(dexCfgMaxEntries)
+	if _, err := cachedDEXConfig(context.Background(), client, extra); !errors.Is(err, errDexCfgBusy) {
+		t.Fatalf("host past the cap: %v, want errDexCfgBusy", err)
+	}
+	// A cached host is still served while the cache is full.
+	if _, err := cachedDEXConfig(context.Background(), client, hostN(0)); err != nil {
+		t.Fatalf("cached host while full: %v", err)
+	}
 	dexCfgMu.Lock()
-	gotLen := len(dexCfgCache)
+	if n := len(dexCfgCache); n != dexCfgMaxEntries {
+		dexCfgMu.Unlock()
+		t.Fatalf("cache holds %d entries, want %d", n, dexCfgMaxEntries)
+	}
+	old := dexCfgCache[hostN(1)]
 	dexCfgMu.Unlock()
-	if gotLen > 64 {
-		t.Fatalf("dexCfgCache grew to %d entries, want <= 64", gotLen)
+	old.mu.Lock()
+	old.at = time.Now().Add(-dexCfgTTL - time.Second)
+	old.mu.Unlock()
+	if _, err := cachedDEXConfig(context.Background(), client, extra); err != nil {
+		t.Fatalf("host after an entry expired: %v", err)
 	}
 }
 
-func TestGetDcrdexConfigHandlerRejectsInvalidHostAndCrossSite(t *testing.T) {
+func TestGetDcrdexConfigHandlerRejectsInvalidHost(t *testing.T) {
 	cases := []struct {
 		name   string
 		host   string
@@ -189,8 +207,6 @@ func TestGetDcrdexConfigHandlerRejectsInvalidHostAndCrossSite(t *testing.T) {
 		{name: "path in host", host: "dex.decred.org/ws", want: http.StatusBadRequest},
 		{name: "whitespace in host", host: "dex.decred.org evil", want: http.StatusBadRequest},
 		{name: "bad port", host: "dex.decred.org:99999", want: http.StatusBadRequest},
-		{name: "cross-site fetch metadata", host: "dex.decred.org:7232", header: map[string]string{"Sec-Fetch-Site": "cross-site"}, want: http.StatusForbidden},
-		{name: "cross-origin header", host: "dex.decred.org:7232", header: map[string]string{"Origin": "https://evil.example"}, want: http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -207,54 +223,5 @@ func TestGetDcrdexConfigHandlerRejectsInvalidHostAndCrossSite(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body %q)", rec.Code, tc.want, rec.Body.String())
 			}
 		})
-	}
-}
-
-func TestCachedDEXConfigCapsConcurrentDistinctFetches(t *testing.T) {
-	resetDexCfgCache(t)
-	release := make(chan struct{})
-	started := make(chan struct{}, 20)
-	client, _ := dexCfgTestServer(t, func() {
-		started <- struct{}{}
-		<-release
-	})
-
-	const total = 12
-	errs := make(chan error, total)
-	var wg sync.WaitGroup
-	for i := 0; i < total; i++ {
-		wg.Add(1)
-		h := "host" + string(rune('a'+i)) + ".example.org:7232"
-		go func(host string) {
-			defer wg.Done()
-			_, err := cachedDEXConfig(context.Background(), client, host)
-			errs <- err
-		}(h)
-	}
-	// Wait briefly for in-flight slots to fill, then release.
-	deadline := time.After(2 * time.Second)
-	seen := 0
-	for seen < 8 {
-		select {
-		case <-started:
-			seen++
-		case <-deadline:
-			close(release)
-			t.Fatalf("only %d fetches started", seen)
-		}
-	}
-	time.Sleep(50 * time.Millisecond)
-	close(release)
-	wg.Wait()
-	close(errs)
-
-	rejected := 0
-	for err := range errs {
-		if err != nil {
-			rejected++
-		}
-	}
-	if rejected == 0 {
-		t.Fatalf("all %d concurrent distinct host fetches succeeded; want overflow rejected above inflight cap", total)
 	}
 }
