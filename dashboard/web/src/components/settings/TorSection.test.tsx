@@ -2,9 +2,10 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TorSection } from './TorSection';
+import { saveTorSettings } from '../../services/tor/client';
 
 const fx = vi.hoisted(() => ({ supported: undefined as boolean | undefined }));
 
@@ -72,5 +73,18 @@ describe('dcrd onion toggle', () => {
     const dcrd = await switchFor('Host an inbound onion service (dcrd)');
     expect(dcrd.disabled).toBe(false);
     expect(screen.queryByText('Needs dcrd 2.2.')).toBeNull();
+  });
+
+  it('rolls back optimistic toggle state when saveTorSettings fails', async () => {
+    fx.supported = true;
+    vi.mocked(saveTorSettings).mockRejectedValueOnce(new Error('disk full'));
+    render(<TorSection />);
+    await statusLoaded();
+    const ln = await switchFor('Host an inbound onion service (Lightning)');
+    expect(ln.textContent).toBe('On');
+
+    fireEvent.click(ln);
+    expect(await screen.findByText('Failed to save Tor settings')).toBeTruthy();
+    expect(ln.textContent).toBe('On');
   });
 });
