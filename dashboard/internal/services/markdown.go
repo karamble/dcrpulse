@@ -455,17 +455,41 @@ func parsePageForm(lines []string, section string) BRPageSegment {
 // Stays comfortably under the 1 MiB floor of BR's per-message payload limit.
 const MaxInlineEmbedBytes = 800 * 1024
 
+func cleanEmbedField(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == ',', r == '=', r == '[', r == ']',
+			r < 0x20, r == 0x7f, r == '\u2028', r == '\u2029':
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
+func cleanEmbedData(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == ',', r == '[', r == ']',
+			r < 0x20, r == 0x7f, r == '\u2028', r == '\u2029':
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
 // BuildEmbedTag renders bruig's --embed[...]-- tag carrying an inline image.
 // Field order mirrors internal/mdembeds so an audited peer parses it
-// identically. Bruig does no escaping on name/type/data; commas and '=' in
-// name/mime would break the regex parser, so they are stripped defensively.
+// identically. Bruig does no escaping on name/type/data; commas, '=', brackets,
+// and control/line-break runes in name/mime would break or escape the tag
+// parser, so they are stripped defensively.
 // It is the inverse of parseBREmbedTag and is shared by the HTTP PM/GC handlers
 // and the MCP image-send tools so the wire format has a single source of truth.
 func BuildEmbedTag(name, mime, dataB64 string) string {
-	name = strings.ReplaceAll(name, ",", "")
-	name = strings.ReplaceAll(name, "=", "")
-	mime = strings.ReplaceAll(mime, ",", "")
-	mime = strings.ReplaceAll(mime, "=", "")
+	name = cleanEmbedField(name)
+	mime = cleanEmbedField(mime)
+	dataB64 = cleanEmbedData(dataB64)
 	var parts []string
 	if name != "" {
 		parts = append(parts, "name="+name)
@@ -482,8 +506,8 @@ func BuildEmbedTag(name, mime, dataB64 string) string {
 // BuildAudioNoteEmbedTag renders the tag bruig sends for a voice note: alt,
 // type, filename, data, with alt written raw exactly as bruig does.
 func BuildAudioNoteEmbedTag(filename, dataB64 string) string {
-	filename = strings.ReplaceAll(filename, ",", "")
-	filename = strings.ReplaceAll(filename, "=", "")
+	filename = cleanEmbedField(filename)
+	dataB64 = cleanEmbedData(dataB64)
 	return "--embed[alt=Audio note,type=audio/ogg,filename=" + filename + ",data=" + dataB64 + "]--"
 }
 

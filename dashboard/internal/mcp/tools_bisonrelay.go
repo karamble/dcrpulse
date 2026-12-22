@@ -1831,6 +1831,16 @@ func buildImageEmbedBody(relPath, message, mimeOverride string) (string, error) 
 		return "", fmt.Errorf("image exceeds the %d-byte inline embed cap; use br_file_send_path to send it as a file transfer instead", services.MaxInlineEmbedBytes)
 	}
 	mimeType := strings.TrimSpace(mimeOverride)
+	if mimeType != "" {
+		if strings.ContainsAny(mimeType, "\r\n,=[]") {
+			return "", fmt.Errorf("invalid mime type")
+		}
+		parsed, params, err := mime.ParseMediaType(mimeType)
+		if err != nil || parsed == "" || len(params) > 0 || strings.ContainsAny(parsed, " \t\r\n,=[]") {
+			return "", fmt.Errorf("invalid mime type")
+		}
+		mimeType = parsed
+	}
 	if mimeType == "" {
 		mimeType = mime.TypeByExtension(filepath.Ext(baseName))
 	}
