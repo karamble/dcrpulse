@@ -1487,6 +1487,11 @@ func BisonrelayPagesFetchHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "uid is required", http.StatusBadRequest)
 		return
 	}
+	uid, ok := brID(w, req.UID, "uid")
+	if !ok {
+		return
+	}
+	req.UID = uid
 	// Coerce submitted form values to the JSON types the resource handler
 	// expects, keyed by the declared field types, before relaying to the store
 	// owner: an intinput becomes a JSON number, every other field a string. This

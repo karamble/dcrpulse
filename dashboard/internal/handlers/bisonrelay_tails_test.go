@@ -117,6 +117,7 @@ func TestMalformedBRIDsAreRefusedBeforeBrclientd(t *testing.T) {
 		{"gc owner", BisonrelayGCOwnerHandler, gcid, `{"new_owner":"B"}`},
 		{"gc admins", BisonrelayGCAdminsHandler, gcid, `{"extra_admins":["V","B"]}`},
 		{"gc resend list", BisonrelayGCResendListHandler, gcid, `{"uid":"B"}`},
+		{"pages fetch", BisonrelayPagesFetchHandler, nil, `{"uid":"B","path":["index.md"]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.NewReplacer(`"B"`, `"`+tailsBadID+`"`, `"V"`, `"`+tailsValidID+`"`).Replace(tc.body)
