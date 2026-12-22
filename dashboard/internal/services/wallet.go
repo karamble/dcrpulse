@@ -37,6 +37,13 @@ import (
 var walletStatusTimeout = 10 * time.Second
 
 func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
+	wc := rpc.WalletClient
+	if wc == nil {
+		return &types.WalletStatus{
+			Status:      "no_wallet",
+			SyncMessage: "Wallet RPC client not initialized",
+		}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, walletStatusTimeout)
 	defer cancel()
 
@@ -44,7 +51,7 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 	// dcrwallet's own result: while dcrwallet runs against dcrd, its "version"
 	// field holds dcrd's version and the wallet's own is in "walletversion".
 	var walletInfo walletjson.InfoResult
-	raw, err := rpc.WalletClient.RawRequest(ctx, "getinfo", nil)
+	raw, err := wc.RawRequest(ctx, "getinfo", nil)
 	if err == nil {
 		err = json.Unmarshal(raw, &walletInfo)
 	}
@@ -59,17 +66,15 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 
 	unlocked := true
 	daemonConnected := snap.DaemonConnected
-	if rpc.WalletClient != nil {
-		if raw, werr := rpc.WalletClient.RawRequest(ctx, "walletinfo", nil); werr == nil {
-			var wi struct {
-				Unlocked        bool `json:"unlocked"`
-				DaemonConnected bool `json:"daemonconnected"`
-			}
-			if jerr := json.Unmarshal(raw, &wi); jerr == nil {
-				unlocked = wi.Unlocked
-				if !snap.DaemonConnected {
-					daemonConnected = wi.DaemonConnected
-				}
+	if raw, werr := wc.RawRequest(ctx, "walletinfo", nil); werr == nil {
+		var wi struct {
+			Unlocked        bool `json:"unlocked"`
+			DaemonConnected bool `json:"daemonconnected"`
+		}
+		if jerr := json.Unmarshal(raw, &wi); jerr == nil {
+			unlocked = wi.Unlocked
+			if !snap.DaemonConnected {
+				daemonConnected = wi.DaemonConnected
 			}
 		}
 	}
@@ -82,7 +87,7 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 
 	bestBlockHash := ""
 	var syncHeight int64
-	if bestHash, bestHeight, berr := rpc.WalletClient.GetBestBlock(ctx); berr == nil {
+	if bestHash, bestHeight, berr := wc.GetBestBlock(ctx); berr == nil {
 		syncHeight = bestHeight
 		bestBlockHash = bestHash.String()
 	}
@@ -638,7 +643,11 @@ var ErrWrongPassphrase = fmt.Errorf("invalid passphrase")
 func unlockAllAccountsForSpend(ctx context.Context, passphrase []byte) ([]uint32, error) {
 	// Names and numbers are all this needs, and gRPC Accounts carries both;
 	// unlocking must not depend on the JSON-RPC client being up.
-	resp, err := rpc.WalletGrpcClient.Accounts(ctx, &pb.AccountsRequest{})
+	gc := rpc.WalletGrpcClient
+	if gc == nil {
+		return nil, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	resp, err := gc.Accounts(ctx, &pb.AccountsRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("list accounts: %w", err)
 	}
@@ -1109,10 +1118,14 @@ func spvTicketPrice(ctx context.Context, info *types.WalletStakingInfo) {
 }
 
 func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, error) {
+	wc := rpc.WalletClient
+	if wc == nil {
+		return nil, fmt.Errorf("wallet RPC client not initialized")
+	}
 	stakingInfo := &types.WalletStakingInfo{}
 
 	// Fetch getstakeinfo
-	stakeInfoResult, err := rpc.WalletClient.RawRequest(ctx, "getstakeinfo", []json.RawMessage{})
+	stakeInfoResult, err := wc.RawRequest(ctx, "getstakeinfo", []json.RawMessage{})
 	if err != nil {
 		wlltLog.Warnf("Failed to get stake info: %v", err)
 		return nil, err
@@ -1153,7 +1166,7 @@ func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, erro
 	if SPVActive() {
 		spvTicketPrice(ctx, stakingInfo)
 	} else {
-		if estimate, err := rpc.WalletClient.EstimateStakeDiff(ctx, nil); err != nil {
+		if estimate, err := wc.EstimateStakeDiff(ctx, nil); err != nil {
 			wlltLog.Warnf("Failed to estimate stake diff: %v", err)
 		} else {
 			stakingInfo.EstimatedMin = estimate.Min
@@ -1161,7 +1174,7 @@ func FetchWalletStakingInfo(ctx context.Context) (*types.WalletStakingInfo, erro
 			stakingInfo.EstimatedExpected = estimate.Expected
 		}
 
-		if difficulty, err := rpc.WalletClient.GetStakeDifficulty(ctx); err != nil {
+		if difficulty, err := wc.GetStakeDifficulty(ctx); err != nil {
 			wlltLog.Warnf("Failed to get stake difficulty: %v", err)
 		} else {
 			stakingInfo.CurrentDifficulty = difficulty.CurrentStakeDifficulty
@@ -1262,6 +1275,10 @@ func walletTxRow(rpcTx listTxEntry, isMixed bool, currentHeight, voteMaturity in
 }
 
 func ListTransactions(ctx context.Context, count, from int) (*types.TransactionListResponse, error) {
+	wc := rpc.WalletClient
+	if wc == nil {
+		return nil, fmt.Errorf("wallet RPC client not initialized")
+	}
 	// Default parameters
 	if count <= 0 {
 		count = 50 // Default to 50 transactions
@@ -1285,7 +1302,7 @@ func ListTransactions(ctx context.Context, count, from int) (*types.TransactionL
 	}
 
 	// Call listtransactions RPC with parameters
-	result, err := rpc.WalletClient.RawRequest(ctx, "listtransactions", []json.RawMessage{
+	result, err := wc.RawRequest(ctx, "listtransactions", []json.RawMessage{
 		json.RawMessage(`"*"`),                    // account (all accounts)
 		json.RawMessage(fmt.Sprintf("%d", count)), // count
 		json.RawMessage(fmt.Sprintf("%d", from)),  // from (skip)
