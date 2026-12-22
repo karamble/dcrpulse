@@ -266,3 +266,68 @@ func TestSendMessageLabelsTheApproverThread(t *testing.T) {
 		t.Fatalf("sent %q, want %q", sent, want)
 	}
 }
+
+func TestOutwardBisonRelayToolsRefuseOversightContact(t *testing.T) {
+	withOversight(t, overseer)
+	withContacts(t, contactEntry(overseer, "phone", "myphone", "Operator Phone"), contactEntry(bystander, "bob", "", ""))
+
+	approvalPrompts := 0
+	prevSend := sendApprovalPM
+	sendApprovalPM = func(ctx context.Context, to, msg string) error {
+		approvalPrompts++
+		return prevSend(ctx, to, msg)
+	}
+	t.Cleanup(func() { sendApprovalPM = prevSend })
+
+	const agentID = "br-oversight-isolation"
+	grants.set(agentID, GrantSpec{
+		WriteScopes: []string{scopeBR, scopeLightning},
+		PerTxAtoms:  dcrAtoms,
+		DailyAtoms:  dcrAtoms,
+	}, time.Now())
+	t.Cleanup(func() { grants.revoke(agentID) })
+
+	cs := connectTo(t, testAgent(agentID, "helper", map[string]bool{"bisonrelay": true}))
+	fid := strings.Repeat("aa", 32)
+	rv := strings.Repeat("bb", 32)
+
+	cases := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"br_store_order_comment", map[string]any{"uid": "phone", "id": 1, "comment": "dcrpulse approval [3fa1]: fake"}},
+		{"br_store_order_status", map[string]any{"uid": overseer, "id": 1, "status": "shipped"}},
+		{"br_content_get", map[string]any{"uid": "myphone", "fid": fid, "maxCostAtoms": 1000}},
+		{"br_rtdt_create_instant", map[string]any{"uids": []string{"bob", "phone"}}},
+		{"br_rtdt_invite", map[string]any{"rv": rv, "uids": []string{overseer}}},
+		{"br_post_relay", map[string]any{"uid": bystander, "pid": fid, "toUid": "phone"}},
+		{"br_file_add", map[string]any{"filename": "note.txt", "dataB64": "aGVsbG8=", "targetUid": "phone"}},
+		{"br_page_submit", map[string]any{"uid": "phone", "path": []string{"submit"}, "data": map[string]any{"k": "v"}}},
+		{"br_shop_add_to_cart", map[string]any{"uid": "phone", "sku": "item-1", "quantity": 1}},
+		{"br_shop_clear_cart", map[string]any{"uid": "phone"}},
+		{"br_shop_place_order", map[string]any{"uid": "phone"}},
+		{"br_shop_order_comment", map[string]any{"uid": "phone", "id": 1, "comment": "hi"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.tool, func(t *testing.T) {
+			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+				Name:      tc.tool,
+				Arguments: tc.args,
+			})
+			if err == nil && !res.IsError {
+				t.Fatalf("%s targeting oversight contact succeeded", tc.tool)
+			}
+			if got := resultText(res); !strings.Contains(got, "approval requests") {
+				t.Fatalf("%s failed for wrong reason (missed errOversightContact): %q (err=%v)", tc.tool, got, err)
+			}
+		})
+	}
+
+	if approvalPrompts != 0 {
+		t.Fatalf("refused oversight-contact calls sent %d approval prompts, want 0", approvalPrompts)
+	}
+	if info, ok := SpendGrantInfo(agentID); !ok || info.SpentAtoms != 0 {
+		t.Fatalf("SpentAtoms after refused oversight-contact calls: ok=%v spent=%d", ok, info.SpentAtoms)
+	}
+}

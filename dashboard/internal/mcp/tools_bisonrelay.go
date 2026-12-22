@@ -933,6 +933,13 @@ var bisonrelayTools = []toolDef{
 		"Relay a Bison Relay post to one contact, or to all post subscribers when 'toUid' is empty. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brPostRelayInput) (any, error) {
 			return gatedWrite(a, "br_post_relay", scopeBR, &in.PID, func() (any, string, error) {
+				if in.ToUID != "" {
+					toUID, err := agentRecipient(ctx, in.ToUID)
+					if err != nil {
+						return nil, "", denial{err}
+					}
+					in.ToUID = toUID
+				}
 				if err := rpc.BrclientdRelayPost(ctx, in.UID, in.PID, in.ToUID); err != nil {
 					return nil, "", err
 				}
@@ -1044,6 +1051,13 @@ var bisonrelayTools = []toolDef{
 				if err != nil {
 					return nil, "", fmt.Errorf("invalid costDcr: %w", err)
 				}
+				if in.TargetUID != "" {
+					targetUID, err := agentRecipient(ctx, in.TargetUID)
+					if err != nil {
+						return nil, "", denial{err}
+					}
+					in.TargetUID = targetUID
+				}
 				body, err := rpc.BrclientdShareFile(ctx, in.Filename, in.Mime, bytes.NewReader(data), uint64(amt), in.TargetUID, in.Descr)
 				if err != nil {
 					return nil, "", err
@@ -1055,6 +1069,11 @@ var bisonrelayTools = []toolDef{
 		"Update the status of a Bison Relay storefront order. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brStoreOrderStatusInput) (any, error) {
 			return gatedWrite(a, "br_store_order_status", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				if err := rpc.BrclientdSetStoreOrderStatus(ctx, in.UID, in.ID, in.Status); err != nil {
 					return nil, "", err
 				}
@@ -1065,6 +1084,11 @@ var bisonrelayTools = []toolDef{
 		"Append a merchant comment to a Bison Relay storefront order; brclientd DMs the buyer. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brStoreOrderCommentInput) (any, error) {
 			return gatedWrite(a, "br_store_order_comment", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				if err := rpc.BrclientdAddStoreOrderComment(ctx, in.UID, in.ID, in.Comment); err != nil {
 					return nil, "", err
 				}
@@ -1203,6 +1227,15 @@ var bisonrelayTools = []toolDef{
 		"Create an instant Bison Relay realtime-voice call to a set of contacts. Requires a grant with Bison Relay write enabled. Returns the session metadata.",
 		func(ctx context.Context, a *agent, in brRTDTCreateInstantInput) (any, error) {
 			return gatedWrite(a, "br_rtdt_create_instant", scopeBR, new(string), func() (any, string, error) {
+				uids := make([]string, len(in.UIDs))
+				for i, raw := range in.UIDs {
+					uid, err := agentRecipient(ctx, raw)
+					if err != nil {
+						return nil, "", denial{err}
+					}
+					uids[i] = uid
+				}
+				in.UIDs = uids
 				body, err := rpc.BrclientdRTDTCreateInstant(ctx, in.UIDs)
 				if err != nil {
 					return nil, "", err
@@ -1218,6 +1251,15 @@ var bisonrelayTools = []toolDef{
 				if err != nil {
 					return nil, "", err
 				}
+				uids := make([]string, len(in.UIDs))
+				for i, raw := range in.UIDs {
+					uid, err := agentRecipient(ctx, raw)
+					if err != nil {
+						return nil, "", denial{err}
+					}
+					uids[i] = uid
+				}
+				in.UIDs = uids
 				if err := rpc.BrclientdRTDTInvite(ctx, rv, in.UIDs, in.AsPublisher); err != nil {
 					return nil, "", err
 				}
@@ -1463,6 +1505,11 @@ var bisonrelayTools = []toolDef{
 		"Submit a form on a Bison Relay page hosted by a remote contact (the outward, state-changing counterpart of br_page_fetch), e.g. a storefront add-to-cart or place-order. Provide the form's action path and a JSON data payload matching its fields. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brPageSubmitInput) (any, error) {
 			return gatedWrite(a, "br_page_submit", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				var data json.RawMessage
 				if in.Data != nil {
 					b, err := json.Marshal(in.Data)
@@ -1482,6 +1529,11 @@ var bisonrelayTools = []toolDef{
 		"Add a product to your cart at a remote Bison Relay simplestore merchant. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brShopAddToCartInput) (any, error) {
 			return gatedWrite(a, "br_shop_add_to_cart", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				qty := in.Quantity
 				if qty == 0 {
 					qty = 1
@@ -1498,6 +1550,11 @@ var bisonrelayTools = []toolDef{
 		"Empty your cart at a remote Bison Relay simplestore merchant. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brShopUIDInput) (any, error) {
 			return gatedWrite(a, "br_shop_clear_cart", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				res, err := brPageFetch(ctx, in.UID, []string{"clearCart"}, 0, 0, nil)
 				if err != nil {
 					return nil, "", err
@@ -1509,6 +1566,11 @@ var bisonrelayTools = []toolDef{
 		"Place an order for the items in your cart at a remote Bison Relay simplestore merchant. Returns the order page and, when the merchant issued one, its Lightning invoice together with the invoice's decoded amount and destination. The invoice is the merchant's claim: check its amount against the order total before paying it with ln_pay. Provide a shipping address only if an ordered product requires shipping. This creates an order but does not itself move funds. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brShopPlaceOrderInput) (any, error) {
 			return gatedWrite(a, "br_shop_place_order", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				var data json.RawMessage
 				if in.Shipping != nil {
 					if b, err := json.Marshal(in.Shipping); err == nil {
@@ -1529,6 +1591,11 @@ var bisonrelayTools = []toolDef{
 		"Add a comment to one of your orders at a remote Bison Relay simplestore merchant. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brShopOrderCommentInput) (any, error) {
 			return gatedWrite(a, "br_shop_order_comment", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
 				// simplestore's orderaddcomment expects the comment as a bare JSON string.
 				data, _ := json.Marshal(in.Comment)
 				res, err := brPageFetch(ctx, in.UID, []string{"orderaddcomment", strconv.FormatUint(in.ID, 10)}, 0, 0, data)
@@ -1541,7 +1608,8 @@ var bisonrelayTools = []toolDef{
 	agentTool("bisonrelay", "br_content_get",
 		"Start downloading a shared file advertised by a Bison Relay page download embed (e.g. a purchased digital product). maxCostAtoms defaults to 0 (free files only). A paid download spends over Lightning, so it additionally requires the Lightning scope and reserves the whole ceiling against the per-transaction and daily caps. Track progress with br_downloads. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brContentGetInput) (any, error) {
-			if err := grants.authorizeAction(a.id, scopeBR, time.Now()); err != nil {
+			now := time.Now()
+			if err := grants.authorizeAction(a.id, scopeBR, now); err != nil {
 				recordSpend(a, "br_content_get", 0, 0, in.UID, "denied", err.Error())
 				return nil, err
 			}
@@ -1558,17 +1626,34 @@ var bisonrelayTools = []toolDef{
 			// too; a free download reserves nothing, since the curve is 0 at 0.
 			feeCeiling := services.RoutingFeeCeilingAtoms(capAtoms)
 			reserved := capAtoms + feeCeiling
-			// A free download leaves the hold zero, so the refund is a no-op.
-			var h hold
+			var gen uint64
 			if capAtoms > 0 {
-				action := fmt.Sprintf("pay up to %s to download a Bison Relay file from %s", dcrAmountStr(capAtoms), in.UID)
 				var err error
-				if h, err = grants.authorizeSpendScoped(ctx, a.id, scopeLightning, capAtoms, feeCeiling, action, time.Now()); err != nil {
+				if gen, err = grants.reserveSpendScoped(a.id, scopeLightning, capAtoms, feeCeiling, now); err != nil {
 					if tripwire(a.id, err) {
 						recordSpend(a, "br_content_get", 0, capDCR, in.UID, "blocked", "spend-limit violation: grant revoked and token blocked")
 					} else {
 						recordSpend(a, "br_content_get", 0, capDCR, in.UID, "denied", err.Error())
 					}
+					return nil, err
+				}
+			}
+			uid, err := agentRecipient(ctx, in.UID)
+			if err != nil {
+				if capAtoms > 0 {
+					grants.refund(a.id, gen, reserved)
+				}
+				recordSpend(a, "br_content_get", 0, 0, in.UID, "denied", err.Error())
+				return nil, err
+			}
+			in.UID = uid
+			// A free download leaves the hold zero, so the refund is a no-op.
+			var h hold
+			if capAtoms > 0 {
+				action := fmt.Sprintf("pay up to %s to download a Bison Relay file from %s", dcrAmountStr(capAtoms), in.UID)
+				var err error
+				if h, err = grants.approveHold(ctx, a.id, gen, reserved, action); err != nil {
+					recordSpend(a, "br_content_get", 0, capDCR, in.UID, "denied", err.Error())
 					return nil, err
 				}
 			}
