@@ -218,7 +218,7 @@ The result is stored with the proposal: how many ballots verified, the count for
 **Export and import.** The **finished** and **abandoned** filters show an archive card with the number of archived proposals:
 
 - **Export** downloads every archived proposal as one JSON file.
-- **Import** reads such a file one proposal at a time and verifies each against the pinned server key before storing it; nothing in the file is trusted. An import adds proposals the archive does not hold and replaces only an earlier import; it never replaces a copy the dashboard fetched itself or the shipped snapshot. A date in the file later than the import is set to the import time. Each proposal that fails is listed with its reason. A vote check in the file is not imported.
+- **Import** reads such a file one proposal at a time and verifies each against the pinned server key before storing it; nothing in the file is trusted. An import adds proposals the archive does not hold and replaces only an earlier import; it never replaces a copy the dashboard fetched itself or the shipped snapshot. A date in the file later than the import is set to the import time. Each proposal that fails is listed with its reason, up to the first 1,000. A vote check in the file is not imported. A file may be up to 128 MiB and hold up to 50,000 proposals; a larger upload is refused. A field in the file that this version does not know is skipped.
 
 #### Casting a Politeia vote
 
@@ -262,7 +262,7 @@ After a successful cast - and also whenever the eligibility check discovers your
 - `POST /api/wallet/governance/proposals/cast-vote` (sign + cast ballot)
 - `POST /api/wallet/governance/votetrickle/start`, `POST /api/wallet/governance/votetrickle/stop?token=<token>` (start or stop a politeiavoter-mode run)
 - `GET /api/wallet/governance/votetrickle/status` (one entry per run), `GET /api/wallet/governance/votetrickle/events` (WebSocket event stream, replaying the last 200 events on connect)
-- `GET /api/wallet/governance/archive` (number of archived proposals), `GET /api/wallet/governance/archive/export`, `POST /api/wallet/governance/archive/import`
+- `GET /api/wallet/governance/archive` (number of archived proposals), `GET /api/wallet/governance/archive/export`, `POST /api/wallet/governance/archive/import` (answers **413** for a file over 128 MiB)
 - `POST /api/wallet/governance/proposals/{token}/verify-votes` (start a vote check), `GET` on the same path (its progress), `GET /api/wallet/governance/proposals/{token}/votes` (the checked ballots)
 
 When Politeia is disabled, these endpoints return **503 Service Unavailable**, except where the archive answers: a list holding archived proposals comes back with `offline` set to `disabled` (or `unreachable` when Politeia did not answer), an archived proposal's detail is served, and export, import and the votes download work.

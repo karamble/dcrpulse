@@ -154,7 +154,6 @@ func TestImportRefusesOtherFiles(t *testing.T) {
 		"no format":         `{"proposals":[]}`,
 		"format after list": `{"proposals":[],"format":"dcrpulse-politeia-archive"}`,
 		"empty object":      `{}`,
-		"unknown field":     `{"format":"dcrpulse-politeia-archive","extra":"boom","proposals":[]}`,
 	} {
 		if _, err := s.Import(strings.NewReader(doc)); err == nil {
 			t.Errorf("%s: imported", name)
@@ -162,6 +161,35 @@ func TestImportRefusesOtherFiles(t *testing.T) {
 	}
 	if res, err := s.Import(strings.NewReader(`{"format":"dcrpulse-politeia-archive","schemaVersion":1,"proposals":[]}`)); err != nil || res.Imported != 0 {
 		t.Fatalf("empty archive: %+v %v", res, err)
+	}
+}
+
+// A field this version does not know is skipped wherever it sits, so an
+// archive written by a later version still imports.
+func TestImportSkipsUnknownFields(t *testing.T) {
+	server := pitest.NewKey()
+	src := archive.NewStore(t.TempDir(), server.Pub)
+	now := time.Now().Unix()
+	stored(t, src, server, token, now-10)
+	proposals, err := json.Marshal(src.Export().Proposals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"format":"dcrpulse-politeia-archive","note":"later version",` +
+		`"extra":{"list":[1,{"deep":null},[]],"flag":true},"schemaVersion":1,` +
+		`"proposals":` + string(proposals) + `,"trailer":[[],{}]}`
+
+	dst := archive.NewStore(t.TempDir(), server.Pub)
+	res, err := dst.Import(strings.NewReader(doc))
+	if err != nil || res.Imported != 1 || res.Kept != 0 || len(res.Refused) != 0 {
+		t.Fatalf("import: %+v %v", res, err)
+	}
+	if _, ok := dst.Get(token); !ok {
+		t.Fatal("the proposal was not stored")
+	}
+	// An unknown field that is cut off is still an error.
+	if _, err := dst.Import(strings.NewReader(`{"format":"dcrpulse-politeia-archive","extra":{"list":[1,`)); err == nil {
+		t.Fatal("a truncated unknown field imported")
 	}
 }
 

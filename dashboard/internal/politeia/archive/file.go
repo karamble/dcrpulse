@@ -144,7 +144,14 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 				return res, wrapErr(err)
 			}
 		default:
-			return res, fmt.Errorf("unexpected Politeia archive field %v", t)
+			// A field this version does not know is skipped, so a later
+			// version can add one. The size cap still bounds it.
+			if err := skipValue(dec); err != nil {
+				return res, wrapErr(err)
+			}
+			if lr.N <= 0 {
+				return res, ErrArchiveTooLarge
+			}
 		}
 	}
 	if err := expectDelim(dec, '}'); err != nil {
@@ -157,6 +164,26 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 		return res, errors.New("not a dcrpulse Politeia archive")
 	}
 	return res, nil
+}
+
+// skipValue reads past one JSON value without holding it whole.
+func skipValue(dec *json.Decoder) error {
+	depth := 0
+	for {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth <= 0 {
+			return nil
+		}
+	}
 }
 
 func expectDelim(dec *json.Decoder, want json.Delim) error {
