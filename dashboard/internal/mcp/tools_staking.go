@@ -289,35 +289,48 @@ var stakingTools = []toolDef{
 			return resp, nil
 		}),
 	agentTool("staking", "staking_autobuyer_save_settings",
-		"Persist the automatic ticket-buyer settings (does not start it). Requires a staking grant.",
+		"Persist the automatic ticket-buyer settings (does not start it). Requires a staking grant covering the resolved ticket accounts.",
 		func(ctx context.Context, a *agent, in autobuyerSaveSettingsInput) (any, error) {
 			if in.VSPHost == "" || in.VSPPubkey == "" {
 				return nil, fmt.Errorf("vspHost and vspPubkey are required (see staking_vsps)")
 			}
-			if in.BalanceToMaintain < 0 {
-				return nil, fmt.Errorf("balanceToMaintain must be >= 0")
+			if _, err := dcrutil.NewAmount(in.BalanceToMaintain); err != nil || in.BalanceToMaintain < 0 {
+				return nil, fmt.Errorf("balanceToMaintain must be a valid non-negative DCR amount")
 			}
-			if err := grants.authorizeAction(a.id, scopeStaking, time.Now()); err != nil {
+			now := time.Now()
+			if err := grants.authorizeAction(a.id, scopeStaking, now); err != nil {
 				recordSpend(a, "staking_autobuyer_save_settings", in.Account, 0, in.VSPHost, "denied", err.Error())
 				return nil, err
 			}
+			accts, err := services.ResolveTicketAccounts(ctx, in.Account, in.Account)
+			if err != nil {
+				recordSpend(a, "staking_autobuyer_save_settings", in.Account, 0, in.VSPHost, "error", err.Error())
+				return nil, err
+			}
+			for _, acct := range []uint32{accts.Source, accts.Change} {
+				if err := grants.precheckAccount(a.id, acct, now); err != nil {
+					recordSpend(a, "staking_autobuyer_save_settings", acct, 0, in.VSPHost, "denied", err.Error())
+					return nil, err
+				}
+			}
 			// The autobuyer pays this host's fee on every ticket it buys, so it
 			// is constrained the same way an explicit purchase is.
-			if _, err := resolveKnownVSP(ctx, in.VSPHost, in.VSPPubkey); err != nil {
-				recordSpend(a, "staking_autobuyer_save_settings", in.Account, 0, in.VSPHost, "denied", err.Error())
+			vsp, err := resolveKnownVSP(ctx, in.VSPHost, in.VSPPubkey)
+			if err != nil {
+				recordSpend(a, "staking_autobuyer_save_settings", accts.Source, 0, in.VSPHost, "denied", err.Error())
 				return nil, err
 			}
 			s := types.AutobuyerSettings{
 				Account:           in.Account,
-				VspHost:           in.VSPHost,
+				VspHost:           vsp.Host,
 				VspPubkey:         in.VSPPubkey,
 				BalanceToMaintain: in.BalanceToMaintain,
 			}
 			if err := services.SaveAutobuyerSettings(ctx, &s); err != nil {
-				recordSpend(a, "staking_autobuyer_save_settings", in.Account, 0, in.VSPHost, "error", err.Error())
+				recordSpend(a, "staking_autobuyer_save_settings", accts.Source, 0, vsp.Host, "error", err.Error())
 				return nil, err
 			}
-			recordSpend(a, "staking_autobuyer_save_settings", in.Account, 0, in.VSPHost, "ok", "")
+			recordSpend(a, "staking_autobuyer_save_settings", accts.Source, 0, vsp.Host, "ok", "")
 			return map[string]any{"ok": true}, nil
 		}),
 	agentTool("staking", "staking_autobuyer_stop",

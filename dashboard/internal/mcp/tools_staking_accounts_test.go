@@ -78,3 +78,55 @@ func TestStakingPurchaseGatesOnTheResolvedAccounts(t *testing.T) {
 		t.Fatalf("audit entry %+v; want the grant gate refusing account 5, the mixed account", last)
 	}
 }
+
+func TestStakingAutobuyerSaveSettingsGatesOnResolvedAccounts(t *testing.T) {
+	// 1. Plain wallet: grant covers only account 2, agent requests account 0 -> denied.
+	withWalletStub(t, plainWalletStub{})
+	const plainID = "autobuyer-plain-acct"
+	grants.set(plainID, GrantSpec{
+		Accounts:    []uint32{2},
+		WriteScopes: []string{scopeStaking},
+		PerTxAtoms:  1e8,
+		DailyAtoms:  1e8,
+	}, time.Now())
+	t.Cleanup(func() { grants.revoke(plainID) })
+
+	csPlain := connectTo(t, testAgent(plainID, "staking-plain", map[string]bool{"staking": true}))
+	res, err := csPlain.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "staking_autobuyer_save_settings",
+		Arguments: map[string]any{
+			"account": 0, "balanceToMaintain": 0.0, "vspHost": "https://vsp.example", "vspPubkey": "k",
+		},
+	})
+	if err != nil {
+		t.Fatalf("transport error: %v", err)
+	}
+	if !res.IsError || !strings.Contains(resultText(res), "not covered by the agent's spend grant") {
+		t.Fatalf("ungranted plain account 0 was not refused: %q", resultText(res))
+	}
+
+	// 2. Privacy wallet: grant covers account 0, but autobuyer spends mixed/change (5 and 6) -> denied.
+	withWalletStub(t, privacyWalletStub{})
+	const privID = "autobuyer-priv-acct"
+	grants.set(privID, GrantSpec{
+		Accounts:    []uint32{0},
+		WriteScopes: []string{scopeStaking},
+		PerTxAtoms:  1e8,
+		DailyAtoms:  1e8,
+	}, time.Now())
+	t.Cleanup(func() { grants.revoke(privID) })
+
+	csPriv := connectTo(t, testAgent(privID, "staking-priv", map[string]bool{"staking": true}))
+	resPriv, err := csPriv.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "staking_autobuyer_save_settings",
+		Arguments: map[string]any{
+			"account": 0, "balanceToMaintain": 1.0, "vspHost": "https://vsp.example", "vspPubkey": "k",
+		},
+	})
+	if err != nil {
+		t.Fatalf("transport error: %v", err)
+	}
+	if !resPriv.IsError || !strings.Contains(resultText(resPriv), "not covered by the agent's spend grant") {
+		t.Fatalf("ungranted privacy mixed account 5 was not refused: %q", resultText(resPriv))
+	}
+}
