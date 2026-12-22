@@ -483,10 +483,12 @@ func rosterMessage(rec *WalletRecord) *Message {
 // inboundRosterHD verifies the roster against everything this node
 // already knows, then imports the ladder. Nothing in the frame is
 // trusted: the roster must contain our xpub and the initiator's, and the
-// wallet id must re-derive byte-identically from the xpub set.
-func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *Message, fromUID string) {
+// wallet id must re-derive byte-identically from the xpub set. Reports true
+// when a verified first roster was held back due to a transient chain-tip read
+// failure so its frame mid can remain retryable.
+func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *Message, fromUID string) bool {
 	if fromUID != rec.InitiatorUID {
-		return
+		return false
 	}
 	fail := func(reason string) {
 		failRound(store, rec.TempID, reason)
@@ -509,10 +511,10 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 			// no inbound frame may fail or destroy the record.
 			if rec.Status == StatusAttested || rec.Status == StatusPendingImport || rec.Status == StatusActive {
 				msigLog.Warnf("roster for %q ignored: it contradicts the settled key set", rec.Label)
-				return
+				return false
 			}
 			fail("the initiator sent a second, different key set for this round")
-			return
+			return false
 		}
 		if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
 			if r.Role != RoleCosigner || r.InitiatorUID != fromUID || r.Terminal() || !rosterMatchesRecord(r, msg) {
@@ -533,28 +535,28 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 				msigLog.Warnf("ready: %v", err)
 			}
 		}
-		return
+		return false
 	default:
 		// No roster belongs in this state, and a terminal round stays terminal.
-		return
+		return false
 	}
 	if msg.Ver != ProtoHD || len(msg.Xpubs) == 0 {
 		fail("the initiator sent a non-HD roster for an HD round")
-		return
+		return false
 	}
 	if msg.M != rec.M || msg.N != rec.N || msg.Network != rec.Network || msg.Label != rec.Label {
 		fail("roster contradicts the invite")
-		return
+		return false
 	}
 	params, err := paramsForNetwork(rec.Network)
 	if err != nil {
 		fail(err.Error())
-		return
+		return false
 	}
 	for _, x := range msg.Xpubs {
 		if _, err := ParseXpub(x, params); err != nil {
 			fail("roster key does not belong to this network")
-			return
+			return false
 		}
 	}
 	ownIn, initiatorIn := false, false
@@ -568,21 +570,21 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 	}
 	if !ownIn || !initiatorIn {
 		fail("roster omits an expected key")
-		return
+		return false
 	}
 	derived, err := WalletIDForRoster(msg.M, msg.Xpubs, params)
 	if err != nil {
 		fail(err.Error())
-		return
+		return false
 	}
 	if derived != msg.Address {
 		fail("roster address does not derive from its keys")
-		return
+		return false
 	}
 	members, err := rosterMembersFromFrame(rec, msg)
 	if err != nil {
 		fail(err.Error())
-		return
+		return false
 	}
 	// The initiator must have committed to this exact key set before this
 	// node commits to anything. A roster whose sender will not sign it is one
@@ -590,18 +592,18 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 	digest := AttestRosterMessage(rec.Network, rec.TempID, msg.M, msg.N, msg.Address, members)
 	if msg.Attest == "" {
 		fail("the initiator did not sign this roster; ask them to upgrade dcrpulse")
-		return
+		return false
 	}
 	if err := VerifyAttest(rec.Peers[0].Xpub, digest, msg.Attest, params); err != nil {
 		fail(fmt.Sprintf("the initiator's signature over this roster is not valid: %v", err))
-		return
+		return false
 	}
 	// The wallet's history starts here at the latest: no address can be
 	// handed out before this member confirms, which comes after this.
 	tip, err := tipHeightSeam(ctx)
 	if err != nil {
 		msigLog.Warnf("roster for %q held back: read the chain tip: %v", rec.Label, err)
-		return
+		return true
 	}
 	if err := store.UpdateWallet(rec.TempID, func(r *WalletRecord) error {
 		if r.Status != StatusAccepted || r.Role != RoleCosigner || r.InitiatorUID != fromUID {
@@ -639,11 +641,12 @@ func inboundRosterHD(ctx context.Context, store *Store, rec *WalletRecord, msg *
 		return nil
 	}); err != nil {
 		msigLog.Error(err)
-		return
+		return false
 	}
 	msigLog.Infof("roster for %q verified; confirm the cosigners to finish joining", rec.Label)
 	walletAlert(rec, alertActionNeeded, StatusConfirming,
 		fmt.Sprintf("%s is ready for your check. Compare the 16-word fingerprint with your cosigners, then confirm.", quoted(rec)))
+	return false
 }
 
 // rosterMembersFromFrame pairs the keys of a first roster with their holders

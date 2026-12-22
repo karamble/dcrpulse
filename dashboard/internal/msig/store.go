@@ -716,6 +716,18 @@ func (s *Store) MarkProcessed(mid string, now time.Time) (bool, error) {
 	return true, s.saveLocked()
 }
 
+// UnmarkProcessed removes a frame mid from the replay journal when an inbound
+// handler had to hold the verified frame back for a transient wallet RPC error.
+func (s *Store) UnmarkProcessed(mid string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.data.ProcessedMids[mid]; !ok {
+		return nil
+	}
+	delete(s.data.ProcessedMids, mid)
+	return s.saveLocked()
+}
+
 // markProcessedLocked journals a mid and reports whether it was new. The
 // caller must hold s.mu and save.
 func (s *Store) markProcessedLocked(mid string, now time.Time) bool {
