@@ -219,16 +219,19 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	if accts, aerr := services.FetchAllAccounts(checkCtx); aerr == nil {
-		for _, a := range accts {
-			if strings.EqualFold(a.AccountName, accountName) {
-				checkCancel()
-				http.Error(w, "An account with that name already exists", http.StatusConflict)
-				return
-			}
+	accts, aerr := services.FetchAllAccounts(checkCtx)
+	checkCancel()
+	if aerr != nil {
+		wlltLog.Errorf("Import xpub: list accounts: %v", aerr)
+		http.Error(w, "failed to check existing accounts", http.StatusBadGateway)
+		return
+	}
+	for _, a := range accts {
+		if strings.EqualFold(a.AccountName, accountName) {
+			http.Error(w, "An account with that name already exists", http.StatusConflict)
+			return
 		}
 	}
-	checkCancel()
 	// Reject re-importing a key that already backs an existing account, under
 	// any name or index (compared by pubkey, so metadata cannot mask it).
 	dupCtx, dupCancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -268,9 +271,12 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		// dcrwallet number (>= 2^31) is resolved by name. Omitted for a monitor-only
 		// xpub - no mapping is stored.
 		if req.AccountIndex != nil {
-			if accts, aerr := services.FetchAllAccounts(ctx); aerr == nil {
+			accts, aerr := services.FetchAllAccounts(ctx)
+			if aerr != nil {
+				wlltLog.Warnf("Failed to resolve imported account %q to record BIP44 index: %v", accountName, aerr)
+			} else {
 				for _, a := range accts {
-					if strings.EqualFold(a.AccountName, accountName) {
+					if strings.EqualFold(a.AccountName, accountName) && a.AccountNumber >= importedAccountNumber {
 						if serr := services.SetXpubAccountIndex(ctx, a.AccountNumber, *req.AccountIndex); serr != nil {
 							wlltLog.Warnf("Failed to record BIP44 index for account %q: %v", accountName, serr)
 						}
@@ -679,12 +685,20 @@ func RenameAccountHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Block renaming the special accounts other daemons bind to by name
 	// (mixed/unmixed/lightning/dex); renaming them breaks those bindings.
-	if accts, aerr := services.FetchAllAccounts(ctx); aerr == nil {
-		for _, a := range accts {
-			if a.AccountNumber == req.AccountNumber && services.IsReservedAccountName(a.AccountName) {
-				http.Error(w, "this account is reserved and cannot be renamed", http.StatusBadRequest)
-				return
-			}
+	accts, aerr := services.FetchAllAccounts(ctx)
+	if aerr != nil {
+		wlltLog.Errorf("Rename account: list accounts: %v", aerr)
+		http.Error(w, "rename failed", http.StatusInternalServerError)
+		return
+	}
+	for _, a := range accts {
+		if a.AccountNumber == req.AccountNumber && services.IsReservedAccountName(a.AccountName) {
+			http.Error(w, "this account is reserved and cannot be renamed", http.StatusBadRequest)
+			return
+		}
+		if a.AccountNumber != req.AccountNumber && strings.EqualFold(a.AccountName, name) {
+			http.Error(w, "An account with that name already exists", http.StatusConflict)
+			return
 		}
 	}
 

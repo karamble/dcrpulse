@@ -420,24 +420,27 @@ func fetchAllAccounts(ctx context.Context, bal *walletBalances) ([]types.Account
 	balanceResp, err := bal.get(ctx)
 	if err != nil {
 		wlltLog.Warnf("Failed to get accounts: %v", err)
-		return []types.AccountInfo{}, nil
+		return nil, fmt.Errorf("get balance: %w", err)
 	}
 
 	// getbalance does not return account numbers or per-account encryption
 	// state; resolve them via gRPC Accounts.
-	numbers := map[string]uint32{}
-	encrypted := map[string]bool{}
-	unlocked := map[string]bool{}
-	if rpc.WalletGrpcClient != nil {
-		if acctsResp, err := rpc.WalletGrpcClient.Accounts(ctx, &pb.AccountsRequest{}); err != nil {
-			wlltLog.Warnf("GRPC Accounts call failed, account numbers will be 0: %v", err)
-		} else {
-			for _, a := range acctsResp.Accounts {
-				numbers[a.AccountName] = a.AccountNumber
-				encrypted[a.AccountName] = a.AccountEncrypted
-				unlocked[a.AccountName] = a.AccountUnlocked
-			}
-		}
+	gc := rpc.WalletGrpcClient
+	if gc == nil {
+		return nil, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	acctsResp, err := gc.Accounts(ctx, &pb.AccountsRequest{})
+	if err != nil {
+		wlltLog.Warnf("GRPC Accounts call failed: %v", err)
+		return nil, fmt.Errorf("list accounts: %w", err)
+	}
+	numbers := make(map[string]uint32, len(acctsResp.Accounts))
+	encrypted := make(map[string]bool, len(acctsResp.Accounts))
+	unlocked := make(map[string]bool, len(acctsResp.Accounts))
+	for _, a := range acctsResp.Accounts {
+		numbers[a.AccountName] = a.AccountNumber
+		encrypted[a.AccountName] = a.AccountEncrypted
+		unlocked[a.AccountName] = a.AccountUnlocked
 	}
 
 	xpubIndexes := loadXpubAccountIndexes(ctx)
