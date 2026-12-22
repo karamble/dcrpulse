@@ -81,6 +81,7 @@ func SetAgentAllowedIPs(id string, ips []string) (bool, error) {
 	if !reg.setAllowedIPs(id, ips) {
 		return false, nil
 	}
+	surface.endAgentListens(id)
 	return true, saveAgents()
 }
 

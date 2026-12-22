@@ -253,3 +253,55 @@ func TestListenRefusalsAreDistinct(t *testing.T) {
 		t.Errorf("with the surface down the refusal = %v, want errSurfaceDown", err)
 	}
 }
+
+func TestSetAgentAllowedIPsEndsOpenListens(t *testing.T) {
+	surfaceUpForTest(t)
+
+	const target = "ip-sweep-target"
+	const other = "ip-sweep-bystander"
+	reg.addToken(target, "target", "tok-target")
+	reg.addToken(other, "other", "tok-other")
+	t.Cleanup(func() {
+		reg.remove(target)
+		reg.remove(other)
+	})
+
+	cancelled := make([]chan struct{}, maxListensPerAgent)
+	for i := 0; i < maxListensPerAgent; i++ {
+		ch := make(chan struct{})
+		cancelled[i] = ch
+		if _, err := surface.addListen(target, func() { close(ch) }); err != nil {
+			t.Fatalf("register target listen %d: %v", i, err)
+		}
+	}
+	otherCh := make(chan struct{})
+	otherID, err := surface.addListen(other, func() { close(otherCh) })
+	if err != nil {
+		t.Fatalf("register bystander listen: %v", err)
+	}
+	t.Cleanup(func() { surface.removeListen(otherID) })
+
+	ok, _ := SetAgentAllowedIPs(target, []string{"127.0.0.1"})
+	if !ok {
+		t.Fatal("SetAgentAllowedIPs returned ok=false for registered agent")
+	}
+
+	for i, ch := range cancelled {
+		select {
+		case <-ch:
+		default:
+			t.Fatalf("target listen %d remained open after SetAgentAllowedIPs restricted source IPs", i)
+		}
+	}
+	select {
+	case <-otherCh:
+		t.Fatal("bystander agent listen was cancelled by SetAgentAllowedIPs on another agent")
+	default:
+	}
+
+	slotID, err := surface.addListen(target, func() {})
+	if err != nil {
+		t.Fatalf("target listen slot still occupied after SetAgentAllowedIPs: %v", err)
+	}
+	surface.removeListen(slotID)
+}

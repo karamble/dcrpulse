@@ -152,9 +152,10 @@ func (a *agent) remoteAllowed(remoteAddr string) bool {
 	return false
 }
 
-// setAllowedIPs replaces an agent's allowed-IP entries. Unlike setDomains it
-// needs no onChange: enforcement happens per request at auth time, not in the
-// cached scoped server. Returns false if no such agent.
+// setAllowedIPs replaces an agent's allowed-IP entries. The cached scoped
+// server is unchanged (IP checks run per request), while SetAgentAllowedIPs
+// ends any already-open listen streams so they re-authenticate against the new
+// allowlist. Returns false if no such agent.
 func (r *registry) setAllowedIPs(id string, entries []string) bool {
 	r.mu.Lock()
 	a := r.agents[id]
