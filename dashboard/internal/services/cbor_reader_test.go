@@ -45,6 +45,34 @@ func TestCBORSkipBoundsHostileStringLengths(t *testing.T) {
 			buf:     []byte{0x82, 0x01, 0x02},
 			wantPos: 3,
 		},
+		{
+			// 0xbb = map with 8-byte pair count; 2*(2^63) wraps uint64 to 0!
+			name:    "map length 2^63",
+			buf:     []byte{0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0},
+			wantErr: true,
+		},
+		{
+			name:    "map length 2^64-1",
+			buf:     []byte{0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+			wantErr: true,
+		},
+		{
+			name:    "array length 2^63",
+			buf:     []byte{0x9b, 0x80, 0, 0, 0, 0, 0, 0, 0},
+			wantErr: true,
+		},
+		{
+			// 0xa2 = 2-pair map with only 1 pair present.
+			name:    "truncated map",
+			buf:     []byte{0xa2, 0x01, 0x02},
+			wantErr: true,
+		},
+		{
+			// 0xa2 = 2-pair map of small ints: valid skip consumes 5 bytes.
+			name:    "valid map skip",
+			buf:     []byte{0xa2, 0x01, 0x02, 0x03, 0x04},
+			wantPos: 5,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
