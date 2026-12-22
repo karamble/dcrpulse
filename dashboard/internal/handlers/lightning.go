@@ -395,7 +395,7 @@ func LightningChannelEventsHandler(w http.ResponseWriter, r *http.Request) {
 	events, err := services.SubscribeLightningChannelEvents(ctx)
 	if err != nil {
 		lghtLog.Errorf("SubscribeLightningChannelEvents: %v", err)
-		_ = conn.WriteJSON(map[string]string{"error": err.Error()})
+		_ = wsWriteJSON(conn, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -420,11 +420,11 @@ func LightningChannelEventsHandler(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(ev); err != nil {
+			if err := wsWriteJSON(conn, ev); err != nil {
 				return
 			}
 		case <-keepAlive.C:
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		}
@@ -516,20 +516,20 @@ func LightningSendPaymentHandler(w http.ResponseWriter, r *http.Request) {
 	mt, raw, err := conn.ReadMessage()
 	_ = conn.SetReadDeadline(time.Time{})
 	if err != nil {
-		_ = conn.WriteJSON(map[string]string{"error": "no request received"})
+		_ = wsWriteJSON(conn, map[string]string{"error": "no request received"})
 		return
 	}
 	if mt != websocket.TextMessage {
-		_ = conn.WriteJSON(map[string]string{"error": "request must be a text frame"})
+		_ = wsWriteJSON(conn, map[string]string{"error": "request must be a text frame"})
 		return
 	}
 	var req types.LightningSendPaymentRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		_ = conn.WriteJSON(map[string]string{"error": "invalid request body"})
+		_ = wsWriteJSON(conn, map[string]string{"error": "invalid request body"})
 		return
 	}
 	if strings.TrimSpace(req.PayReq) == "" {
-		_ = conn.WriteJSON(map[string]string{"error": "payReq required"})
+		_ = wsWriteJSON(conn, map[string]string{"error": "payReq required"})
 		return
 	}
 
@@ -550,11 +550,11 @@ func LightningSendPaymentHandler(w http.ResponseWriter, r *http.Request) {
 
 	snaps, err := services.StreamLightningPayment(ctx, &req)
 	if err != nil {
-		_ = conn.WriteJSON(map[string]string{"error": err.Error()})
+		_ = wsWriteJSON(conn, map[string]string{"error": err.Error()})
 		return
 	}
 	for snap := range snaps {
-		if err := conn.WriteJSON(snap); err != nil {
+		if err := wsWriteJSON(conn, snap); err != nil {
 			return
 		}
 	}
@@ -638,7 +638,7 @@ func LightningInvoiceEventsHandler(w http.ResponseWriter, r *http.Request) {
 
 	events, err := services.StreamLightningInvoiceEvents(ctx)
 	if err != nil {
-		_ = conn.WriteJSON(map[string]string{"error": err.Error()})
+		_ = wsWriteJSON(conn, map[string]string{"error": err.Error()})
 		return
 	}
 	// A quiet node emits nothing for hours, and a half-open connection never
@@ -652,11 +652,11 @@ func LightningInvoiceEventsHandler(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(ev); err != nil {
+			if err := wsWriteJSON(conn, ev); err != nil {
 				return
 			}
 		case <-keepAlive.C:
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		}

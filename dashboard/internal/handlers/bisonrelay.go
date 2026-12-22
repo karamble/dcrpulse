@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/gorilla/websocket"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
@@ -102,14 +101,14 @@ func BisonrelayEventsHandler(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-pinger.C:
-			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		case evt, ok := <-events:
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(evt); err != nil {
+			if err := wsWriteJSON(conn, evt); err != nil {
 				return
 			}
 		}
@@ -1488,6 +1487,11 @@ func BisonrelayPagesFetchHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "uid is required", http.StatusBadRequest)
 		return
 	}
+	uid, ok := brID(w, req.UID, "uid")
+	if !ok {
+		return
+	}
+	req.UID = uid
 	// Coerce submitted form values to the JSON types the resource handler
 	// expects, keyed by the declared field types, before relaying to the store
 	// owner: an intinput becomes a JSON number, every other field a string. This
@@ -1753,10 +1757,40 @@ var (
 	brBackupSize      int64
 	brBackupStartedAt time.Time
 	brBackupReadyAt   time.Time
+	brBackupCancel    context.CancelFunc
 	// brBackupGen invalidates a prepare superseded by a newer one; only the
 	// goroutine whose generation is still current may publish its result.
 	brBackupGen int64
 )
+
+func init() {
+	services.OnActiveWalletChange(func(_ services.ActiveWalletChange) {
+		resetBrBackupSlot()
+	})
+}
+
+func resetBrBackupSlot() {
+	brBackupMu.Lock()
+	cancel := brBackupCancel
+	brBackupCancel = nil
+	oldPath := brBackupPath
+	brBackupState = ""
+	brBackupErr = ""
+	brBackupPath = ""
+	brBackupFilename = ""
+	brBackupCType = ""
+	brBackupSize = 0
+	brBackupStartedAt = time.Time{}
+	brBackupReadyAt = time.Time{}
+	brBackupGen++
+	brBackupMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if oldPath != "" {
+		_ = os.Remove(oldPath)
+	}
+}
 
 type brBackupStatus struct {
 	State     string `json:"state"`
@@ -1793,11 +1827,16 @@ func brBackupStatusLocked() brBackupStatus {
 func BisonrelayBackupPrepareHandler(w http.ResponseWriter, r *http.Request) {
 	brBackupMu.Lock()
 	if brBackupState != "preparing" {
+		if brBackupCancel != nil {
+			brBackupCancel()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		brBackupCancel = cancel
 		brBackupState = "preparing"
 		brBackupErr = ""
 		brBackupStartedAt = time.Now()
 		brBackupGen++
-		go runBrBackupPrepare(brBackupGen, brBackupPath)
+		go runBrBackupPrepare(ctx, cancel, brBackupGen, brBackupPath)
 	}
 	st := brBackupStatusLocked()
 	brBackupMu.Unlock()
@@ -1817,8 +1856,7 @@ func BisonrelayBackupStatusHandler(w http.ResponseWriter, r *http.Request) {
 // it to a temp file. Detached from the originating request so navigation
 // does not abort it; the context bounds a stalled stream so the slot cannot
 // stay "preparing" forever.
-func runBrBackupPrepare(gen int64, oldPath string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+func runBrBackupPrepare(ctx context.Context, cancel context.CancelFunc, gen int64, oldPath string) {
 	defer cancel()
 
 	// Reap temp files orphaned by a previous dashboard process. The current
@@ -1995,12 +2033,37 @@ func BisonrelayStoreProductsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The store delivers sendfilename to a buyer on purchase, so a path escaping
-	// the store dir would exfiltrate any file the daemon can read.
-	if v, ok := req["sendfilename"]; ok && v != nil {
-		name, isStr := v.(string)
-		if !isStr || (name != "" && !utils.SafeStoreMediaPath(name)) {
+	// the store dir would exfiltrate any file the daemon can read. Go's JSON
+	// decoder on brclientd matches struct fields case-insensitively, so check
+	// every case-folded variant, refuse duplicates, and canonicalize the key.
+	var sfKey string
+	var sfVal any
+	sfSeen := false
+	for k, v := range req {
+		if !strings.EqualFold(k, "sendfilename") {
+			continue
+		}
+		if sfSeen {
 			http.Error(w, "invalid sendfilename", http.StatusBadRequest)
 			return
+		}
+		sfSeen = true
+		sfKey = k
+		sfVal = v
+	}
+	if sfSeen {
+		if sfVal != nil {
+			name, isStr := sfVal.(string)
+			if !isStr || (name != "" && !utils.SafeStoreMediaPath(name)) {
+				http.Error(w, "invalid sendfilename", http.StatusBadRequest)
+				return
+			}
+			if sfKey != "sendfilename" {
+				delete(req, sfKey)
+				req["sendfilename"] = name
+			}
+		} else if sfKey != "sendfilename" {
+			delete(req, sfKey)
 		}
 	}
 	brDo204(w, func() error { return rpc.BrclientdSaveStoreProduct(r.Context(), req) })

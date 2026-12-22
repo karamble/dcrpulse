@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/decred/slog"
-	"github.com/gorilla/websocket"
 )
 
 // streamEventsWS is the shared body of the event-streamer endpoints: upgrade,
@@ -26,7 +25,7 @@ func streamEventsWS[T any](w http.ResponseWriter, r *http.Request, log slog.Logg
 	defer conn.Close()
 
 	for _, ev := range replay {
-		if err := conn.WriteJSON(ev); err != nil {
+		if err := wsWriteJSON(conn, ev); err != nil {
 			return
 		}
 	}
@@ -53,11 +52,11 @@ func streamEventsWS[T any](w http.ResponseWriter, r *http.Request, log slog.Logg
 			if !ok {
 				return
 			}
-			if err := conn.WriteJSON(ev); err != nil {
+			if err := wsWriteJSON(conn, ev); err != nil {
 				return
 			}
 		case <-keepAlive.C:
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if err := wsWritePing(conn); err != nil {
 				return
 			}
 		case <-notify:

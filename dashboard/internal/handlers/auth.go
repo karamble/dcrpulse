@@ -95,6 +95,7 @@ func AuthSetupHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	dropOpenWebSockets("app password configured")
 	if err := auth.SetSessionCookie(w, r); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -122,6 +123,7 @@ func AuthLogoutHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "logout could not revoke the session: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	dropOpenWebSockets("session revoked")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -143,6 +145,7 @@ func AuthChangeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	dropOpenWebSockets("password changed")
 	// Refresh the cookie so the session stays alive after the change.
 	_ = auth.SetSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)

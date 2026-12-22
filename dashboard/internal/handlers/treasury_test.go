@@ -3,6 +3,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -115,5 +116,68 @@ func TestTreasuryRunwayRejectsABadSpend(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%q: status %d", q, rec.Code)
 		}
+	}
+}
+
+func TestExplorerAndTreasuryReadsCancelWithRequest(t *testing.T) {
+	// A slow daemon RPC that blocks until the caller cancels or the test ends.
+	unblock := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-unblock:
+		}
+	}))
+	t.Cleanup(func() {
+		close(unblock)
+		srv.Close()
+	})
+
+	c, err := rpcclient.New(&rpcclient.ConnConfig{
+		Host:         strings.TrimPrefix(srv.URL, "http://"),
+		User:         "u",
+		Pass:         "p",
+		HTTPPostMode: true,
+		DisableTLS:   true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	old := rpc.DcrdClient
+	rpc.DcrdClient = c
+	t.Cleanup(func() { rpc.DcrdClient = old })
+
+	cases := []struct {
+		name    string
+		url     string
+		handler http.HandlerFunc
+	}{
+		{"explorer mempool", "/api/explorer/mempool", GetMempoolTransactionsHandler},
+		{"explorer search", "/api/explorer/search?q=100", SearchHandler},
+		{"treasury spend limit", "/api/treasury/spend-limit", GetTreasurySpendLimitHandler},
+		{"treasury outlook", "/api/treasury/outlook", GetTreasuryOutlookHandler},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			req := httptest.NewRequest(http.MethodGet, tc.url, nil).WithContext(ctx)
+			rec := httptest.NewRecorder()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				tc.handler(rec, req)
+			}()
+
+			time.Sleep(30 * time.Millisecond)
+			cancel()
+
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatalf("%s did not stop when request context was canceled", tc.name)
+			}
+		})
 	}
 }
