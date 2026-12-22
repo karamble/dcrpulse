@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -140,5 +141,84 @@ func TestValidateProofMalformedPath(t *testing.T) {
 	v := ValidateProof(context.Background(), "ab", "cd", path, "ef")
 	if v.MerklePathValid || !strings.Contains(v.Note, "malformed merkle path") {
 		t.Fatalf("validation = %+v", v)
+	}
+}
+
+func TestApplyResultRefusesUnverifiedAnchoredTransition(t *testing.T) {
+	leaves := make([]*[sha256.Size]byte, 4)
+	for i := range leaves {
+		h := sha256.Sum256([]byte{byte(0x40 + i)})
+		leaves[i] = &h
+	}
+	br := merkle.AuthPath(leaves, leaves[2])
+	root, err := merkle.VerifyAuthPath(br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validPath, err := json.Marshal(br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPath, err := json.Marshal(merkle.AuthPath(leaves, leaves[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	digest := hex.EncodeToString(leaves[2][:])
+	rootHex := hex.EncodeToString(root[:])
+	validTxID := strings.Repeat("ab", 32)
+	zeroTxID := strings.Repeat("0", 64)
+	otherRootHex := hex.EncodeToString(leaves[0][:])
+
+	store, err := OpenStore(filepath.Join(t.TempDir(), "timestamps.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Create(&Record{
+		Digest:   digest,
+		Filename: "doc.pdf",
+		FileSize: 123,
+		Status:   StatusAwaiting,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	badResults := []struct {
+		name string
+		res  DigestResult
+	}{
+		{"malformed txid", DigestResult{State: StateAnchored, AnchorTime: 1700000000, TxID: "bad", MerkleRoot: rootHex, MerklePath: validPath}},
+		{"all-zero txid", DigestResult{State: StateAnchored, AnchorTime: 1700000000, TxID: zeroTxID, MerkleRoot: rootHex, MerklePath: validPath}},
+		{"empty merkle path", DigestResult{State: StateAnchored, AnchorTime: 1700000000, TxID: validTxID, MerkleRoot: rootHex}},
+		{"unmatched leaf path", DigestResult{State: StateAnchored, AnchorTime: 1700000000, TxID: validTxID, MerkleRoot: rootHex, MerklePath: otherPath}},
+		{"mismatched merkle root", DigestResult{State: StateAnchored, AnchorTime: 1700000000, TxID: validTxID, MerkleRoot: otherRootHex, MerklePath: validPath}},
+	}
+	for _, tc := range badResults {
+		ApplyResult(store, digest, tc.res)
+		rec, err := store.Get(digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Status == StatusAnchored {
+			t.Fatalf("%s promoted record to terminal StatusAnchored without valid proof", tc.name)
+		}
+		if len(store.PendingDigests()) != 1 {
+			t.Fatalf("%s dropped record from PendingDigests()", tc.name)
+		}
+	}
+
+	ApplyResult(store, digest, DigestResult{
+		State:      StateAnchored,
+		AnchorTime: 1700000000,
+		TxID:       validTxID,
+		MerkleRoot: rootHex,
+		MerklePath: validPath,
+	})
+	rec, err := store.Get(digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != StatusAnchored || len(store.PendingDigests()) != 0 {
+		t.Fatalf("valid anchored proof did not promote record: status=%s pending=%v", rec.Status, store.PendingDigests())
 	}
 }

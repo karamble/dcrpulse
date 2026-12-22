@@ -77,11 +77,15 @@ var timestampTools = []toolDef{
 			}
 			res, found := vr[digest]
 			resp["dcrtime"] = res
+			var val *timestamp.Validation
 			if found && res.TxID != "" && !dcrdOff() && rpc.DcrdClient != nil {
-				resp["validation"] = timestamp.ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
+				val = timestamp.ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
+				resp["validation"] = val
 			}
 			if resp["inArchive"] == true && found {
-				timestamp.ApplyResult(store, digest, res)
+				if res.State != timestamp.StateAnchored || val == nil || val.CanApplyAnchored() {
+					timestamp.ApplyResult(store, digest, res)
+				}
 			}
 			return resp, nil
 		}),

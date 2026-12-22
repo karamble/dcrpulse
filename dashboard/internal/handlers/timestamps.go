@@ -309,12 +309,17 @@ func VerifyTimestampHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	res, found := vr[digest]
 	resp["dcrtime"] = res
+	var val *timestamp.Validation
 	if found && res.TxID != "" {
-		resp["validation"] = timestamp.ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
+		val = timestamp.ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
+		resp["validation"] = val
 	}
-	// Keep a local record's status in step with what dcrtime just reported.
+	// Keep a local record's status in step with what dcrtime just reported,
+	// refusing terminal StatusAnchored promotion when proof validation failed.
 	if resp["inArchive"] == true && found {
-		timestamp.ApplyResult(store, digest, res)
+		if res.State != timestamp.StateAnchored || (val != nil && val.CanApplyAnchored()) {
+			timestamp.ApplyResult(store, digest, res)
+		}
 	}
 	writeJSON(w, resp)
 }
