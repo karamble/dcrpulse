@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dcrpulse/internal/middleware"
+	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/timestamp"
 )
@@ -76,7 +77,7 @@ var timestampTools = []toolDef{
 			}
 			res, found := vr[digest]
 			resp["dcrtime"] = res
-			if found && res.TxID != "" {
+			if found && res.TxID != "" && !dcrdOff() && rpc.DcrdClient != nil {
 				resp["validation"] = timestamp.ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
 			}
 			if resp["inArchive"] == true && found {

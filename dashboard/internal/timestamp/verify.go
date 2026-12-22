@@ -37,14 +37,16 @@ type Validation struct {
 }
 
 // verifyAuthPath runs the upstream check, which indexes a malformed path
-// without bounds checks, and reports its panic as an error.
-func verifyAuthPath(br *merkle.Branch) (root *[sha256.Size]byte, err error) {
+// without bounds checks, and reports its panic as an error. It also returns
+// only the matched leaf hashes declared by the branch, excluding internal
+// subtree nodes and unmatched sibling leaves from br.Hashes.
+func verifyAuthPath(br *merkle.Branch) (root *[sha256.Size]byte, matched [][sha256.Size]byte, err error) {
 	defer func() {
 		if recover() != nil {
-			root, err = nil, errors.New("malformed merkle path")
+			root, matched, err = nil, nil, errors.New("malformed merkle path")
 		}
 	}()
-	return merkle.VerifyAuthPath(br)
+	return merkle.VerifyAuthPathLeaves(br)
 }
 
 // ValidateProof verifies a dcrtime proof for digest without trusting dcrtime:
@@ -70,7 +72,7 @@ func ValidateProof(ctx context.Context, digest, merkleRoot string, merklePath js
 		v.Note = "Invalid merkle path: " + err.Error()
 		return v
 	}
-	root, err := verifyAuthPath(&br)
+	root, matched, err := verifyAuthPath(&br)
 	if err != nil {
 		v.Note = "Merkle path verification failed: " + err.Error()
 		return v
@@ -81,7 +83,7 @@ func ValidateProof(ctx context.Context, digest, merkleRoot string, merklePath js
 	if db, err := hex.DecodeString(v.Digest); err == nil && len(db) == sha256.Size {
 		var d [sha256.Size]byte
 		copy(d[:], db)
-		for _, h := range br.Hashes {
+		for _, h := range matched {
 			if h == d {
 				v.DigestInTree = true
 				break

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"dcrpulse/internal/auth"
 	"dcrpulse/internal/config"
 	dcrlog "dcrpulse/internal/log"
+	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
 )
@@ -76,6 +78,7 @@ func SetAgentAllowedIPs(id string, ips []string) (bool, error) {
 	if !reg.setAllowedIPs(id, ips) {
 		return false, nil
 	}
+	surface.endAgentListens(id)
 	return true, saveAgents()
 }
 
@@ -750,7 +753,7 @@ func buildServer(a *agent) *mcp.Server {
 		Title:   "Decred Pulse",
 		Version: serverVersion,
 	}, opts)
-	s.AddReceivingMiddleware(activityMiddleware(a), listenGate(a))
+	s.AddReceivingMiddleware(recoverMiddleware(), activityMiddleware(a), listenGate(a))
 	for _, t := range toolCatalog {
 		if a.allows(t.domain) {
 			t.register(s, a)
@@ -846,6 +849,23 @@ var (
 	writeAnnotations = &mcp.ToolAnnotations{DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(true)}
 )
 
+// recoverMiddleware catches panics inside go-sdk's async JSON-RPC dispatch
+// goroutines so a bug or nil client in one tool or resource call cannot crash
+// the entire dashboard process.
+func recoverMiddleware() mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					mcpLog.Errorf("MCP handler panic in %s: %v\n%s", method, r, debug.Stack())
+					err = errors.New("internal server error")
+				}
+			}()
+			return next(ctx, method, req)
+		}
+	}
+}
+
 // newTool builds a tool whose handler re-checks the agent's domain, calls fn and
 // wraps its (value, error) result for MCP. In is the tool's argument type
 // (emptyInput for tools that take no parameters); its exported fields become the
@@ -861,8 +881,13 @@ func newTool[In any](domain, name string, readOnly bool, describe func(*agent) s
 				if err := requireDomain(a, domain); err != nil {
 					return nil, nil, err
 				}
-				if needsFullNode(domain, name) && dcrdOff() {
-					return nil, nil, errNeedsFullNode
+				if needsFullNode(domain, name) {
+					if dcrdOff() {
+						return nil, nil, errNeedsFullNode
+					}
+					if rpc.DcrdClient == nil {
+						return nil, nil, errDcrdUnavailable
+					}
 				}
 				v, err := fn(ctx, a, in)
 				return okFrom(name, v, err)
@@ -872,6 +897,9 @@ func newTool[In any](domain, name string, readOnly bool, describe func(*agent) s
 
 // errNeedsFullNode answers a tool that reads from dcrd while it is off.
 var errNeedsFullNode = errors.New("not available in SPV mode: needs the full node")
+
+// errDcrdUnavailable answers a dcrd-backed tool before dcrd RPC initializes.
+var errDcrdUnavailable = errors.New("dcrd client not available")
 
 // dcrdOff is a seam so the guard can be tested without a stack.
 var dcrdOff = services.DcrdOff
@@ -885,7 +913,7 @@ func needsFullNode(domain, name string) bool {
 	case domain == "node", domain == "explorer", domain == "treasury":
 		return true
 	}
-	return name == "privacy_mixpool"
+	return name == "privacy_mixpool" || name == "timestamp_validate"
 }
 
 // readTool builds a read-only tool: a thin adapter that calls fn.

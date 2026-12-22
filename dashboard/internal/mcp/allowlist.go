@@ -14,11 +14,15 @@ import (
 
 // ipAllowlist is an agent's parsed source-IP restriction. entries holds the
 // canonical display/persist forms, prefixes the parsed forms used to match.
-// A nil pointer or an empty prefix set means no restriction, which also covers
-// agents persisted before the field existed.
+// restricted records whether any non-blank entry was configured: when every
+// configured entry fails parsing, remoteAllowed fails closed rather than
+// treating the empty prefix list as unrestricted, and invalidEntries preserves
+// the raw entries so a later saveAgents does not erase the restriction.
 type ipAllowlist struct {
-	entries  []string
-	prefixes []netip.Prefix
+	restricted     bool
+	entries        []string
+	invalidEntries []string
+	prefixes       []netip.Prefix
 }
 
 // parseIPEntry parses one allowlist entry: a single IPv4/IPv6 address or a
@@ -80,10 +84,12 @@ func (a *agent) setIPAllowlist(entries []string) {
 		if e == "" {
 			continue
 		}
+		al.restricted = true
 		canonical, p, err := parseIPEntry(e)
 		if err != nil {
 			mcpLog.Warnf("Agent %s: dropping invalid allowed-IP entry %s",
 				sanitizeLogField(a.name), sanitizeLogField(e))
+			al.invalidEntries = append(al.invalidEntries, e)
 			continue
 		}
 		al.entries = append(al.entries, canonical)
@@ -93,27 +99,41 @@ func (a *agent) setIPAllowlist(entries []string) {
 }
 
 // allowedIPEntries returns the agent's canonical allowed-IP entries; empty
-// means any address. Always non-nil so JSON views render [] rather than null.
+// means any address. When every configured entry failed parsing, the raw
+// invalid entries are returned so the restriction remains visible and survives
+// config saves instead of collapsing to unrestricted. Always non-nil so JSON
+// views render [] rather than null.
 func (a *agent) allowedIPEntries() []string {
 	if a == nil {
 		return []string{}
 	}
-	if al := a.allowedIPs.Load(); al != nil && al.entries != nil {
+	al := a.allowedIPs.Load()
+	if al == nil {
+		return []string{}
+	}
+	if len(al.entries) > 0 {
 		return al.entries
+	}
+	if al.restricted && len(al.invalidEntries) > 0 {
+		return al.invalidEntries
 	}
 	return []string{}
 }
 
 // remoteAllowed reports whether a request from remoteAddr ("host:port") passes
 // the agent's allowed-IP list. Unrestricted agents always pass; restricted
-// agents fail closed on any unparseable remote address.
+// agents fail closed when no valid prefix survived or on any unparseable remote
+// address.
 func (a *agent) remoteAllowed(remoteAddr string) bool {
 	if a == nil {
 		return false
 	}
 	al := a.allowedIPs.Load()
-	if al == nil || len(al.prefixes) == 0 {
+	if al == nil || !al.restricted {
 		return true
+	}
+	if len(al.prefixes) == 0 {
+		return false
 	}
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
@@ -132,9 +152,10 @@ func (a *agent) remoteAllowed(remoteAddr string) bool {
 	return false
 }
 
-// setAllowedIPs replaces an agent's allowed-IP entries. Unlike setDomains it
-// needs no onChange: enforcement happens per request at auth time, not in the
-// cached scoped server. Returns false if no such agent.
+// setAllowedIPs replaces an agent's allowed-IP entries. The cached scoped
+// server is unchanged (IP checks run per request), while SetAgentAllowedIPs
+// ends any already-open listen streams so they re-authenticate against the new
+// allowlist. Returns false if no such agent.
 func (r *registry) setAllowedIPs(id string, entries []string) bool {
 	r.mu.Lock()
 	a := r.agents[id]
