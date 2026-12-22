@@ -181,3 +181,29 @@ func TestGetSettingsHandlerReadsGlobalConfigOnceAndFailsClosed(t *testing.T) {
 		t.Fatalf("corrupt config did not fail closed: %+v", ext)
 	}
 }
+
+func TestSaveSettingsBlocksBotURLSSRFAndBodyLeak(t *testing.T) {
+	prevPath := globalCfgPath
+	path := filepath.Join(t.TempDir(), "config.json")
+	globalCfgPath = func() string { return path }
+	t.Cleanup(func() { globalCfgPath = prevPath })
+
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		http.Error(w, "SECRET_INTERNAL_METADATA", http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	w := saveSettings(`{"global":{"decredPulseBotUrl":"` + srv.URL + `/custom#"}}`)
+	if hits != 0 {
+		t.Fatalf("SaveSettingsHandler probed internal loopback target %d times (%s); body=%q", hits, srv.URL, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "SECRET_INTERNAL_METADATA") {
+		t.Fatalf("SaveSettingsHandler leaked upstream response body: %q", w.Body.String())
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d (%s)", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+}
+
