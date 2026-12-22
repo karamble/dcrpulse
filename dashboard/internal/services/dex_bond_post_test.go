@@ -6,6 +6,8 @@ package services
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,6 +48,47 @@ func TestDexBondPostRegistry(t *testing.T) {
 	// The guard is per host.
 	if !BeginDexBondPost("a.test") || !BeginDexBondPost("b.test") {
 		t.Fatal("a post to one host blocked another")
+	}
+	EndDexBondPost("a.test", nil)
+	EndDexBondPost("b.test", nil)
+
+	// Case, whitespace, and default :7232 port variants must share one single-flight slot.
+	if !BeginDexBondPost("dex.canonical.test:7232") {
+		t.Fatal("initial canonical host post refused")
+	}
+	for _, variant := range []string{"DEX.canonical.test:7232", "dex.canonical.test", "  DEX.CANONICAL.TEST  "} {
+		if BeginDexBondPost(variant) {
+			t.Fatalf("uncanonicalized variant %q bypassed in-flight single-flight guard", variant)
+		}
+		if got := DexBondPostState(variant); got.Phase != "submitting" {
+			t.Fatalf("DexBondPostState(%q).Phase = %q, want submitting", variant, got.Phase)
+		}
+	}
+	EndDexBondPost("DEX.canonical.test", nil)
+	if got := DexBondPostState("dex.canonical.test:7232"); got.Phase != "broadcast" {
+		t.Fatalf("canonical state after EndDexBondPost = %+v, want broadcast", got)
+	}
+
+	// Empty or >255-byte hostnames must be rejected without allocating map entries.
+	for _, bad := range []string{"", "   ", strings.Repeat("x", 256) + ".test:7232"} {
+		if BeginDexBondPost(bad) {
+			t.Fatalf("invalid/oversized host %q accepted by BeginDexBondPost", bad)
+		}
+	}
+
+	// Completed terminal entries must be bounded so distinct hosts cannot grow unboundedly.
+	for i := 0; i < 200; i++ {
+		h := fmt.Sprintf("host-%03d.test:7232", i)
+		if !BeginDexBondPost(h) {
+			t.Fatalf("BeginDexBondPost(%s) refused", h)
+		}
+		EndDexBondPost(h, errors.New("failed"))
+	}
+	dexBondPosts.Lock()
+	size := len(dexBondPosts.m)
+	dexBondPosts.Unlock()
+	if size > 64 {
+		t.Fatalf("dexBondPosts retained %d entries after 200 completed posts, want <= 64", size)
 	}
 }
 

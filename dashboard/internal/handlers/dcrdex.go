@@ -1305,6 +1305,10 @@ func PostDcrdexBondHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "host and bond are required", http.StatusBadRequest)
 		return
 	}
+	if _, ok := services.CanonicalDexHost(req.Host); !ok {
+		http.Error(w, "invalid DEX host", http.StatusBadRequest)
+		return
+	}
 	web, ok := dexBondSession(w)
 	if !ok {
 		return
