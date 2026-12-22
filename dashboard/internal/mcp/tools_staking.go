@@ -103,11 +103,13 @@ func vspMaintenanceRun(ctx context.Context, a *agent, tool string, allowance mid
 	if err := allow(allowance); err != nil {
 		return nil, err
 	}
-	if _, err := resolveKnownVSP(ctx, in.VSPHost, in.VSPPubkey); err != nil {
+	vsp, err := resolveKnownVSP(ctx, in.VSPHost, in.VSPPubkey)
+	if err != nil {
 		recordSpend(a, tool, in.Account, 0, in.VSPHost, "denied", err.Error())
 		return nil, err
 	}
-	pass, err := grants.authorizeVSPRun(a.id, in.Account, changeAccount, time.Now())
+	action := fmt.Sprintf("run %s via VSP %s (fee account %d, change account %d)", tool, vsp.Host, in.Account, changeAccount)
+	pass, err := grants.authorizeVSPRunContext(ctx, a.id, in.Account, changeAccount, action, time.Now())
 	if err != nil {
 		recordSpend(a, tool, in.Account, 0, in.VSPHost, "denied", err.Error())
 		return nil, err

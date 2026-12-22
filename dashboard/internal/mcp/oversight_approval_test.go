@@ -5,6 +5,10 @@
 package mcp
 
 import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -414,5 +418,66 @@ func TestGrantEditCancelsPendingApproval(t *testing.T) {
 		}
 	default:
 		t.Fatal("editing a grant must cancel an approval validated against the old one")
+	}
+}
+
+func TestAuthorizeVSPRunRequiresOversightApproval(t *testing.T) {
+	pointCfgAt(t, filepath.Join(t.TempDir(), "config.json"))
+	withOversight(t, overseer)
+
+	var replyMode string
+	var prompts []string
+	prevSend := sendApprovalPM
+	sendApprovalPM = func(_ context.Context, _, msg string) error {
+		prompts = append(prompts, msg)
+		open, closeIdx := strings.Index(msg, "["), strings.Index(msg, "]")
+		if open < 0 || closeIdx < open {
+			t.Errorf("missing approval id in %q", msg)
+			return nil
+		}
+		id := msg[open+1 : closeIdx]
+		go handleApprovalReply(strings.ReplaceAll(replyMode, "<id>", id))
+		return nil
+	}
+	t.Cleanup(func() { sendApprovalPM = prevSend })
+
+	const agentID = "vsp-oversight-agent"
+	grants.set(agentID, GrantSpec{
+		Accounts:    []uint32{0, 1},
+		PerTxAtoms:  1,
+		DailyAtoms:  1,
+		Passphrase:  []byte("secret-vsp"),
+		WriteScopes: []string{scopeStaking},
+		Expiry:      time.Now().Add(time.Hour),
+	}, time.Now())
+	t.Cleanup(func() { grants.revoke(agentID) })
+
+	// 1. Operator denies: passphrase must be withheld.
+	replyMode = "no <id>"
+	pass, err := grants.authorizeVSPRun(agentID, 0, 1, time.Now())
+	if !errors.Is(err, errApprovalDenied) || len(pass) != 0 {
+		t.Fatalf("denied VSP run returned pass=%q err=%v (prompts=%d); want empty pass and errApprovalDenied", pass, err, len(prompts))
+	}
+
+	// 2. Operator approves: passphrase copy returned and action prompt transmitted.
+	prompts = nil
+	replyMode = "yes <id>"
+	pass, err = grants.authorizeVSPRunContext(context.Background(), agentID, 0, 1,
+		"run staking_sync_failed_vsp_tickets via VSP vsp.example (fee account 0, change account 1)", time.Now())
+	if err != nil || string(pass) != "secret-vsp" {
+		t.Fatalf("approved VSP run returned pass=%q err=%v; want secret-vsp", pass, err)
+	}
+	if len(prompts) != 1 || !strings.Contains(prompts[0], "staking_sync_failed_vsp_tickets via VSP vsp.example") {
+		t.Fatalf("prompts = %v, want VSP maintenance action disclosure", prompts)
+	}
+
+	// 3. Operator denies with freeze: passphrase withheld and grant revoked.
+	replyMode = "no <id> freeze"
+	pass, err = grants.authorizeVSPRun(agentID, 0, 1, time.Now())
+	if !errors.Is(err, errApprovalFrozen) || len(pass) != 0 {
+		t.Fatalf("frozen VSP run returned pass=%q err=%v; want empty pass and errApprovalFrozen", pass, err)
+	}
+	if err := grants.precheckGrant(agentID, time.Now()); err == nil {
+		t.Fatal("freeze reply during VSP run approval must revoke the agent's grant")
 	}
 }

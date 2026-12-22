@@ -461,12 +461,28 @@ func (s *grantStore) reserveLightning(agentID string, amountAtoms, feeAtoms int6
 }
 
 // authorizeVSPRun checks the staking scope and both accounts a VSP maintenance
-// run moves fees between, and returns a copy of the passphrase. VSP fees are an
+// run moves fees between, blocks for operator approval when Bison Relay
+// oversight is enabled, and returns a copy of the passphrase. VSP fees are an
 // operating cost, not a transfer, so nothing is reserved against the caps.
 func (s *grantStore) authorizeVSPRun(agentID string, account, changeAccount uint32, now time.Time) ([]byte, error) {
+	action := fmt.Sprintf("pay VSP ticket fees from account %d (change account %d)", account, changeAccount)
+	return s.authorizeVSPRunContext(context.Background(), agentID, account, changeAccount, action, now)
+}
+
+func (s *grantStore) authorizeVSPRunContext(ctx context.Context, agentID string, account, changeAccount uint32, action string, now time.Time) ([]byte, error) {
+	if err := s.checkVSPRun(agentID, account, changeAccount, now); err != nil {
+		return nil, err
+	}
+	// Release s.mu before gateApproval: a "freeze" reply revokes the grant,
+	// which acquires s.mu.
+	started := time.Now()
+	if err := gateApproval(ctx, agentID, action); err != nil {
+		return nil, err
+	}
+	afterWait := now.Add(time.Since(started))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g, err := s.currentLocked(agentID, now)
+	g, err := s.currentLocked(agentID, afterWait)
 	if err != nil {
 		if errors.Is(err, errNoGrant) {
 			return nil, noScopeGrant(scopeStaking)
@@ -480,6 +496,25 @@ func (s *grantStore) authorizeVSPRun(agentID string, account, changeAccount uint
 		return nil, errAccountNotGranted
 	}
 	return append([]byte(nil), g.passphrase...), nil
+}
+
+func (s *grantStore) checkVSPRun(agentID string, account, changeAccount uint32, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.currentLocked(agentID, now)
+	if err != nil {
+		if errors.Is(err, errNoGrant) {
+			return noScopeGrant(scopeStaking)
+		}
+		return err
+	}
+	if !g.writeScopes[scopeStaking] {
+		return scopeDenied(scopeStaking)
+	}
+	if !g.accounts[account] || !g.accounts[changeAccount] {
+		return errAccountNotGranted
+	}
+	return nil
 }
 
 // authorizeSpendScoped checks the given fund scope and, when amountAtoms>0
