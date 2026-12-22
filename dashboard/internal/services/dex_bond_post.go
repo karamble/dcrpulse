@@ -4,7 +4,19 @@
 
 package services
 
-import "sync"
+import (
+	"math"
+	"net"
+	"strings"
+	"sync"
+)
+
+const (
+	defaultDexPort        = "7232"
+	maxDexHostBytes       = 255
+	maxDexBondPostHistory = 64
+	maxDexBondErrorBytes  = 512
+)
 
 // DexBondPost is the state of the most recent bond post to a DEX host. bisonw's
 // postbond returns only after broadcast, so the dashboard runs it in the
@@ -15,41 +27,118 @@ type DexBondPost struct {
 	Error string `json:"error,omitempty"`
 }
 
+type dexBondPostEntry struct {
+	DexBondPost
+	seq uint64
+}
+
 var dexBondPosts = struct {
 	sync.Mutex
-	m map[string]DexBondPost
-}{m: map[string]DexBondPost{}}
+	seq uint64
+	m   map[string]dexBondPostEntry
+}{m: map[string]dexBondPostEntry{}}
+
+// CanonicalDexHost trims whitespace, enforces the 255-byte hostname ceiling,
+// lowercases the host portion, and fills in the default 7232 DEX port when
+// omitted so cross-surface callers share a single bond-post slot.
+func CanonicalDexHost(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > maxDexHostBytes || strings.ContainsAny(s, " \t\r\n/") {
+		return "", false
+	}
+	if host, port, err := net.SplitHostPort(s); err == nil {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		if host == "" || port == "" {
+			return "", false
+		}
+		return net.JoinHostPort(host, port), true
+	}
+	h := s
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = h[1 : len(h)-1]
+	} else if strings.Contains(h, ":") && net.ParseIP(h) == nil {
+		return "", false
+	}
+	h = strings.ToLower(strings.TrimSuffix(h, "."))
+	if h == "" {
+		return "", false
+	}
+	return net.JoinHostPort(h, defaultDexPort), true
+}
+
+func evictCompletedBondPostsLocked() {
+	for len(dexBondPosts.m) > maxDexBondPostHistory {
+		oldestKey := ""
+		var oldestSeq uint64 = math.MaxUint64
+		for k, e := range dexBondPosts.m {
+			if e.Phase != "submitting" && e.seq < oldestSeq {
+				oldestKey = k
+				oldestSeq = e.seq
+			}
+		}
+		if oldestKey == "" {
+			return
+		}
+		delete(dexBondPosts.m, oldestKey)
+	}
+}
 
 // BeginDexBondPost marks a post to host as in flight. It reports false, and
-// changes nothing, while one is already in flight.
+// changes nothing, when host is invalid or one is already in flight.
 func BeginDexBondPost(host string) bool {
-	dexBondPosts.Lock()
-	defer dexBondPosts.Unlock()
-	if dexBondPosts.m[host].Phase == "submitting" {
+	key, ok := CanonicalDexHost(host)
+	if !ok {
 		return false
 	}
-	dexBondPosts.m[host] = DexBondPost{Phase: "submitting"}
+	dexBondPosts.Lock()
+	defer dexBondPosts.Unlock()
+	if dexBondPosts.m[key].Phase == "submitting" {
+		return false
+	}
+	dexBondPosts.seq++
+	dexBondPosts.m[key] = dexBondPostEntry{
+		DexBondPost: DexBondPost{Phase: "submitting"},
+		seq:         dexBondPosts.seq,
+	}
+	evictCompletedBondPostsLocked()
 	return true
 }
 
 // EndDexBondPost records how the in-flight post to host finished.
 func EndDexBondPost(host string, err error) {
+	key, ok := CanonicalDexHost(host)
+	if !ok {
+		return
+	}
 	s := DexBondPost{Phase: "broadcast"}
 	if err != nil {
-		s = DexBondPost{Phase: "error", Error: err.Error()}
+		msg := err.Error()
+		if len(msg) > maxDexBondErrorBytes {
+			msg = strings.ToValidUTF8(msg[:maxDexBondErrorBytes], "")
+		}
+		s = DexBondPost{Phase: "error", Error: msg}
 	}
 	dexBondPosts.Lock()
-	dexBondPosts.m[host] = s
+	dexBondPosts.seq++
+	dexBondPosts.m[key] = dexBondPostEntry{
+		DexBondPost: s,
+		seq:         dexBondPosts.seq,
+	}
+	evictCompletedBondPostsLocked()
 	dexBondPosts.Unlock()
 }
 
 // DexBondPostState reports the most recent post to host; Phase is "none" when
 // there has never been one.
 func DexBondPostState(host string) DexBondPost {
+	key, ok := CanonicalDexHost(host)
+	if !ok {
+		return DexBondPost{Phase: "none"}
+	}
 	dexBondPosts.Lock()
 	defer dexBondPosts.Unlock()
-	if s, ok := dexBondPosts.m[host]; ok {
-		return s
+	if s, ok := dexBondPosts.m[key]; ok {
+		return s.DexBondPost
 	}
 	return DexBondPost{Phase: "none"}
 }
