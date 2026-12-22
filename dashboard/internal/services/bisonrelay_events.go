@@ -158,7 +158,16 @@ func StartBrclientdNotifs(ctx context.Context) {
 				continue
 			}
 
+			checkedGate := false
 			err := rpc.BrclientdStreamNotifications(attemptCtx, func(evt rpc.BrclientdNotifEvent) {
+				if !checkedGate {
+					checkedGate = true
+					go func() {
+						gctx, gcancel := context.WithTimeout(attemptCtx, 5*time.Second)
+						defer gcancel()
+						EnforceBRMCPPasswordGate(gctx)
+					}()
+				}
 				// Keepalives prove the stream is healthy but carry
 				// nothing for the browser fan-out or the event bus.
 				if evt.Type != "keepalive" {
