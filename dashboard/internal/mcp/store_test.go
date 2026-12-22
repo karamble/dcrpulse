@@ -93,3 +93,34 @@ func TestPersistedAgentAllowedIPsDrift(t *testing.T) {
 		t.Fatal("remaining entry not enforced")
 	}
 }
+
+func TestPersistedAgentAllInvalidAllowedIPsFailsClosedAndSurvivesSnapshot(t *testing.T) {
+	_ = captureMCPLog(t)
+	r := newRegistry()
+	hash := sha256.Sum256([]byte("t"))
+	r.addAgentRecord("id1", "bot", hash, []string{"node"},
+		[]string{"10.0.0.1/33"}, time.Now(), false)
+	a := r.agents["id1"]
+	if a.remoteAllowed("10.0.0.1:1234") || a.remoteAllowed("203.0.113.9:1234") {
+		t.Fatal("agent configured with only invalid allowedIps failed open instead of failing closed")
+	}
+
+	// Snapshot/reload must preserve the fail-closed restriction rather than
+	// erasing allowedIps into an unrestricted agent.
+	raw, err := json.Marshal(r.snapshot())
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	var recs []persistedAgent
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+	r2 := newRegistry()
+	for _, rec := range recs {
+		r2.addAgentRecord(rec.ID, rec.Name, hash, rec.Domains, rec.AllowedIPs, rec.CreatedAt, rec.Blocked)
+	}
+	if r2.agents["id1"].remoteAllowed("203.0.113.9:1234") {
+		t.Fatal("reloaded agent became unrestricted after snapshot round-trip")
+	}
+}
+
