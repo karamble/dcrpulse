@@ -5,7 +5,9 @@
 package msig
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -262,12 +264,97 @@ func ImportFrame(ctx context.Context, body, id, fromUID, fromLabel string) (*Imp
 	if store.SeenMid(frame.MID) {
 		return &ImportResult{Outcome: "duplicate", Type: msg.Type, WalletID: rec.TempID, Label: rec.Label}, nil
 	}
+	if ignore, err := preflightManualAttribution(store, rec, peer, msg); err != nil {
+		return nil, err
+	} else if ignore {
+		return &ImportResult{Outcome: "ignored", Type: msg.Type, WalletID: rec.TempID, Label: rec.Label}, nil
+	}
 	before, _ := store.Wallet(rec.TempID)
+	beforeJSON, _ := json.Marshal(before)
 	handleImportedFrame(fromUID, peer.Nick, body, now)
 	after, _ := store.Wallet(rec.TempID)
+	afterJSON, _ := json.Marshal(after)
 	outcome := "ignored"
-	if before != nil && after != nil && after.UpdatedAt >= before.UpdatedAt && store.SeenMid(frame.MID) {
+	if before != nil && after != nil && !bytes.Equal(beforeJSON, afterJSON) && store.SeenMid(frame.MID) {
 		outcome = "processed"
+	} else {
+		_ = store.UnmarkProcessed(frame.MID)
 	}
 	return &ImportResult{Outcome: outcome, Type: msg.Type, WalletID: rec.TempID, Label: rec.Label}, nil
+}
+
+// preflightManualAttribution checks sender attribution and state preconditions
+// before handleImportedFrame can burn frame.MID in ProcessedMids or trigger
+// failActivation on a misattributed TypeReady.
+func preflightManualAttribution(store *Store, rec *WalletRecord, peer *Peer, msg *Message) (ignore bool, err error) {
+	switch msg.Type {
+	case TypeAccept:
+		if rec.Role != RoleInitiator || rec.Status != StatusInviting {
+			return true, nil
+		}
+		if peer.Xpub != "" && peer.Xpub != msg.Xpub {
+			return true, nil
+		}
+	case TypeReady:
+		if rec.Role != RoleInitiator || (rec.Status != StatusActivating && rec.Status != StatusActive) || msg.WalletID != rec.Address {
+			return true, nil
+		}
+		if rec.HD {
+			if msg.Attest == "" {
+				return false, fmt.Errorf("%q confirmed without signing the cosigner list", peer.Nick)
+			}
+			params, perr := paramsForNetwork(rec.Network)
+			if perr == nil && VerifyAttest(peer.Xpub, rec.RosterDigest, msg.Attest, params) != nil {
+				for _, other := range rec.Peers {
+					if other.UID != peer.UID && other.Xpub != "" && VerifyAttest(other.Xpub, rec.RosterDigest, msg.Attest, params) == nil {
+						return false, fmt.Errorf("this confirmation was signed by %q, not %q; pick %q and import again", other.Nick, peer.Nick, other.Nick)
+					}
+				}
+				return false, fmt.Errorf("confirmation signature is not valid for %q", peer.Nick)
+			}
+		}
+	case TypeRoster, TypeInviteCancel, TypeAttestSet:
+		if rec.Role != RoleCosigner || peer.UID != rec.InitiatorUID {
+			return false, fmt.Errorf("this %s message must come from the round's initiator", msg.Type)
+		}
+	case TypeSigDecline:
+		_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
+		if !ok || prop.Role != RoleInitiator || prop.Terminal() {
+			return true, nil
+		}
+		if !hasSentHopFor(prop, peer.UID) {
+			return false, fmt.Errorf("%q is not the active signer for this payment", peer.Nick)
+		}
+	case TypeSig:
+		_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
+		if !ok || prop.Role != RoleInitiator || prop.Terminal() {
+			return true, nil
+		}
+		if peer.Xpub != "" {
+			tx, terr := DecodeTxHex(msg.RawTx)
+			resolve, rerr := resolverForInputs(rec, prop.Inputs)
+			if terr == nil && rerr == nil {
+				if signers, verr := VerifyProposalUpdateHD(tx, msg.TxID, resolve); verr == nil {
+					if !signers[peer.Xpub] {
+						return false, fmt.Errorf("this signature was not produced by %q; pick the cosigner who signed it", peer.Nick)
+					}
+				}
+			}
+		}
+	case TypeAbort:
+		_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
+		if ok && !endedMarker(prop) && (prop.Role != RoleCosigner || prop.FromUID != peer.UID) {
+			return false, fmt.Errorf("only the proposer of this payment request can withdraw it")
+		}
+	}
+	return false, nil
+}
+
+func hasSentHopFor(prop *Proposal, uid string) bool {
+	for _, h := range prop.Queue {
+		if h.UID == uid && h.State == HopSent {
+			return true
+		}
+	}
+	return false
 }
