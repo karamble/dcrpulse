@@ -49,6 +49,7 @@ const SendToUnmixedForm = ({ changeAccount }: Props) => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [successTxHash, setSuccessTxHash] = useState<string | null>(null);
+  const [deriveSeq, setDeriveSeq] = useState(0);
   const [topLevelError, setTopLevelError] = useState<string | null>(null);
 
   const constructTimerRef = useRef<number | null>(null);
@@ -81,6 +82,7 @@ const SendToUnmixedForm = ({ changeAccount }: Props) => {
   }, []);
 
   useEffect(() => {
+    setDeriveError(null);
     const cached = nextAddressCache.get(changeAccount);
     if (cached) {
       setDestAddress(cached);
@@ -101,7 +103,7 @@ const SendToUnmixedForm = ({ changeAccount }: Props) => {
     return () => {
       cancelled = true;
     };
-  }, [changeAccount]);
+  }, [changeAccount, deriveSeq]);
 
   const amountError = sendAll ? null : validateDcrAmount(amount);
   const amountAtoms = sendAll ? 0 : parseDcrAmount(amount).atoms;
@@ -152,9 +154,10 @@ const SendToUnmixedForm = ({ changeAccount }: Props) => {
   const builtAmountAtoms = construct ? construct.outputsTotalAtoms - construct.changeAtoms : null;
 
   const handleSuccess = (txHash: string) => {
-    // Cached address has just been consumed on-chain - drop it so the next
-    // mount derives a fresh index.
+    // Cached address has just been consumed on-chain - drop both the cache and
+    // component state so clicking "Send another" derives a fresh index.
     nextAddressCache.invalidate(changeAccount);
+    setDestAddress(null);
     setSuccessTxHash(txHash);
     setModalOpen(false);
     setAmount('');
@@ -171,7 +174,10 @@ const SendToUnmixedForm = ({ changeAccount }: Props) => {
         <p className="font-semibold">Funds sent to unmixed account</p>
         <p className="font-mono text-xs break-all text-muted-foreground">{successTxHash}</p>
         <button
-          onClick={() => setSuccessTxHash(null)}
+          onClick={() => {
+            setSuccessTxHash(null);
+            setDeriveSeq((n) => n + 1);
+          }}
           className="px-4 py-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors text-sm"
         >
           Send another
