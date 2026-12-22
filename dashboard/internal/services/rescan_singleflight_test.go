@@ -120,3 +120,63 @@ func TestRescanCoveredSince(t *testing.T) {
 		t.Fatalf("%d completed passes kept, want %d", kept, rescanDoneKept)
 	}
 }
+
+func TestRescanCoveredSinceIsWalletScopedAndBlocksSwitch(t *testing.T) {
+	rescanRunMu.Lock()
+	savedDone := rescanDone
+	busy, from, queued, next := rescanBusy, rescanFrom, rescanQueued, rescanNext
+	rescanDone = nil
+	rescanBusy, rescanFrom, rescanQueued, rescanNext = false, 0, false, 0
+	rescanRunMu.Unlock()
+
+	activeWalletMu.Lock()
+	prevName, prevGen := activeWallet, activeWalletGeneration
+	activeWalletMu.Unlock()
+
+	t.Cleanup(func() {
+		activeWalletMu.Lock()
+		activeWallet, activeWalletGeneration = prevName, prevGen
+		activeWalletMu.Unlock()
+		rescanRunMu.Lock()
+		rescanDone = savedDone
+		rescanBusy, rescanFrom, rescanQueued, rescanNext = busy, from, queued, next
+		rescanRunMu.Unlock()
+	})
+
+	asked := time.Now()
+	setActiveWalletName("wallet-a")
+	RecordRescanCompleted(0, asked.Add(time.Second))
+	if !RescanCoveredSince(100, asked) {
+		t.Fatal("expected rescan completed on wallet-a to cover wallet-a")
+	}
+
+	setActiveWalletName("wallet-b")
+	if RescanCoveredSince(100, asked) {
+		t.Fatal("rescan completed on wallet-a falsely satisfied RescanCoveredSince after switching to wallet-b")
+	}
+
+	if !BeginRescan(0) {
+		t.Fatal("BeginRescan(0) should succeed on idle slot")
+	}
+	if err := walletSwitchGuard(); err != ErrSwitchWhileRescanning {
+		t.Fatalf("walletSwitchGuard() while rescan busy = %v, want ErrSwitchWhileRescanning", err)
+	}
+	_, _ = EndRescan()
+
+	done := BeginWalletMaintenance()
+	if err := walletSwitchGuard(); err != ErrSwitchWhileRescanning {
+		t.Fatalf("walletSwitchGuard() during xpub/rescan maintenance = %v, want ErrSwitchWhileRescanning", err)
+	}
+	done()
+	if err := walletSwitchGuard(); err != nil {
+		t.Fatalf("walletSwitchGuard() after maintenance ended = %v, want nil", err)
+	}
+
+	// A stale pass completing after a wallet switch must be discarded.
+	oldGen := WalletGeneration()
+	setActiveWalletName("wallet-c")
+	RecordRescanCompletedForGen(oldGen, 0, asked.Add(5*time.Second))
+	if RescanCoveredSince(0, asked) {
+		t.Fatal("stale-generation rescan completion polluted newly active wallet")
+	}
+}

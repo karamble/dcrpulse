@@ -1813,15 +1813,20 @@ var ErrSwitchWhileMixing = fmt.Errorf("stop the privacy mixer or ticket autobuye
 
 var ErrSwitchWhilePurchasing = fmt.Errorf("wait for the ticket purchase to finish before switching wallets")
 
+var ErrSwitchWhileRescanning = fmt.Errorf("wait for the address discovery or blockchain rescan to finish before switching wallets")
+
 // walletSwitchGuard reports why the active wallet must not change right now, or
-// nil. Same three workers and the same precedence as spendGuard: report the one
-// the user can act on.
+// nil. Same workers and precedence as spendGuard, plus detached xpub-import,
+// address-discovery, and blockchain rescan jobs bound to the active wallet.
 func walletSwitchGuard() error {
 	if IsMixerRunning() || IsAutobuyerRunning() {
 		return ErrSwitchWhileMixing
 	}
 	if IsTicketPurchaseInProgress() {
 		return ErrSwitchWhilePurchasing
+	}
+	if IsWalletMaintenanceInProgress() || RescanBusy() {
+		return ErrSwitchWhileRescanning
 	}
 	return nil
 }

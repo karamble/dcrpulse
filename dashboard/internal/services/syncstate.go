@@ -7,6 +7,7 @@ package services
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
@@ -225,12 +226,39 @@ func MarkRescanFinished() {
 }
 
 var (
-	rescanRunMu  sync.Mutex
-	rescanBusy   bool
-	rescanFrom   int64 // begin height of the in-flight rescan
-	rescanQueued bool
-	rescanNext   int64 // lowest begin height requested while busy
+	rescanRunMu               sync.Mutex
+	rescanBusy                bool
+	rescanFrom                int64 // begin height of the in-flight rescan
+	rescanQueued              bool
+	rescanNext                int64 // lowest begin height requested while busy
+	walletMaintenanceInFlight atomic.Int32
 )
+
+func init() {
+	OnActiveWalletChange(func(_ ActiveWalletChange) {
+		rescanRunMu.Lock()
+		rescanQueued = false
+		rescanRunMu.Unlock()
+	})
+}
+
+// BeginWalletMaintenance marks a detached xpub-import or address-discovery job
+// as active so walletSwitchGuard blocks switching underneath it.
+func BeginWalletMaintenance() func() {
+	walletMaintenanceInFlight.Add(1)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			walletMaintenanceInFlight.Add(-1)
+		})
+	}
+}
+
+// IsWalletMaintenanceInProgress reports whether a detached xpub-import or
+// address-discovery job is currently running.
+func IsWalletMaintenanceInProgress() bool {
+	return walletMaintenanceInFlight.Load() > 0
+}
 
 // BeginRescan reserves the single rescan slot. Returns true if the caller should
 // run a rescan now, false if one is already in flight. A request made while one
@@ -259,8 +287,9 @@ func RescanBusy() bool {
 	return rescanBusy
 }
 
-// rescanPass is one rescan that ran to its end.
+// rescanPass is one rescan that ran to its end on a specific wallet generation.
 type rescanPass struct {
+	gen       uint64
 	from      int64
 	startedAt time.Time
 }
@@ -270,24 +299,35 @@ var rescanDone []rescanPass
 
 const rescanDoneKept = 32
 
-// RecordRescanCompleted notes a rescan pass that ran to its end.
+// RecordRescanCompleted notes a rescan pass that ran to its end under the
+// current active wallet generation.
 func RecordRescanCompleted(from int64, startedAt time.Time) {
+	RecordRescanCompletedForGen(WalletGeneration(), from, startedAt)
+}
+
+// RecordRescanCompletedForGen notes a rescan pass that started and completed
+// under wallet generation gen, discarding passes whose wallet switched mid-run.
+func RecordRescanCompletedForGen(gen uint64, from int64, startedAt time.Time) {
+	if gen != WalletGeneration() {
+		return
+	}
 	rescanRunMu.Lock()
 	defer rescanRunMu.Unlock()
-	rescanDone = append(rescanDone, rescanPass{from: from, startedAt: startedAt})
+	rescanDone = append(rescanDone, rescanPass{gen: gen, from: from, startedAt: startedAt})
 	if len(rescanDone) > rescanDoneKept {
 		rescanDone = rescanDone[len(rescanDone)-rescanDoneKept:]
 	}
 }
 
-// RescanCoveredSince reports whether a pass that started after since, from
-// height from or lower, ran to its end: everything watched by since was
-// then scanned from there.
+// RescanCoveredSince reports whether a pass on the current wallet generation
+// that started after since, from height from or lower, ran to its end:
+// everything watched by since was then scanned from there.
 func RescanCoveredSince(from int64, since time.Time) bool {
+	curGen := WalletGeneration()
 	rescanRunMu.Lock()
 	defer rescanRunMu.Unlock()
 	for _, p := range rescanDone {
-		if p.startedAt.After(since) && p.from <= from {
+		if p.gen == curGen && p.startedAt.After(since) && p.from <= from {
 			return true
 		}
 	}
