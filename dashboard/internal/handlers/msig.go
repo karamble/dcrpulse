@@ -158,7 +158,15 @@ func MsigInviteHandler(w http.ResponseWriter, r *http.Request) {
 	req.Passphrase = ""
 	invitees := make([]msig.InviteePeer, 0, len(req.Invitees))
 	for _, p := range req.Invitees {
-		invitees = append(invitees, msig.InviteePeer{UID: p.UID, Nick: p.Nick})
+		uid := p.UID
+		if req.Transport == "" {
+			norm, ok := brID(w, uid, "invitee uid")
+			if !ok {
+				return
+			}
+			uid = norm
+		}
+		invitees = append(invitees, msig.InviteePeer{UID: uid, Nick: p.Nick})
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()

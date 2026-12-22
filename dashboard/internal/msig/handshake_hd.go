@@ -89,6 +89,14 @@ func CreateSharedWalletHD(ctx context.Context, label string, m int, invitees []I
 	if !validParams(m, n) {
 		return nil, fmt.Errorf("invalid scheme: %d-of-%d", m, n)
 	}
+	// On Bison Relay the invite and the roster name this wallet's identity,
+	// so it is read and validated against invitees before any account is created.
+	var ownUID string
+	if !manual {
+		if ownUID, err = ownUIDSeam(ctx); err != nil {
+			return nil, fmt.Errorf("read this wallet's Bison Relay identity: %v", err)
+		}
+	}
 	seen := make(map[string]bool, len(invitees))
 	for i := range invitees {
 		p := &invitees[i]
@@ -109,6 +117,15 @@ func CreateSharedWalletHD(ctx context.Context, label string, m int, invitees []I
 		if p.UID == "" || seen[p.UID] {
 			return nil, fmt.Errorf("duplicate or empty invitee")
 		}
+		if (len(p.UID) != 32 && len(p.UID) != 64) || !isLowerHex(p.UID) {
+			return nil, fmt.Errorf("invalid invitee Bison Relay identity")
+		}
+		if ownUID != "" && p.UID == ownUID {
+			return nil, fmt.Errorf("cannot invite this wallet's own Bison Relay identity")
+		}
+		if len(p.Nick) > MaxLabelLen {
+			p.Nick = strings.ToValidUTF8(p.Nick[:MaxLabelLen], "")
+		}
 		seen[p.UID] = true
 	}
 	store, err := manager(network).StoreFor(activeWalletSeam())
@@ -121,14 +138,6 @@ func CreateSharedWalletHD(ctx context.Context, label string, m int, invitees []I
 	}
 	if walletDiscoveringSeam() {
 		return nil, errDiscoveryRunning
-	}
-	// On Bison Relay the invite and the roster name this wallet's identity,
-	// so it is read before anything is created.
-	var ownUID string
-	if !manual {
-		if ownUID, err = ownUIDSeam(ctx); err != nil {
-			return nil, fmt.Errorf("read this wallet's Bison Relay identity: %v", err)
-		}
 	}
 	own, err := newDedicatedAccount(ctx, label, tempID, passphrase)
 	if err != nil {
