@@ -635,9 +635,11 @@ export const signPublishTransaction = async (
 export interface SignedTxPreviewOutput {
   index: number;
   address?: string;
+  addresses?: string[];
   amountAtoms: number;
   scriptClass: string;
   isMine: boolean;
+  isChange?: boolean;
 }
 
 export interface SignedTxPreview {

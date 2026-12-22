@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"dcrpulse/internal/rpc"
+
 	"github.com/decred/dcrd/rpcclient/v8"
 )
 
@@ -160,3 +162,97 @@ func TestFetchWalletStatusShowsTheWalletsOwnVersion(t *testing.T) {
 		t.Fatalf("Version = %q, want the wallet's own v2.1.7", st.Version)
 	}
 }
+
+func TestWalletCallsDoNotPanicWhenClientsNil(t *testing.T) {
+	withDcrdClient(t, nil)
+	withWalletClient(t, nil)
+	prevGrpc := rpc.WalletGrpcClient
+	rpc.WalletGrpcClient = nil
+	t.Cleanup(func() { rpc.WalletGrpcClient = prevGrpc })
+
+	ctx := context.Background()
+
+	st, err := FetchWalletStatus(ctx)
+	if err != nil {
+		t.Fatalf("FetchWalletStatus err = %v, want nil", err)
+	}
+	if st == nil || st.Status != "no_wallet" {
+		t.Fatalf("FetchWalletStatus = %+v, want Status=no_wallet", st)
+	}
+
+	dash, err := FetchWalletDashboardData(ctx)
+	if err != nil {
+		t.Fatalf("FetchWalletDashboardData err = %v, want nil", err)
+	}
+	if dash == nil || dash.WalletStatus.Status != "no_wallet" {
+		t.Fatalf("FetchWalletDashboardData = %+v, want Status=no_wallet", dash)
+	}
+
+	if _, err := FetchWalletStakingInfo(ctx); err == nil {
+		t.Fatal("FetchWalletStakingInfo expected error when rpc.WalletClient is nil")
+	}
+
+	if _, err := ListTransactions(ctx, 10, 0); err == nil {
+		t.Fatal("ListTransactions expected error when rpc.WalletClient is nil")
+	}
+
+	if _, err := unlockAllAccountsForSpend(ctx, []byte("pass")); err == nil {
+		t.Fatal("unlockAllAccountsForSpend expected error when rpc.WalletGrpcClient is nil")
+	}
+}
+
+func TestFetchAllAccountsPropagatesRPCErrors(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("jsonrpc_failure_fails_closed", func(t *testing.T) {
+		withDcrdClient(t, nil)
+		walletRPCServer(t, rpcError)
+
+		if accts, err := FetchAllAccounts(ctx); err == nil {
+			t.Fatalf("FetchAllAccounts returned err=nil, accts=%+v on JSON-RPC failure", accts)
+		}
+		if names, err := ClaimableReservedNames(ctx); err == nil {
+			t.Fatalf("ClaimableReservedNames returned err=nil, names=%v on JSON-RPC failure", names)
+		}
+		if _, _, err := SetupPrivacyAccounts(ctx, []byte("pass")); err == nil {
+			t.Fatal("SetupPrivacyAccounts returned err=nil on JSON-RPC failure")
+		}
+	})
+
+	t.Run("grpc_accounts_unavailable_does_not_return_zero_account_numbers", func(t *testing.T) {
+		withDcrdClient(t, nil)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Method string          `json:"method"`
+				ID     json.RawMessage `json:"id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Method != "getbalance" {
+				rpcError(w, req.ID)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"result":{"balances":[{"accountname":"default","total":1},{"accountname":"trezor","total":2}],"blockhash":"00"},"error":null,"id":%s}`, req.ID)
+		}))
+		t.Cleanup(srv.Close)
+		c, err := rpcclient.New(&rpcclient.ConnConfig{
+			Host: strings.TrimPrefix(srv.URL, "http://"), User: "u", Pass: "p",
+			HTTPPostMode: true, DisableTLS: true,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Shutdown)
+		withWalletClient(t, c)
+
+		prevGrpc := rpc.WalletGrpcClient
+		rpc.WalletGrpcClient = nil
+		t.Cleanup(func() { rpc.WalletGrpcClient = prevGrpc })
+
+		if accts, err := FetchAllAccounts(ctx); err == nil {
+			t.Fatalf("FetchAllAccounts returned err=nil with zeroed AccountNumbers when gRPC unavailable: %+v", accts)
+		}
+	})
+}
+
+

@@ -1297,6 +1297,9 @@ var dexTools = []toolDef{
 			if in.Bond == 0 || in.Bond > math.MaxInt64 {
 				return nil, fmt.Errorf("bond must be positive and below %d atoms", int64(math.MaxInt64))
 			}
+			if _, ok := services.CanonicalDexHost(in.Host); !ok {
+				return nil, fmt.Errorf("invalid DEX host")
+			}
 			capAtoms := int64(in.Bond)
 			amountDCR := dcrutil.Amount(capAtoms).ToCoin()
 			postAction := fmt.Sprintf("post a DEX bond of %s on %s", dcrAmountStr(capAtoms), in.Host)

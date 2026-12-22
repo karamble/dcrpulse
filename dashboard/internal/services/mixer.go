@@ -56,6 +56,11 @@ type MixerEvent struct {
 const mixerEventBufferSize = 200
 
 var (
+	// mixedSpendGuardMu serializes check-and-claim start transitions across
+	// StartMixer, StartAutobuyer, and manual ticket purchases so no two mixed
+	// account spenders can claim active slots concurrently.
+	mixedSpendGuardMu sync.Mutex
+
 	mixerMu      sync.Mutex
 	mixerCancel  context.CancelFunc
 	mixerLastErr string
@@ -127,13 +132,7 @@ func StartMixer(passphrase []byte, mixedAccount, mixedBranch, changeAccount uint
 	// The autobuyer mixes inline and a ticket purchase pauses-then-restarts
 	// the mixer itself; all three spend the mixed account, so they never run
 	// together (the recorded S-02 follow-up).
-	if IsAutobuyerRunning() {
-		return fmt.Errorf("stop the ticket autobuyer before starting the mixer")
-	}
-	if IsTicketPurchaseInProgress() {
-		return fmt.Errorf("a ticket purchase is in progress; it restarts the mixer itself when it completes")
-	}
-	return startMixerCore(passphrase, mixedAccount, mixedBranch, changeAccount)
+	return startMixerCore(passphrase, mixedAccount, mixedBranch, changeAccount, false)
 }
 
 // restartMixerAfterPurchase is the purchase's own restart of the mixer it
@@ -154,12 +153,7 @@ func restartMixerAfterPurchase(wallet string, passphrase []byte, mixedAccount, m
 		setMixerErr(msg)
 		return fmt.Errorf("%s", msg)
 	}
-	if IsAutobuyerRunning() {
-		msg := "mixer not restarted after the ticket purchase: the ticket autobuyer is running"
-		setMixerErr(msg)
-		return fmt.Errorf("%s", msg)
-	}
-	return startMixerCore(passphrase, mixedAccount, mixedBranch, changeAccount)
+	return startMixerCore(passphrase, mixedAccount, mixedBranch, changeAccount, true)
 }
 
 // relockAccountFor locks an account only while wallet is still the active one.
@@ -174,20 +168,37 @@ func relockAccountFor(wallet string, accountNumber uint32, onErr func(string)) {
 	relockAccount(accountNumber, onErr)
 }
 
-func startMixerCore(passphrase []byte, mixedAccount, mixedBranch, changeAccount uint32) error {
+func startMixerCore(passphrase []byte, mixedAccount, mixedBranch, changeAccount uint32, allowDuringPurchase bool) error {
+	mixedSpendGuardMu.Lock()
+	if IsAutobuyerRunning() {
+		mixedSpendGuardMu.Unlock()
+		if allowDuringPurchase {
+			msg := "mixer not restarted after the ticket purchase: the ticket autobuyer is running"
+			setMixerErr(msg)
+			return fmt.Errorf("%s", msg)
+		}
+		return fmt.Errorf("stop the ticket autobuyer before starting the mixer")
+	}
+	if !allowDuringPurchase && IsTicketPurchaseInProgress() {
+		mixedSpendGuardMu.Unlock()
+		return fmt.Errorf("a ticket purchase is in progress; it restarts the mixer itself when it completes")
+	}
 	if rpc.AccountMixerClient == nil || rpc.WalletGrpcClient == nil {
+		mixedSpendGuardMu.Unlock()
 		return fmt.Errorf("mixer gRPC client unavailable")
 	}
 
 	mixerMu.Lock()
 	if mixerCancel != nil {
 		mixerMu.Unlock()
+		mixedSpendGuardMu.Unlock()
 		return fmt.Errorf("mixer already running")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	mixerCancel = cancel
 	mixerLastErr = ""
 	mixerMu.Unlock()
+	mixedSpendGuardMu.Unlock()
 
 	// Unlock before the goroutine starts so a wrong passphrase is reported to
 	// the caller instead of surfacing later as a mixer event. Mixing spends
@@ -198,7 +209,7 @@ func startMixerCore(passphrase []byte, mixedAccount, mixedBranch, changeAccount 
 	// The shared path also migrates a legacy account to per-account encryption
 	// and retries, which a raw UnlockAccount would fail.
 	unlockCtx, unlockCancel := context.WithTimeout(ctx, 10*time.Second)
-	_, err := unlockAccountForSpend(unlockCtx, changeAccount, passphrase)
+	didUnlockChange, err := unlockAccountForSpend(unlockCtx, changeAccount, passphrase)
 	unlockCancel()
 	if err != nil {
 		cancel()
@@ -211,7 +222,7 @@ func startMixerCore(passphrase []byte, mixedAccount, mixedBranch, changeAccount 
 
 	// The passphrase is not needed past this point: the mixer signs with the
 	// account key unlocked above and the RPC below carries no passphrase.
-	go runMixer(ctx, mixedAccount, mixedBranch, changeAccount)
+	go runMixer(ctx, mixedAccount, mixedBranch, changeAccount, didUnlockChange)
 	return nil
 }
 
@@ -226,16 +237,18 @@ func StopMixer() {
 	}
 }
 
-func runMixer(ctx context.Context, mixedAccount, mixedBranch, changeAccount uint32) {
+func runMixer(ctx context.Context, mixedAccount, mixedBranch, changeAccount uint32, didUnlockChange bool) {
 	defer func() {
 		mixerMu.Lock()
 		mixerCancel = nil
 		mixerMu.Unlock()
 	}()
 	// Relock the change account StartMixer unlocked when the mixer stops, unless
-	// the wallet changed underneath this run.
-	startedOn := ActiveWalletName()
-	defer relockAccountFor(startedOn, changeAccount, setMixerErr)
+	// it was already open before StartMixer or the wallet changed underneath.
+	if didUnlockChange {
+		startedOn := ActiveWalletName()
+		defer relockAccountFor(startedOn, changeAccount, setMixerErr)
+	}
 
 	recordMixerEvent("info", fmt.Sprintf("Mixer starting (mixed=%d branch=%d change=%d)", mixedAccount, mixedBranch, changeAccount))
 

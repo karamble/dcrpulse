@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"dcrpulse/internal/alerts"
@@ -21,6 +22,11 @@ import (
 )
 
 var walletNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// walletLifecycleMu serializes wallet switch, close, create, delete, and
+// chain-mode restart transitions so supervisor pointer updates, filesystem
+// removals, and gRPC client reconnections never interleave.
+var walletLifecycleMu sync.Mutex
 
 // ValidateWalletName enforces a safe, filesystem-friendly wallet name. The
 // "imported" name is reserved by dcrwallet for its private-key bucket.
@@ -41,6 +47,8 @@ func SwitchWallet(ctx context.Context, name, publicPass string) error {
 	if err := ValidateWalletName(name); err != nil {
 		return err
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	// Refused before any lookup so a busy wallet reports the worker holding it
 	// rather than whichever daemon call fails first. Re-selecting the active
 	// wallet only reloads it, so it is exempt: the workers already belong to it.
@@ -76,6 +84,14 @@ func SwitchWallet(ctx context.Context, name, publicPass string) error {
 	}
 	cancel()
 
+	reconnected := false
+	defer func() {
+		if !reconnected && ActiveWalletName() == name {
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer rcancel()
+			reconnectStackServices(rctx, name)
+		}
+	}()
 	if err := SetActiveWallet(name, network); err != nil {
 		return fmt.Errorf("select wallet: %w", err)
 	}
@@ -93,12 +109,14 @@ func SwitchWallet(ctx context.Context, name, publicPass string) error {
 		return err
 	}
 	touchLastAccess(network, name)
+	reconnected = true
 	reconnectStackServices(ctx, name)
 	return nil
 }
 
 // reconnectStackServices repoints the dcrlnd / DEX / Bison Relay clients at the
-// newly active wallet's per-wallet certs and clears secrets carried from the
+// newly active wallet's per-wallet certs (including watch-only wallets, or
+// empty paths when no wallet is active) and clears secrets carried from the
 // previous profile. The daemons relaunch independently (driven by the shared
 // control pointer); these clients reconnect best-effort and each service's
 // status machine resolves the rest (needs-unlock / needs-setup / syncing).
@@ -110,24 +128,36 @@ func reconnectStackServices(ctx context.Context, name string) {
 	resetAlertWatcherBaselines()
 	rpc.DropDcrdexSession()
 	dropLightningGraphSnapshot()
-	if ActiveWalletIsWatchOnly(ctx) {
-		// Watch-only wallets have no dcrlnd / DEX / Bison Relay daemons, so don't
-		// repoint those clients at per-wallet certs that never exist. Still drop
-		// any stale brclientd stream from the previous wallet; the notifications
-		// loop then idles on its own for watch-only (see StartBrclientdNotifs).
+	if name == "" {
+		rpc.ReconnectDcrlnd("", "")
+		rpc.UpdateDcrdexCertPaths("", "")
+		rpc.UpdateBrclientdCerts("", "", "")
 		ReconnectBrclientdNotifs()
 		return
 	}
 	rpc.ReconnectDcrlnd(config.DcrlndTLSCert(name), config.DcrlndMacaroon(name))
 	rpc.UpdateDcrdexCertPaths(config.DcrdexCert(name), config.DcrdexWSCert(name))
-	server, client, key := BrclientdDaemonCertPaths(ctx)
-	rpc.UpdateBrclientdCerts(server, client, key)
+	_, network := DaemonWalletSelection()
+	if network == "" {
+		if n, err := CurrentNetwork(ctx); err == nil && n != "" {
+			network = n
+		} else {
+			network = "mainnet"
+		}
+	}
+	rpc.UpdateBrclientdCerts(
+		config.BrclientdServerCert(name, network),
+		config.BrclientdClientCert(name, network),
+		config.BrclientdClientKey(name, network),
+	)
 	ReconnectBrclientdNotifs()
 }
 
 // CloseActiveWallet closes the current wallet and idles the supervisor so the UI
 // returns to the wallet list.
 func CloseActiveWallet(ctx context.Context) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	if err := walletSwitchGuard(); err != nil {
 		return err
 	}
@@ -144,7 +174,14 @@ func CloseActiveWallet(ctx context.Context) error {
 	}
 	cancel()
 
-	// The previous profile's DEX session must not leak into the next.
+	// The previous profile's DEX session and daemon certs must not leak after close.
+	defer func() {
+		if ActiveWalletName() == "" {
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer rcancel()
+			reconnectStackServices(rctx, "")
+		}
+	}()
 	rpc.DropDcrdexSession()
 	return ClearActiveWallet()
 }
@@ -153,6 +190,8 @@ func CloseActiveWallet(ctx context.Context) error {
 // switching the daemon to its appdata first, then running the standard
 // create/restore flow.
 func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass []byte, seedHex string, discoverAccounts bool) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	network, err := newWalletSlot(ctx, name)
 	if err != nil {
 		return err
@@ -168,7 +207,11 @@ func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass
 	// repointed at its certs even when the create below fails. Skipping that on
 	// the error path leaves them serving the previous wallet's paths, which
 	// strands Lightning behind a cert it can no longer verify.
-	defer finishWalletCreate(ctx, network, name)
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer rcancel()
+		finishWalletCreate(rctx, network, name)
+	}()
 
 	return CreateNewWallet(ctx, publicPass, privatePass, seedHex, discoverAccounts)
 }
@@ -179,6 +222,8 @@ func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass
 // for the wallet's default account 0, so offline signing derives against the
 // right account even when the wallet was created from a non-zero device account.
 func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub string, accountIndex *uint32) error {
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	network, err := newWalletSlot(ctx, name)
 	if err != nil {
 		return err
@@ -193,6 +238,11 @@ func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub stri
 	if err := switchDaemonToNewWallet(ctx, name, network); err != nil {
 		return err
 	}
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer rcancel()
+		finishWalletCreate(rctx, network, name)
+	}()
 	if err := CreateWatchOnlyWallet(ctx, publicPass, xpub); err != nil {
 		return err
 	}
@@ -208,7 +258,6 @@ func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub stri
 			wlltLog.Warnf("Watch-only create: record account index %d: %v", *accountIndex, err)
 		}
 	}
-	finishWalletCreate(ctx, network, name)
 	return nil
 }
 
@@ -318,7 +367,7 @@ func removeWalletServiceData(name string) error {
 // dcrwallet up against a new wallet's appdata: close the current wallet, point
 // the supervisor at the new one, wait for the relaunch, reconnect the gRPC
 // clients, and wait for the loader to answer. Caller must hold PauseSync.
-func switchDaemonToNewWallet(ctx context.Context, name, network string) error {
+func switchDaemonToNewWallet(ctx context.Context, name, network string) (retErr error) {
 	if err := walletSwitchGuard(); err != nil {
 		return err
 	}
@@ -332,6 +381,13 @@ func switchDaemonToNewWallet(ctx context.Context, name, network string) error {
 	}
 	cancel()
 
+	defer func() {
+		if retErr != nil && ActiveWalletName() == name {
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer rcancel()
+			reconnectStackServices(rctx, name)
+		}
+	}()
 	if err := SetActiveWallet(name, network); err != nil {
 		return fmt.Errorf("select new wallet: %w", err)
 	}
@@ -369,6 +425,8 @@ func DeleteWallet(ctx context.Context, name string) error {
 	if name == config.DefaultWalletName {
 		return fmt.Errorf("the default wallet cannot be deleted")
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
 	if name == ActiveWalletName() {
 		return fmt.Errorf("close the wallet before deleting it")
 	}

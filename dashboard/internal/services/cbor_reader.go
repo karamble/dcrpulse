@@ -113,6 +113,9 @@ func (r *cborReader) skip() error {
 		r.pos += int(v)
 		return nil
 	case 4: // array: skip each element
+		if v > uint64(len(r.buf)-r.pos) {
+			return fmt.Errorf("truncated array in skip")
+		}
 		for i := uint64(0); i < v; i++ {
 			if err := r.skip(); err != nil {
 				return err
@@ -120,7 +123,13 @@ func (r *cborReader) skip() error {
 		}
 		return nil
 	case 5: // map: skip each key/value pair
-		for i := uint64(0); i < 2*v; i++ {
+		if v > uint64(len(r.buf)-r.pos)/2 {
+			return fmt.Errorf("truncated map in skip")
+		}
+		for i := uint64(0); i < v; i++ {
+			if err := r.skip(); err != nil {
+				return err
+			}
 			if err := r.skip(); err != nil {
 				return err
 			}

@@ -222,11 +222,13 @@ type DecodeSignedTxRequest struct {
 }
 
 type SignedTxPreviewOutput struct {
-	Index       uint32 `json:"index"`
-	Address     string `json:"address,omitempty"`
-	AmountAtoms int64  `json:"amountAtoms"`
-	ScriptClass string `json:"scriptClass"`
-	IsMine      bool   `json:"isMine"`
+	Index       uint32   `json:"index"`
+	Address     string   `json:"address,omitempty"`
+	Addresses   []string `json:"addresses,omitempty"`
+	AmountAtoms int64    `json:"amountAtoms"`
+	ScriptClass string   `json:"scriptClass"`
+	IsMine      bool     `json:"isMine"`
+	IsChange    bool     `json:"isChange"`
 }
 
 // SignedTxPreview is the decoded summary shown before broadcasting. FeeKnown is

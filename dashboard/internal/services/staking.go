@@ -415,6 +415,18 @@ func tryBeginTicketPurchase() bool {
 	return true
 }
 
+func claimTicketPurchaseSlot() error {
+	mixedSpendGuardMu.Lock()
+	defer mixedSpendGuardMu.Unlock()
+	if IsAutobuyerRunning() {
+		return fmt.Errorf("stop the ticket autobuyer before purchasing tickets")
+	}
+	if !tryBeginTicketPurchase() {
+		return fmt.Errorf("a ticket purchase is already in progress")
+	}
+	return nil
+}
+
 func endTicketPurchase() {
 	ticketPurchaseMu.Lock()
 	ticketPurchaseActive = false
@@ -489,6 +501,9 @@ func recordPurchaseEvent(level, msg string) {
 // frontend over the purchase-events WebSocket. The passphrase is copied because
 // the goroutine outlives the request and the caller zeroes its own slice.
 func StartPurchaseWorker(accts TicketAccounts, numTickets uint32, vspHost, vspPubkey string, passphrase []byte) error {
+	if IsAutobuyerRunning() {
+		return fmt.Errorf("stop the ticket autobuyer before purchasing tickets")
+	}
 	if rpc.WalletGrpcClient == nil {
 		return fmt.Errorf("wallet gRPC client not initialized")
 	}
@@ -508,8 +523,8 @@ func StartPurchaseWorker(accts TicketAccounts, numTickets uint32, vspHost, vspPu
 	if err != nil {
 		return err
 	}
-	if !tryBeginTicketPurchase() {
-		return fmt.Errorf("a ticket purchase is already in progress")
+	if err := claimTicketPurchaseSlot(); err != nil {
+		return err
 	}
 
 	passCopy := append([]byte(nil), passphrase...)
@@ -561,8 +576,8 @@ const purchaseTimeout = 2 * time.Hour
 // PurchaseTickets runs a ticket purchase synchronously under the single-flight
 // guard. Used for plain (non-privacy) purchases, which complete quickly.
 func PurchaseTickets(ctx context.Context, accts TicketAccounts, numTickets uint32, vspHost, vspPubkey string, passphrase []byte) (*types.PurchaseTicketsResponse, error) {
-	if !tryBeginTicketPurchase() {
-		return nil, fmt.Errorf("a ticket purchase is already in progress")
+	if err := claimTicketPurchaseSlot(); err != nil {
+		return nil, err
 	}
 	defer endTicketPurchase()
 	return purchaseTicketsCore(ctx, purchaseTimeout, accts, numTickets, vspHost, vspPubkey, passphrase)

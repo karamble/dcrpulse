@@ -6,6 +6,8 @@ package services
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/utils"
@@ -53,6 +55,53 @@ func mempoolRawTx(ctx context.Context, hash *chainhash.Hash) (*chainjson.TxRawRe
 	}
 	mempoolTxCache.Put(key, tx)
 	return tx, nil
+}
+
+// mempoolFetchWorkers bounds concurrent GetRawTransactionVerbose RPCs during a
+// cold mempool pass so startup or burst polls avoid serial latency without
+// saturating dcrd.
+const mempoolFetchWorkers = 8
+
+// mempoolRawTxs resolves hashes through mempoolRawTx, preserving input order in
+// both returned slices. Cache hits are served inline without spawning workers;
+// misses are fetched with bounded concurrency and stop early once ctx ends.
+func mempoolRawTxs(ctx context.Context, hashes []*chainhash.Hash) ([]*chainjson.TxRawResult, []error) {
+	raws := make([]*chainjson.TxRawResult, len(hashes))
+	errs := make([]error, len(hashes))
+	var misses []int
+	for i, h := range hashes {
+		if tx, ok := mempoolTxCache.Get(h.String()); ok {
+			raws[i] = tx
+		} else {
+			misses = append(misses, i)
+		}
+	}
+	if len(misses) == 0 {
+		return raws, errs
+	}
+
+	workers := min(mempoolFetchWorkers, len(misses))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				k := int(next.Add(1) - 1)
+				if k >= len(misses) {
+					return
+				}
+				idx := misses[k]
+				raws[idx], errs[idx] = mempoolRawTx(ctx, hashes[idx])
+			}
+		}()
+	}
+	wg.Wait()
+	return raws, errs
 }
 
 // retainMempoolTxs drops everything the caller's mempool listing no longer

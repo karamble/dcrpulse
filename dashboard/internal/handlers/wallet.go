@@ -37,22 +37,38 @@ func StartWalletRescan(beginHeight int64) {
 	if beginHeight < 0 {
 		beginHeight = 0
 	}
-	go startRescanViaGrpc(int32(beginHeight))
+	startGen := services.WalletGeneration()
+	go startRescanForGen(startGen, int32(beginHeight))
 }
 
 // startRescanViaGrpc runs one rescan at a time; overlapping requests coalesce
 // into a single follow-up pass from the lowest requested begin height.
 func startRescanViaGrpc(beginHeight int32) {
+	startRescanForGen(services.WalletGeneration(), beginHeight)
+}
+
+func startRescanForGen(startGen uint64, beginHeight int32) {
+	if services.WalletGeneration() != startGen {
+		return
+	}
 	if !services.BeginRescan(int64(beginHeight)) {
 		return
 	}
 	for {
+		if services.WalletGeneration() != startGen {
+			_, _ = services.EndRescan()
+			return
+		}
 		started := time.Now()
 		if rescanStream(beginHeight) {
-			services.RecordRescanCompleted(int64(beginHeight), started)
+			services.RecordRescanCompletedForGen(startGen, int64(beginHeight), started)
 		}
 		next, again := services.EndRescan()
 		if !again {
+			return
+		}
+		if services.WalletGeneration() != startGen {
+			_, _ = services.EndRescan()
 			return
 		}
 		beginHeight = int32(next)
@@ -219,16 +235,19 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	if accts, aerr := services.FetchAllAccounts(checkCtx); aerr == nil {
-		for _, a := range accts {
-			if strings.EqualFold(a.AccountName, accountName) {
-				checkCancel()
-				http.Error(w, "An account with that name already exists", http.StatusConflict)
-				return
-			}
+	accts, aerr := services.FetchAllAccounts(checkCtx)
+	checkCancel()
+	if aerr != nil {
+		wlltLog.Errorf("Import xpub: list accounts: %v", aerr)
+		http.Error(w, "failed to check existing accounts", http.StatusBadGateway)
+		return
+	}
+	for _, a := range accts {
+		if strings.EqualFold(a.AccountName, accountName) {
+			http.Error(w, "An account with that name already exists", http.StatusConflict)
+			return
 		}
 	}
-	checkCancel()
 	// Reject re-importing a key that already backs an existing account, under
 	// any name or index (compared by pubkey, so metadata cannot mask it).
 	dupCtx, dupCancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -243,10 +262,17 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 	// We run it in a goroutine and return immediately so the frontend doesn't timeout
 	wlltLog.Infof("Starting xpub import for account: %s", accountName)
 
+	startGen := services.WalletGeneration()
+	doneMaint := services.BeginWalletMaintenance()
+
 	// Start the import in a goroutine
 	// WebSocket stream will automatically detect and show rescan progress
 	go func() {
+		defer doneMaint()
 		ctx := context.Background()
+		if services.WalletGeneration() != startGen {
+			return
+		}
 
 		// Step 1: Import xpub
 		// Encode params with json.Marshal so a quote or backslash in the account
@@ -263,14 +289,22 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		wlltLog.Infof("Xpub import completed: %v", string(result))
 
+		if services.WalletGeneration() != startGen {
+			wlltLog.Warnf("Aborting xpub post-import setup for %q: active wallet changed", accountName)
+			return
+		}
+
 		// If the user supplied a BIP44 account index, record it so offline signing
 		// derives against the right account on the device. The imported account's
 		// dcrwallet number (>= 2^31) is resolved by name. Omitted for a monitor-only
 		// xpub - no mapping is stored.
 		if req.AccountIndex != nil {
-			if accts, aerr := services.FetchAllAccounts(ctx); aerr == nil {
+			accts, aerr := services.FetchAllAccounts(ctx)
+			if aerr != nil {
+				wlltLog.Warnf("Failed to resolve imported account %q to record BIP44 index: %v", accountName, aerr)
+			} else if services.WalletGeneration() == startGen {
 				for _, a := range accts {
-					if strings.EqualFold(a.AccountName, accountName) {
+					if strings.EqualFold(a.AccountName, accountName) && a.AccountNumber >= importedAccountNumber {
 						if serr := services.SetXpubAccountIndex(ctx, a.AccountNumber, *req.AccountIndex); serr != nil {
 							wlltLog.Warnf("Failed to record BIP44 index for account %q: %v", accountName, serr)
 						}
@@ -278,6 +312,10 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+		}
+
+		if services.WalletGeneration() != startGen {
+			return
 		}
 
 		// Step 2: Discover address usage
@@ -292,10 +330,13 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		// Step 3: Wait for wallet to be ready, then rescan from block 0 via gRPC
 		wlltLog.Info("Step 3/3: Waiting 5 seconds for wallet to load transaction filter...")
 		time.Sleep(5 * time.Second)
+		if services.WalletGeneration() != startGen {
+			return
+		}
 
 		// Start gRPC rescan from genesis
 		wlltLog.Info("Starting gRPC rescan from block 0...")
-		startRescanViaGrpc(0)
+		startRescanForGen(startGen, 0)
 	}()
 
 	// Return immediately - the frontend will poll wallet status to track rescan progress
@@ -323,8 +364,15 @@ func RescanWalletHandler(w http.ResponseWriter, r *http.Request) {
 	// The gRPC Rescan() method will stream progress updates that the WebSocket handler can forward
 	wlltLog.Infof("Starting wallet rescan from block %d via gRPC", req.BeginHeight)
 
+	startGen := services.WalletGeneration()
+	doneMaint := services.BeginWalletMaintenance()
+
 	go func() {
+		defer doneMaint()
 		ctx := context.Background()
+		if services.WalletGeneration() != startGen {
+			return
+		}
 
 		// Step 1: Discover address usage via JSON-RPC. This scans the gap limit
 		// across every existing account (including imported xpub accounts) for a
@@ -343,10 +391,13 @@ func RescanWalletHandler(w http.ResponseWriter, r *http.Request) {
 		// Step 2: Wait for wallet to load transaction filter
 		wlltLog.Info("Step 2/2: Waiting 5 seconds for wallet to load transaction filter...")
 		time.Sleep(5 * time.Second)
+		if services.WalletGeneration() != startGen {
+			return
+		}
 
 		// Step 3: Start rescan via gRPC - this provides a progress stream
 		wlltLog.Infof("Starting gRPC rescan from block %d...", req.BeginHeight)
-		startRescanViaGrpc(int32(req.BeginHeight))
+		startRescanForGen(startGen, int32(req.BeginHeight))
 	}()
 
 	// Return immediately so frontend can start polling for progress
@@ -679,12 +730,20 @@ func RenameAccountHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Block renaming the special accounts other daemons bind to by name
 	// (mixed/unmixed/lightning/dex); renaming them breaks those bindings.
-	if accts, aerr := services.FetchAllAccounts(ctx); aerr == nil {
-		for _, a := range accts {
-			if a.AccountNumber == req.AccountNumber && services.IsReservedAccountName(a.AccountName) {
-				http.Error(w, "this account is reserved and cannot be renamed", http.StatusBadRequest)
-				return
-			}
+	accts, aerr := services.FetchAllAccounts(ctx)
+	if aerr != nil {
+		wlltLog.Errorf("Rename account: list accounts: %v", aerr)
+		http.Error(w, "rename failed", http.StatusInternalServerError)
+		return
+	}
+	for _, a := range accts {
+		if a.AccountNumber == req.AccountNumber && services.IsReservedAccountName(a.AccountName) {
+			http.Error(w, "this account is reserved and cannot be renamed", http.StatusBadRequest)
+			return
+		}
+		if a.AccountNumber != req.AccountNumber && strings.EqualFold(a.AccountName, name) {
+			http.Error(w, "An account with that name already exists", http.StatusConflict)
+			return
 		}
 	}
 

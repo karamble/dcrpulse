@@ -115,6 +115,9 @@ func InitDcrlndClient(cfg DcrlndConfig) error {
 // Callers hold dcrlndMu.
 func initDcrlndLocked(cfg DcrlndConfig) error {
 	dcrlndCfg = cfg
+	if cfg.TLSCertPath == "" {
+		return nil
+	}
 
 	target := fmt.Sprintf("%s:%s", cfg.GrpcHost, cfg.GrpcPort)
 

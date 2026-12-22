@@ -52,28 +52,61 @@ type chainSnapshot struct {
 }
 
 func (s *chainSnapshot) blockChainInfo(ctx context.Context) (*chainjson.GetBlockChainInfoResult, error) {
-	s.chainOnce.Do(func() { s.chainInfo, s.chainErr = rpc.DcrdClient.GetBlockChainInfo(ctx) })
+	s.chainOnce.Do(func() {
+		c := rpc.DcrdClient
+		if c == nil {
+			s.chainErr = fmt.Errorf("dcrd client not available")
+			return
+		}
+		s.chainInfo, s.chainErr = c.GetBlockChainInfo(ctx)
+	})
 	return s.chainInfo, s.chainErr
 }
 
 func (s *chainSnapshot) peers(ctx context.Context) ([]chainjson.GetPeerInfoResult, error) {
-	s.peerOnce.Do(func() { s.peerInfo, s.peerErr = rpc.DcrdClient.GetPeerInfo(ctx) })
+	s.peerOnce.Do(func() {
+		c := rpc.DcrdClient
+		if c == nil {
+			s.peerErr = fmt.Errorf("dcrd client not available")
+			return
+		}
+		s.peerInfo, s.peerErr = c.GetPeerInfo(ctx)
+	})
 	return s.peerInfo, s.peerErr
 }
 
 func (s *chainSnapshot) supply(ctx context.Context) (dcrutil.Amount, error) {
-	s.supplyOnce.Do(func() { s.coinSupply, s.supplyErr = rpc.DcrdClient.GetCoinSupply(ctx) })
+	s.supplyOnce.Do(func() {
+		c := rpc.DcrdClient
+		if c == nil {
+			s.supplyErr = fmt.Errorf("dcrd client not available")
+			return
+		}
+		s.coinSupply, s.supplyErr = c.GetCoinSupply(ctx)
+	})
 	return s.coinSupply, s.supplyErr
 }
 
 func (s *chainSnapshot) ticketPoolValue(ctx context.Context) (dcrutil.Amount, error) {
-	s.poolOnce.Do(func() { s.poolValue, s.poolErr = rpc.DcrdClient.GetTicketPoolValue(ctx) })
+	s.poolOnce.Do(func() {
+		c := rpc.DcrdClient
+		if c == nil {
+			s.poolErr = fmt.Errorf("dcrd client not available")
+			return
+		}
+		s.poolValue, s.poolErr = c.GetTicketPoolValue(ctx)
+	})
 	return s.poolValue, s.poolErr
 }
 
 // bestHeader returns the best block's header.
 func (s *chainSnapshot) bestHeader(ctx context.Context) (*chainjson.GetBlockHeaderVerboseResult, error) {
 	s.headerOnce.Do(func() {
+		c := rpc.DcrdClient
+		if c == nil {
+			s.headerErr = fmt.Errorf("dcrd client not available")
+			return
+		}
 		info, err := s.blockChainInfo(ctx)
 		if err != nil {
 			s.headerErr = err
@@ -84,7 +117,7 @@ func (s *chainSnapshot) bestHeader(ctx context.Context) (*chainjson.GetBlockHead
 			s.headerErr = fmt.Errorf("best block hash %q: %w", info.BestBlockHash, err)
 			return
 		}
-		s.bestHdr, s.headerErr = rpc.DcrdClient.GetBlockHeaderVerbose(ctx, hash)
+		s.bestHdr, s.headerErr = c.GetBlockHeaderVerbose(ctx, hash)
 	})
 	return s.bestHdr, s.headerErr
 }
@@ -93,6 +126,9 @@ func (s *chainSnapshot) bestHeader(ctx context.Context) (*chainjson.GetBlockHead
 // independent, so they run concurrently; one that fails is named in Degraded
 // and left zeroed. Only a total failure returns an error.
 func FetchDashboardData() (*types.DashboardData, error) {
+	if rpc.DcrdClient == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	ctx := context.Background()
 	snap := &chainSnapshot{}
 
@@ -159,10 +195,18 @@ func FetchDashboardData() (*types.DashboardData, error) {
 	var wg sync.WaitGroup
 	for _, w := range work {
 		wg.Add(1)
-		go func(run func()) {
+		go func(name string, run func()) {
 			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					mu.Lock()
+					degraded = append(degraded, name)
+					mu.Unlock()
+					nodeLog.Errorf("Dashboard section %q panicked: %v", name, r)
+				}
+			}()
 			run()
-		}(w.run)
+		}(w.name, w.run)
 	}
 	wg.Wait()
 
@@ -210,8 +254,12 @@ func FetchDashboardData() (*types.DashboardData, error) {
 }
 
 func fetchNodeStatus(ctx context.Context, snap *chainSnapshot) (*types.NodeStatus, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Get version info using version command
-	versionInfo, err := rpc.DcrdClient.Version(ctx)
+	versionInfo, err := c.Version(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get version: %v", err)
 	}
@@ -251,17 +299,21 @@ func fetchBlockchainInfo(ctx context.Context, snap *chainSnapshot) (*types.Block
 	timeSinceBlock := time.Since(time.Unix(hdr.Time, 0))
 	blockTime := fmt.Sprintf("%dm %ds", int(timeSinceBlock.Minutes()), int(timeSinceBlock.Seconds())%60)
 
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Fetch last 3 blocks for the recent blocks list
 	recentBlocks := make([]types.RecentBlock, 0, 3)
 	currentHeight := info.Blocks
 	for i := int64(0); i < 3 && currentHeight-i >= 0; i++ {
-		blockHash, err := rpc.DcrdClient.GetBlockHash(ctx, currentHeight-i)
+		blockHash, err := c.GetBlockHash(ctx, currentHeight-i)
 		if err != nil {
 			nodeLog.Warnf("Failed to get block hash for height %d: %v", currentHeight-i, err)
 			continue
 		}
 
-		header, err := rpc.DcrdClient.GetBlockHeader(ctx, blockHash)
+		header, err := c.GetBlockHeader(ctx, blockHash)
 		if err != nil {
 			nodeLog.Warnf("Failed to get block header for hash %s: %v", blockHash.String(), err)
 			continue
@@ -286,6 +338,10 @@ func fetchBlockchainInfo(ctx context.Context, snap *chainSnapshot) (*types.Block
 }
 
 func fetchNetworkInfo(ctx context.Context, snap *chainSnapshot) (*types.NetworkInfo, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Get peer count
 	peerCount := 0
 	peerInfo, err := snap.peers(ctx)
@@ -298,7 +354,7 @@ func fetchNetworkInfo(ctx context.Context, snap *chainSnapshot) (*types.NetworkI
 	hashrateStr := "N/A"
 	networkHashPS := float64(0)
 
-	hashPS, err := rpc.DcrdClient.GetNetworkHashPS(ctx)
+	hashPS, err := c.GetNetworkHashPS(ctx)
 	if err == nil && hashPS > 0 {
 		networkHashPS = float64(hashPS)
 		hashrateStr = utils.FormatHashrate(networkHashPS)
@@ -382,6 +438,10 @@ func fetchPeers(ctx context.Context, snap *chainSnapshot) ([]types.Peer, error) 
 // formatDuration formats a duration in seconds to a human-readable string
 
 func fetchSupplyInfo(ctx context.Context, snap *chainSnapshot) (*types.SupplyInfo, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Get real circulating supply from dcrd - direct RPC method
 	// Nil means dcrd could not supply the figure, which is distinct from zero.
 	var circulatingSupply, stakedSupply, treasuryBalance *float64
@@ -413,7 +473,7 @@ func fetchSupplyInfo(ctx context.Context, snap *chainSnapshot) (*types.SupplyInf
 
 	// Get treasury balance - direct RPC method
 	// Pass nil for hash (gets latest) and false for verbose
-	treasuryBalanceResult, err := rpc.DcrdClient.GetTreasuryBalance(ctx, nil, false)
+	treasuryBalanceResult, err := c.GetTreasuryBalance(ctx, nil, false)
 	if err == nil && treasuryBalanceResult.Balance > 0 {
 		// Balance is atoms; dcrutil holds the authoritative AtomsPerCoin.
 		treasuryDCR := dcrutil.Amount(treasuryBalanceResult.Balance).ToCoin()
@@ -431,6 +491,10 @@ func fetchSupplyInfo(ctx context.Context, snap *chainSnapshot) (*types.SupplyInf
 }
 
 func fetchStakingInfo(ctx context.Context, snap *chainSnapshot) (*types.StakingInfo, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Check if node is fully synced before calling TicketPoolValue
 	chainInfo, err := snap.blockChainInfo(ctx)
 	isSynced := err == nil && !chainInfo.InitialBlockDownload
@@ -439,14 +503,14 @@ func fetchStakingInfo(ctx context.Context, snap *chainSnapshot) (*types.StakingI
 	ticketPrice := float64(0)
 	nextTicketPrice := float64(0)
 
-	diff, err := rpc.DcrdClient.GetStakeDifficulty(ctx)
+	diff, err := c.GetStakeDifficulty(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get stake difficulty: %v", err)
 	}
 	ticketPrice = diff.CurrentStakeDifficulty
 
 	// Get estimated next ticket price based on current pool size
-	if estimate, err := rpc.DcrdClient.EstimateStakeDiff(ctx, nil); err == nil {
+	if estimate, err := c.EstimateStakeDiff(ctx, nil); err == nil {
 		nextTicketPrice = estimate.Expected
 	}
 
@@ -494,8 +558,12 @@ func fetchStakingInfo(ctx context.Context, snap *chainSnapshot) (*types.StakingI
 }
 
 func fetchMempoolInfo(ctx context.Context, _ *chainSnapshot) (*types.MempoolInfo, error) {
+	c := rpc.DcrdClient
+	if c == nil {
+		return nil, fmt.Errorf("dcrd client not available")
+	}
 	// Use getmempoolinfo RPC to get actual mempool statistics
-	result, err := rpc.DcrdClient.RawRequest(ctx, "getmempoolinfo", []json.RawMessage{})
+	result, err := c.RawRequest(ctx, "getmempoolinfo", []json.RawMessage{})
 	if err != nil {
 		nodeLog.Warnf("Failed to get mempool info: %v", err)
 		// If mempool query fails (e.g., during sync), return empty mempool
@@ -575,8 +643,9 @@ func analyzeMempoolTransactions(ctx context.Context) (tickets, votes, revocation
 	if len(regularHashes) > maxCoinJoinScan {
 		regularHashes = regularHashes[:maxCoinJoinScan]
 	}
-	for _, hash := range regularHashes {
-		if isCoinJoinMempoolTx(ctx, hash) {
+	raws, _ := mempoolRawTxs(ctx, regularHashes)
+	for _, tx := range raws {
+		if tx != nil && isCoinJoinHex(tx.Hex) {
 			coinjoins++
 		}
 	}
@@ -597,14 +666,4 @@ func isCoinJoinHex(txHex string) bool {
 	}
 	isMix, _, _ := wallet.PossibleCoinJoin(&mtx)
 	return isMix
-}
-
-// isCoinJoinMempoolTx reports whether a mempool transaction looks like a
-// CoinJoin.
-func isCoinJoinMempoolTx(ctx context.Context, txHash *chainhash.Hash) bool {
-	tx, err := mempoolRawTx(ctx, txHash)
-	if err != nil {
-		return false
-	}
-	return isCoinJoinHex(tx.Hex)
 }

@@ -450,7 +450,7 @@ const ImportSignedPanel = () => {
   }
 
   const externalTotal = preview
-    ? preview.outputs.filter((o) => !o.isMine).reduce((s, o) => s + o.amountAtoms, 0)
+    ? preview.outputs.filter((o) => !o.isChange).reduce((s, o) => s + o.amountAtoms, 0)
     : 0;
   const highFee = !!preview?.feeKnown && preview.feeAtoms > HIGH_FEE_ATOMS;
 
@@ -546,34 +546,48 @@ const ImportSignedPanel = () => {
             <div>
               <p className="text-xs text-muted-foreground mb-1">Outputs</p>
               <div className="space-y-1">
-                {preview.outputs.map((o) => (
-                  <div
-                    key={o.index}
-                    className={`flex items-start justify-between gap-3 text-sm ${
-                      o.isMine ? 'mt-2 pt-2 border-t border-border/30' : ''
-                    }`}
-                  >
-                    <span className="min-w-0">
-                      {o.address ? (
-                        <AddressGroups
-                          value={o.address}
-                          className="text-sm"
-                          variant={o.isMine ? 'change' : 'default'}
-                        />
-                      ) : (
-                        <span className="font-mono text-xs break-all">
-                          {scriptClassLabel(o.scriptClass)}
-                        </span>
-                      )}
-                      {o.isMine && (
-                        <span className="block text-xs text-warning/80">
-                          Change - comes back to your wallet
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0">{formatAtoms(o.amountAtoms)} DCR</span>
-                  </div>
-                ))}
+                {preview.outputs.map((o) => {
+                  const addrs =
+                    o.addresses && o.addresses.length > 0
+                      ? o.addresses
+                      : o.address
+                        ? [o.address]
+                        : [];
+                  const scUpper = (o.scriptClass || '').toUpperCase();
+                  const showScriptClass =
+                    addrs.length !== 1 ||
+                    (scUpper !== '' && scUpper !== 'PUBKEYHASH' && scUpper !== 'SCRIPTHASH');
+                  return (
+                    <div
+                      key={o.index}
+                      className={`flex items-start justify-between gap-3 text-sm ${
+                        o.isChange ? 'mt-2 pt-2 border-t border-border/30' : ''
+                      }`}
+                    >
+                      <span className="min-w-0 space-y-0.5">
+                        {addrs.map((addr, idx) => (
+                          <AddressGroups
+                            key={`${addr}-${idx}`}
+                            value={addr}
+                            className="text-sm block"
+                            variant={o.isChange ? 'change' : 'default'}
+                          />
+                        ))}
+                        {showScriptClass && (
+                          <span className="font-mono text-xs break-all text-muted-foreground block">
+                            {scriptClassLabel(o.scriptClass)}
+                          </span>
+                        )}
+                        {o.isChange && (
+                          <span className="block text-xs text-warning/80">
+                            Change - comes back to your wallet
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0">{formatAtoms(o.amountAtoms)} DCR</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="space-y-2 text-sm pt-2 border-t border-border/50">

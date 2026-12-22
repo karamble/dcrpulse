@@ -45,6 +45,12 @@ var chainModePath = config.ChainPointerPath
 
 var chainModeUnreadableOnce sync.Once
 
+// chainModeMu serializes ReadChainMode -> writeChainMode transitions across
+// SetChainMode, MarkHandoverIfNodeBehind, and completeHandover. Lock ordering:
+// walletLifecycleMu (when taken) precedes chainModeMu so CreateNamedWallet ->
+// CreateNewWallet -> MarkHandoverIfNodeBehind never self-deadlocks.
+var chainModeMu sync.Mutex
+
 // ReadChainMode returns the stack's sync mode. An absent pointer is a full node,
 // as every install was before SPV existed; a damaged one also reads as full,
 // the mode that keeps every page working.
@@ -151,6 +157,10 @@ func SetChainMode(ctx context.Context, mode string) error {
 	if mode != ChainModeFull && mode != ChainModeSPV {
 		return ErrUnknownChainMode
 	}
+	walletLifecycleMu.Lock()
+	defer walletLifecycleMu.Unlock()
+	chainModeMu.Lock()
+	defer chainModeMu.Unlock()
 	cur := ReadChainMode()
 	if cur.Mode == mode {
 		return nil
@@ -245,6 +255,8 @@ func waitForWalletChainRev(ctx context.Context, rev int) error {
 // MarkHandoverIfNodeBehind keeps a new wallet on SPV while a full node is still
 // downloading the chain, so it is usable before dcrd has caught up.
 func MarkHandoverIfNodeBehind() {
+	chainModeMu.Lock()
+	defer chainModeMu.Unlock()
 	m := ReadChainMode()
 	if m.Mode != ChainModeFull || m.Handover || dcrdSynced() {
 		return
@@ -258,6 +270,8 @@ func MarkHandoverIfNodeBehind() {
 // completeHandover moves the wallet from SPV to dcrd once dcrd has caught up.
 // It reports whether it did.
 func completeHandover() bool {
+	chainModeMu.Lock()
+	defer chainModeMu.Unlock()
 	m := ReadChainMode()
 	if m.Mode != ChainModeFull || !m.Handover || !dcrdSynced() {
 		return false

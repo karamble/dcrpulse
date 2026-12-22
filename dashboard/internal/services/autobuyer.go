@@ -86,20 +86,23 @@ func StartAutobuyer(settings *types.AutobuyerSettings, passphrase []byte) error 
 		return fmt.Errorf("balanceToMaintain must be >= 0")
 	}
 	// The autobuyer mixes inline while it runs, so the standalone continuous
-	// mixer must be stopped first (both spend the mixed account).
+	// mixer must be stopped first (both spend the mixed account), and a manual
+	// purchase may not run concurrently either. Claim atomically under
+	// mixedSpendGuardMu so StartMixer and PurchaseTickets cannot race this check.
+	mixedSpendGuardMu.Lock()
 	if IsMixerRunning() {
+		mixedSpendGuardMu.Unlock()
 		return fmt.Errorf("stop the account mixer before starting the ticket autobuyer")
 	}
-	// A purchase may have paused the mixer and will restart it as its last
-	// step, still under its own flag - starting the autobuyer in that window
-	// would put both on the mixed account the moment the restart lands.
 	if IsTicketPurchaseInProgress() {
+		mixedSpendGuardMu.Unlock()
 		return fmt.Errorf("a ticket purchase is in progress; wait for it to finish before starting the ticket autobuyer")
 	}
 
 	autobuyerMu.Lock()
 	if autobuyerCancel != nil {
 		autobuyerMu.Unlock()
+		mixedSpendGuardMu.Unlock()
 		return fmt.Errorf("autobuyer already running")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -107,6 +110,7 @@ func StartAutobuyer(settings *types.AutobuyerSettings, passphrase []byte) error 
 	autobuyerLastErr = ""
 	sCopy := *settings
 	autobuyerMu.Unlock()
+	mixedSpendGuardMu.Unlock()
 
 	// When privacy is configured, the autobuyer buys mixed tickets: fund + split
 	// + mix from the "mixed" account, change to the "unmixed" account, mixing on.

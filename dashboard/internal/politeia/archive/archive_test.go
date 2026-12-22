@@ -215,3 +215,86 @@ func TestStoreRefusesUnverifiedOrMisnamedProposals(t *testing.T) {
 		t.Fatal("a token that is not hex was used as a file name")
 	}
 }
+
+func TestRejectsDuplicateAndSwappedRecordFilenames(t *testing.T) {
+	server := pitest.NewKey()
+	now := time.Now().Unix()
+	rawProp := pitest.NewProposal(server, token, pitest.Options{Name: "P"})
+	archived, err := archive.New(fetched(rawProp), server.Pub, archive.SourceImport, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Renaming a stripped attachment ("diagram.png") to "index.md" leaves
+	// the sorted file-digest Merkle root unchanged; Verify must reject duplicate names.
+	dup := *archived
+	dup.Record.Files = append([]verify.File(nil), archived.Record.Files...)
+	renamed := false
+	for i := range dup.Record.Files {
+		if dup.Record.Files[i].Name == "diagram.png" {
+			dup.Record.Files[i].Name = "index.md"
+			renamed = true
+		}
+	}
+	if !renamed {
+		t.Fatal("fixture missing diagram.png")
+	}
+	if _, err := archive.Verify(&dup, server.Pub); err == nil {
+		t.Fatal("archive.Verify accepted duplicate index.md filename")
+	}
+
+	// 2. Empty filename must be rejected by CensorshipRecordVerify.
+	emptyName := rawProp.Record
+	emptyName.Files = append([]verify.File(nil), rawProp.Record.Files...)
+	emptyName.Files[0].Name = ""
+	if err := verify.CensorshipRecordVerify(emptyName, server.Pub); err == nil {
+		t.Fatal("CensorshipRecordVerify accepted empty File.Name")
+	}
+
+	// 3. Renaming a stripped attachment to votemetadata.json (unique names,
+	// empty payload) must be rejected by archive.Verify.
+	strippedVoteMeta := *archived
+	strippedVoteMeta.Record.Files = append([]verify.File(nil), archived.Record.Files...)
+	for i := range strippedVoteMeta.Record.Files {
+		if strippedVoteMeta.Record.Files[i].Name == "diagram.png" {
+			strippedVoteMeta.Record.Files[i].Name = "votemetadata.json"
+		}
+	}
+	if _, err := archive.Verify(&strippedVoteMeta, server.Pub); err == nil {
+		t.Fatal("archive.Verify accepted stripped votemetadata.json payload")
+	}
+
+	// 4. Swapping index.md with binary diagram.png bytes (invalid UTF-8) or
+	// renaming markdown to votemetadata.json (non-JSON UTF-8) must be rejected.
+	swappedBin := *rawProp
+	swappedBin.Record.Files = append([]verify.File(nil), rawProp.Record.Files...)
+	var idxMD, idxPNG int = -1, -1
+	for i, f := range swappedBin.Record.Files {
+		switch f.Name {
+		case "index.md":
+			idxMD = i
+		case "diagram.png":
+			idxPNG = i
+		}
+	}
+	swappedBin.Record.Files[idxMD].Name, swappedBin.Record.Files[idxPNG].Name =
+		swappedBin.Record.Files[idxPNG].Name, swappedBin.Record.Files[idxMD].Name
+	if _, err := archive.New(fetched(&swappedBin), server.Pub, archive.SourceImport, now); err == nil {
+		t.Fatal("archive.New accepted binary PNG bytes swapped into index.md")
+	}
+
+	nonJSONVoteMeta := *archived
+	nonJSONVoteMeta.Record.Files = append([]verify.File(nil), archived.Record.Files...)
+	for i := range nonJSONVoteMeta.Record.Files {
+		if nonJSONVoteMeta.Record.Files[i].Name == "diagram.png" {
+			nonJSONVoteMeta.Record.Files[i] = verify.File{
+				Name:    "votemetadata.json",
+				Digest:  nonJSONVoteMeta.Record.Files[idxMD].Digest,
+				Payload: nonJSONVoteMeta.Record.Files[idxMD].Payload,
+			}
+		}
+	}
+	if _, err := archive.Verify(&nonJSONVoteMeta, server.Pub); err == nil {
+		t.Fatal("archive.Verify accepted non-JSON votemetadata.json payload")
+	}
+}
