@@ -1752,10 +1752,40 @@ var (
 	brBackupSize      int64
 	brBackupStartedAt time.Time
 	brBackupReadyAt   time.Time
+	brBackupCancel    context.CancelFunc
 	// brBackupGen invalidates a prepare superseded by a newer one; only the
 	// goroutine whose generation is still current may publish its result.
 	brBackupGen int64
 )
+
+func init() {
+	services.OnActiveWalletChange(func(_ services.ActiveWalletChange) {
+		resetBrBackupSlot()
+	})
+}
+
+func resetBrBackupSlot() {
+	brBackupMu.Lock()
+	cancel := brBackupCancel
+	brBackupCancel = nil
+	oldPath := brBackupPath
+	brBackupState = ""
+	brBackupErr = ""
+	brBackupPath = ""
+	brBackupFilename = ""
+	brBackupCType = ""
+	brBackupSize = 0
+	brBackupStartedAt = time.Time{}
+	brBackupReadyAt = time.Time{}
+	brBackupGen++
+	brBackupMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if oldPath != "" {
+		_ = os.Remove(oldPath)
+	}
+}
 
 type brBackupStatus struct {
 	State     string `json:"state"`
@@ -1792,11 +1822,16 @@ func brBackupStatusLocked() brBackupStatus {
 func BisonrelayBackupPrepareHandler(w http.ResponseWriter, r *http.Request) {
 	brBackupMu.Lock()
 	if brBackupState != "preparing" {
+		if brBackupCancel != nil {
+			brBackupCancel()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		brBackupCancel = cancel
 		brBackupState = "preparing"
 		brBackupErr = ""
 		brBackupStartedAt = time.Now()
 		brBackupGen++
-		go runBrBackupPrepare(brBackupGen, brBackupPath)
+		go runBrBackupPrepare(ctx, cancel, brBackupGen, brBackupPath)
 	}
 	st := brBackupStatusLocked()
 	brBackupMu.Unlock()
@@ -1816,8 +1851,7 @@ func BisonrelayBackupStatusHandler(w http.ResponseWriter, r *http.Request) {
 // it to a temp file. Detached from the originating request so navigation
 // does not abort it; the context bounds a stalled stream so the slot cannot
 // stay "preparing" forever.
-func runBrBackupPrepare(gen int64, oldPath string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+func runBrBackupPrepare(ctx context.Context, cancel context.CancelFunc, gen int64, oldPath string) {
 	defer cancel()
 
 	// Reap temp files orphaned by a previous dashboard process. The current
