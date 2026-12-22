@@ -202,3 +202,58 @@ func TestTheDocumentPolicyPlaysInlineAudio(t *testing.T) {
 		t.Errorf("media-src = %q, want 'self' blob: data:", mediaSrc)
 	}
 }
+
+func TestRequireSameOriginAndSecurityHeadersBlockCrossSiteReads(t *testing.T) {
+	h := SecurityHeaders(RequireSameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+
+	tests := []struct {
+		name     string
+		method   string
+		headers  map[string]string
+		wantCode int
+	}{
+		{
+			name:     "cross-site Sec-Fetch-Site GET rejected",
+			method:   http.MethodGet,
+			headers:  map[string]string{"Sec-Fetch-Site": "cross-site"},
+			wantCode: http.StatusForbidden,
+		},
+		{
+			name:     "mismatched Origin GET rejected",
+			method:   http.MethodGet,
+			headers:  map[string]string{"Origin": "https://evil.example"},
+			wantCode: http.StatusForbidden,
+		},
+		{
+			name:     "same-origin browser GET allowed",
+			method:   http.MethodGet,
+			headers:  map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost:8080"},
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "headerless CLI GET allowed",
+			method:   http.MethodGet,
+			headers:  nil,
+			wantCode: http.StatusOK,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "http://localhost:8080/api/wallet/staking/vsp-info", nil)
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantCode)
+			}
+			if corp := rec.Header().Get("Cross-Origin-Resource-Policy"); corp != "same-origin" {
+				t.Fatalf("Cross-Origin-Resource-Policy = %q, want %q", corp, "same-origin")
+			}
+		})
+	}
+}
