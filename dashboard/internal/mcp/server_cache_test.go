@@ -6,6 +6,9 @@ package mcp
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -153,5 +156,91 @@ func TestInvalidationDuringABuildIsNotLost(t *testing.T) {
 	stale := await(t, parked)
 	if fresh := scopedServerFor(a); fresh == stale {
 		t.Fatal("a build that predates the invalidation was installed as the agent's server")
+	}
+}
+
+func TestFreezeDuringParkedBuildRejectsRequestAndListen(t *testing.T) {
+	surfaceUpForTest(t)
+
+	const agentID = "freeze-in-flight"
+	const token = "mcp_freeze_in_flight_token"
+	reg.addToken(agentID, "inflight", token)
+	reg.setDomains(agentID, []string{"node", "staking"})
+	invalidateAgentServer(agentID)
+	t.Cleanup(func() {
+		reg.remove(agentID)
+		invalidateAgentServer(agentID)
+	})
+
+	h := listenerHandler()
+
+	// 1. In-flight read tool parked in buildServer must fail after FreezeAllAgents.
+	w := parkWallet(t)
+	callBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"capabilities","arguments":{}}}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(callBody))
+	req.RemoteAddr = "127.0.0.1:41000"
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(rec, req)
+	}()
+	w.parked(t)
+
+	_ = FreezeAllAgents()
+	w.let()
+	<-done
+
+	respBody := rec.Body.String()
+	if rec.Code == http.StatusOK && strings.Contains(respBody, `"result"`) && !strings.Contains(respBody, `"error"`) {
+		t.Fatalf("frozen agent executed capabilities after FreezeAllAgents: status=%d body=%s", rec.Code, respBody)
+	}
+
+	// 2. In-flight subscriptions/listen from newly disallowed IP must not register a live listen slot.
+	reg.unblock(agentID)
+	invalidateAgentServer(agentID)
+
+	w2 := parkWallet(t)
+	listenBody := `{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"notifications":{"resourceSubscriptions":["dcrpulse://node/sync"]}}}`
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel2()
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(listenBody)).WithContext(ctx2)
+	req2.RemoteAddr = "203.0.113.9:54321"
+	req2.Header.Set("Authorization", "Bearer "+token)
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Accept", "application/json, text/event-stream")
+	req2.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	req2.Header.Set("Mcp-Method", "subscriptions/listen")
+
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		h.ServeHTTP(rec2, req2)
+	}()
+	w2.parked(t)
+
+	_, _ = SetAgentAllowedIPs(agentID, []string{"127.0.0.1"})
+	w2.let()
+
+	// Give the handler time to enter listenGate if it bypassed the IP allowlist update.
+	time.Sleep(80 * time.Millisecond)
+	surface.mu.Lock()
+	leaked := 0
+	for _, e := range surface.listens {
+		if e.agent == agentID {
+			leaked++
+		}
+	}
+	surface.mu.Unlock()
+	cancel2()
+	<-done2
+
+	if leaked != 0 {
+		t.Fatalf("disallowed IP registered %d live subscriptions/listen slot(s) after SetAgentAllowedIPs", leaked)
 	}
 }

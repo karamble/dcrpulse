@@ -613,7 +613,9 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 			return
 		}
 		r.touch(a, req.RemoteAddr, time.Now())
-		next.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), agentCtxKey, a)))
+		ctx := context.WithValue(req.Context(), agentCtxKey, a)
+		ctx = context.WithValue(ctx, remoteAddrCtxKey, req.RemoteAddr)
+		next.ServeHTTP(w, req.WithContext(ctx))
 	})
 }
 
@@ -635,6 +637,35 @@ var errSurfaceDown = errors.New("MCP agent access is turned off")
 var errTooManyListens = fmt.Errorf("too many open subscription streams for this agent (limit %d): close one before opening another", maxListensPerAgent)
 
 var errTooManyConcurrentCalls = fmt.Errorf("too many concurrent requests for this agent (limit %d)", maxConcurrentCallsPerAgent)
+
+var (
+	errAgentBlocked      = errors.New("agent token is blocked")
+	errAgentUnauthorized = errors.New("unauthorized")
+)
+
+func agentAllowedInContext(ctx context.Context, a *agent) error {
+	if a == nil || a.blocked.Load() {
+		return errAgentBlocked
+	}
+	if remoteAddr, ok := ctx.Value(remoteAddrCtxKey).(string); ok && !a.remoteAllowed(remoteAddr) {
+		return errAgentUnauthorized
+	}
+	return nil
+}
+
+// authCheckMiddleware re-verifies agent block/revoke and source-IP allowlist
+// state at MCP method dispatch so requests parked in an unlocked buildServer
+// call cannot execute after FreezeAllAgents, RevokeAgent, or SetAgentAllowedIPs.
+func authCheckMiddleware(a *agent) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if err := agentAllowedInContext(ctx, a); err != nil {
+				return nil, err
+			}
+			return next(ctx, method, req)
+		}
+	}
+}
 
 // concurrencyLimitMiddleware bounds simultaneous non-listen MCP requests per
 // agent. subscriptions/listen has its own cap in listenGate.
@@ -668,6 +699,10 @@ func listenGate(a *agent) mcp.Middleware {
 				return nil, err
 			}
 			defer surface.removeListen(id)
+			if err := agentAllowedInContext(ctx, a); err != nil {
+				surface.removeListen(id)
+				return nil, err
+			}
 			return next(ctx, method, req)
 		}
 	}
@@ -854,7 +889,7 @@ func buildServer(a *agent) *mcp.Server {
 		Title:   "Decred Pulse",
 		Version: serverVersion,
 	}, opts)
-	s.AddReceivingMiddleware(recoverMiddleware(), concurrencyLimitMiddleware(a), activityMiddleware(a), listenGate(a))
+	s.AddReceivingMiddleware(recoverMiddleware(), authCheckMiddleware(a), concurrencyLimitMiddleware(a), activityMiddleware(a), listenGate(a))
 	for _, t := range toolCatalog {
 		if a.allows(t.domain) {
 			t.register(s, a)
