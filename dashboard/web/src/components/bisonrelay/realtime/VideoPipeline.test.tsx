@@ -144,6 +144,7 @@ describe('receiving video', () => {
     t += 600;
     vi.advanceTimersByTime(1000);
     expect(v.getState().videoPeers).toEqual([]);
+    expect(FakeDecoder.instances[0].close).toHaveBeenCalled();
   });
 
   it('rejects oversized VP8 keyframes and oversized decoded VideoFrames and clamps PeerVideo canvas', () => {

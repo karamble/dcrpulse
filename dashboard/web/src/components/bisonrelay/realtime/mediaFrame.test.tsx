@@ -44,6 +44,13 @@ describe('media framing', () => {
     const p = encodeVideo(bytes(10), { key: false, droppable: false, frameNo: 1, ts: 0 })[0];
     p[5] = 1; // piece 1 of 1 does not exist
     expect(parseMedia(p)).toBeNull();
+
+    // Oversized KIND_VIDEO datagrams (> MAX_PAYLOAD) must be rejected.
+    const oversized = new Uint8Array(MAX_PAYLOAD + 1);
+    oversized[0] = 0x02;
+    oversized[1] = 0x02;
+    oversized[6] = 2; // pieces = 2, piece = 0
+    expect(parseMedia(oversized)).toBeNull();
   });
 });
 
@@ -98,5 +105,21 @@ describe('FrameAssembler', () => {
     a.push(pieces(bytes(10), 500)[0], now + 200);
     // A peer that reloaded counts from zero again.
     expect(a.push(pieces(bytes(10), 3, true)[0], now + 1300)?.frameNo).toBe(3);
+  });
+
+  it('caps concurrent incomplete frames per peer so partial-frame floods cannot pin unbounded memory', () => {
+    const now = Date.now();
+    const a = new FrameAssembler(300);
+    const allPieces: VideoPiece[][] = [];
+    for (let i = 0; i < 50; i++) {
+      const ps = pieces(bytes(1500, i + 1), i + 1);
+      allPieces.push(ps);
+      expect(a.push(ps[0], now)).toBeNull();
+    }
+    // At least 42 oldest partial frames were evicted immediately without waiting for maxAgeMs.
+    expect(a.dropped).toBeGreaterThanOrEqual(42);
+    // Completing evicted frame #1 must return null, while recent frame #50 completes.
+    expect(a.push(allPieces[0][1], now)).toBeNull();
+    expect(a.push(allPieces[49][1], now)?.frameNo).toBe(50);
   });
 });

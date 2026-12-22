@@ -76,6 +76,7 @@ interface PeerVideo {
   waitingKey: boolean;
   visible: boolean;
   lastFrameAt: number;
+  lastSeenAt: number;
   draws: Set<(f: VideoFrame) => void>;
 }
 
@@ -220,7 +221,15 @@ export class VideoPipeline implements VideoCall {
   private peer(peerID: number): PeerVideo {
     let p = this.peers.get(peerID);
     if (!p) {
-      p = { assembler: new FrameAssembler(), decoder: null, waitingKey: true, visible: true, lastFrameAt: 0, draws: new Set() };
+      p = {
+        assembler: new FrameAssembler(),
+        decoder: null,
+        waitingKey: true,
+        visible: true,
+        lastFrameAt: 0,
+        lastSeenAt: 0,
+        draws: new Set(),
+      };
       this.peers.set(peerID, p);
     }
     return p;
@@ -229,7 +238,10 @@ export class VideoPipeline implements VideoCall {
   private receive(peerID: number, piece: VideoPiece): void {
     const peer = this.peer(peerID);
     if (!peer.visible) return;
-    const frame = peer.assembler.push(piece, this.now());
+    const now = this.now();
+    peer.lastSeenAt = now;
+    const frame = peer.assembler.push(piece, now);
+    if (peer.assembler.pendingCount > 0) this.startSweep();
     if (!frame || (peer.waitingKey && !frame.key)) return;
     if (frame.key && !validVP8KeyframeDims(frame.data)) {
       this.resetDecoder(peer);
@@ -292,9 +304,21 @@ export class VideoPipeline implements VideoCall {
     if (this.sweep) return;
     this.sweep = setInterval(() => {
       const now = this.now();
+      let hasActiveResources = false;
+      for (const peer of this.peers.values()) {
+        peer.assembler.prune(now);
+        const lastActive = Math.max(peer.lastFrameAt, peer.lastSeenAt);
+        if (now - lastActive >= VIDEO_STALE_MS) {
+          if (peer.assembler.pendingCount > 0) peer.assembler.reset();
+          if (peer.decoder) this.resetDecoder(peer);
+        }
+        if (peer.decoder !== null || peer.assembler.pendingCount > 0) {
+          hasActiveResources = true;
+        }
+      }
       const live = this.state.videoPeers.filter((id) => now - (this.peers.get(id)?.lastFrameAt ?? 0) < VIDEO_STALE_MS);
       if (live.length !== this.state.videoPeers.length) this.set({ videoPeers: live });
-      if (live.length === 0 && this.sweep) {
+      if (live.length === 0 && !hasActiveResources && this.sweep) {
         clearInterval(this.sweep);
         this.sweep = null;
       }
