@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 
@@ -351,4 +353,116 @@ func TestSwitchingToFullIgnoresDexOrders(t *testing.T) {
 	if got := ReadChainMode(); got.Mode != ChainModeFull || got.Rev != 4 {
 		t.Errorf("mode %+v, want full at rev 4", got)
 	}
+}
+
+func TestChainHandoverSerializesWithSetChainMode(t *testing.T) {
+	t.Run("completeHandover does not clobber concurrent SPV switch", func(t *testing.T) {
+		useChainModeFile(t, false)
+		useNetwork(t, "mainnet", "")
+		if err := writeChainMode(types.ChainMode{Mode: ChainModeFull, Rev: 5, Handover: true}); err != nil {
+			t.Fatal(err)
+		}
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var once sync.Once
+		dcrdSynced = func() bool {
+			once.Do(func() { close(entered) })
+			<-release
+			return true
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			completeHandover()
+		}()
+
+		<-entered
+
+		spvDone := make(chan error, 1)
+		go func() {
+			spvDone <- SetChainMode(context.Background(), ChainModeSPV)
+		}()
+
+		select {
+		case err := <-spvDone:
+			if err != nil {
+				close(release)
+				t.Fatalf("SetChainMode(spv): %v", err)
+			}
+			close(release)
+		case <-time.After(20 * time.Millisecond):
+			close(release)
+			if err := <-spvDone; err != nil {
+				t.Fatalf("SetChainMode(spv): %v", err)
+			}
+		}
+		wg.Wait()
+
+		if got := ReadChainMode(); got != (types.ChainMode{Mode: ChainModeSPV, Rev: 6}) {
+			t.Fatalf("chain mode after concurrent handover + SetChainMode(spv) = %+v, want {Mode:spv Rev:6 Handover:false}", got)
+		}
+	})
+
+	t.Run("MarkHandoverIfNodeBehind does not clobber concurrent SPV switch", func(t *testing.T) {
+		useChainModeFile(t, false)
+		useNetwork(t, "mainnet", "")
+		if err := writeChainMode(types.ChainMode{Mode: ChainModeFull, Rev: 5, Handover: false}); err != nil {
+			t.Fatal(err)
+		}
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var once sync.Once
+		dcrdSynced = func() bool {
+			once.Do(func() { close(entered) })
+			<-release
+			return false
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			MarkHandoverIfNodeBehind()
+		}()
+
+		<-entered
+
+		spvDone := make(chan error, 1)
+		go func() {
+			spvDone <- SetChainMode(context.Background(), ChainModeSPV)
+		}()
+
+		select {
+		case err := <-spvDone:
+			if err != nil {
+				close(release)
+				t.Fatalf("SetChainMode(spv): %v", err)
+			}
+			close(release)
+		case <-time.After(20 * time.Millisecond):
+			close(release)
+			if err := <-spvDone; err != nil {
+				t.Fatalf("SetChainMode(spv): %v", err)
+			}
+		}
+		wg.Wait()
+
+		if got := ReadChainMode(); got != (types.ChainMode{Mode: ChainModeSPV, Rev: 6}) {
+			t.Fatalf("chain mode after concurrent MarkHandoverIfNodeBehind + SetChainMode(spv) = %+v, want {Mode:spv Rev:6 Handover:false}", got)
+		}
+	})
+
+	t.Run("MarkHandoverIfNodeBehind is safe under walletLifecycleMu", func(t *testing.T) {
+		useChainModeFile(t, false)
+		walletLifecycleMu.Lock()
+		defer walletLifecycleMu.Unlock()
+		MarkHandoverIfNodeBehind()
+		if got := ReadChainMode(); !got.Handover {
+			t.Fatalf("expected Handover=true under walletLifecycleMu, got %+v", got)
+		}
+	})
 }
