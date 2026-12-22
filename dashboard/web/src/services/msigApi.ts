@@ -409,9 +409,10 @@ export const proposeMsigSpend = async (
   note: string,
   hopTtlSecs: number,
   passphrase: string,
+  expected?: { expectedTotalAtoms: number; expectedFeeAtoms: number },
 ): Promise<MsigProposal> => {
   const { data } = await api.post<MsigProposal>('/msig/proposals/propose', {
-    walletId, recipients, sendAll, queueUids, note, hopTtlSecs, passphrase,
+    walletId, recipients, sendAll, queueUids, note, hopTtlSecs, passphrase, ...expected,
   });
   return data;
 };

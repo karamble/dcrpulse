@@ -86,6 +86,7 @@ export const ProposalComposePanel = ({
     });
   }, [wallet.peers]);
   const [askPass, setAskPass] = useState(false);
+  const [confirmedPreview, setConfirmedPreview] = useState<MsigSpendPreview | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseDcrAmount(amount), [amount]);
@@ -152,6 +153,11 @@ export const ProposalComposePanel = ({
 
   const submit = async (passphrase: string) => {
     setErr(null);
+    if (!confirmedPreview) {
+      setAskPass(false);
+      setErr('Review the payment preview before signing.');
+      return;
+    }
     try {
       const prop = await proposeMsigSpend(
         wallet.tempId,
@@ -161,6 +167,10 @@ export const ProposalComposePanel = ({
         note.trim(),
         singleSig || manual ? 0 : ttl,
         passphrase,
+        {
+          expectedTotalAtoms: confirmedPreview.totalAtoms,
+          expectedFeeAtoms: confirmedPreview.feeAtoms,
+        },
       );
       if (singleSig || prop?.status === 'broadcast' || prop?.status === 'confirmed') {
         setSuccess('Payment signed and broadcast.');
@@ -177,16 +187,19 @@ export const ProposalComposePanel = ({
       setAmount('');
       setSendAll(false);
       setNote('');
+      setConfirmedPreview(null);
       setAskPass(false);
       onProposed();
     } catch (e: any) {
       if (passphraseRejected(e)) throw e;
+      setConfirmedPreview(null);
       setAskPass(false);
       setErr(apiError(e, 'Could not create the payment'));
     }
   };
 
   const sweep = preview.state === 'ready' ? preview.data.outputs.find((o) => !o.isChange) : undefined;
+  const modalSweep = confirmedPreview?.outputs.find((o) => !o.isChange);
 
   return (
     <div className="p-6 rounded-xl bg-gradient-card border border-border/50 space-y-4">
@@ -385,7 +398,11 @@ export const ProposalComposePanel = ({
 
       <button
         type="button"
-        onClick={() => setAskPass(true)}
+        onClick={() => {
+          if (preview.state !== 'ready') return;
+          setConfirmedPreview(preview.data);
+          setAskPass(true);
+        }}
         disabled={!valid}
         className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
       >
@@ -403,20 +420,23 @@ export const ProposalComposePanel = ({
         submitLabel="Sign and send"
         busyLabel="Signing..."
         onSubmit={submit}
-        onClose={() => setAskPass(false)}
+        onClose={() => {
+          setConfirmedPreview(null);
+          setAskPass(false);
+        }}
       >
-        {preview.state === 'ready' && (
+        {confirmedPreview && (
           <div className="space-y-3 p-4 rounded-lg bg-background border border-border text-sm">
             <div className="space-y-1">
               <p className="text-muted-foreground">To</p>
               <AddressGroups value={recipient} wrap className="text-xs" />
             </div>
             <SummaryRow label="Amount">
-              {sendAll ? `Everything available (${formatAtomsDcr(sweep?.atoms ?? 0)})` : formatAtomsDcr(atoms)}
+              {sendAll ? `Everything available (${formatAtomsDcr(modalSweep?.atoms ?? 0)})` : formatAtomsDcr(atoms)}
             </SummaryRow>
-            <SummaryRow label="Network fee">{formatAtomsDcr(preview.data.feeAtoms)}</SummaryRow>
+            <SummaryRow label="Network fee">{formatAtomsDcr(confirmedPreview.feeAtoms)}</SummaryRow>
             <SummaryRow label="Total from the shared funds">
-              <span className="font-semibold">{formatAtomsDcr(preview.data.totalAtoms)}</span>
+              <span className="font-semibold">{formatAtomsDcr(confirmedPreview.totalAtoms)}</span>
             </SummaryRow>
             {!singleSig && <SummaryRow label="Asked in order">{names.join(', then ')}</SummaryRow>}
             {!singleSig && !manual && <SummaryRow label="Each has">{ttlLabel} to answer</SummaryRow>}

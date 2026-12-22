@@ -315,7 +315,17 @@ func PreviewSpend(ctx context.Context, walletID string, recipients []Recipient, 
 // sum minus the fee and any amount in the request is ignored. Change
 // pays a fresh internal ladder index; the dedicated account signs.
 func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, sendAll bool, queueUIDs []string, note string, hopTTL time.Duration, passphrase []byte) (*Proposal, error) {
+	return ProposeSpendChecked(ctx, walletID, recipients, sendAll, queueUIDs, note, hopTTL, 0, 0, passphrase)
+}
+
+// ProposeSpendChecked builds, self-signs and dispatches a shared-wallet spend
+// while enforcing non-zero previewed totalAtoms and feeAtoms bounds before
+// invoking signSeam so UTXO or lock shifts cannot silently alter what is signed.
+func ProposeSpendChecked(ctx context.Context, walletID string, recipients []Recipient, sendAll bool, queueUIDs []string, note string, hopTTL time.Duration, expectedTotalAtoms, expectedFeeAtoms int64, passphrase []byte) (*Proposal, error) {
 	defer utils.Zero(passphrase)
+	if expectedTotalAtoms < 0 || expectedFeeAtoms < 0 {
+		return nil, fmt.Errorf("invalid preview totals")
+	}
 	network, err := networkSeam(ctx)
 	if err != nil {
 		return nil, err
@@ -394,6 +404,11 @@ func ProposeSpend(ctx context.Context, walletID string, recipients []Recipient, 
 	inputs, outputs, err := plan.finish(tx, change)
 	if err != nil {
 		return nil, err
+	}
+	totalAtoms := fee + payoutAtoms(outputs)
+	if (expectedFeeAtoms > 0 && fee != expectedFeeAtoms) || (expectedTotalAtoms > 0 && totalAtoms != expectedTotalAtoms) {
+		return nil, fmt.Errorf("spendable funds or network fee changed since preview (now %v total, %v fee); review the updated amount and sign again",
+			dcrutil.Amount(totalAtoms), dcrutil.Amount(fee))
 	}
 	rawBytes, err := tx.Bytes()
 	if err != nil {

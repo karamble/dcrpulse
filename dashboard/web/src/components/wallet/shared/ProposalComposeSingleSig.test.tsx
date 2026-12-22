@@ -90,6 +90,7 @@ describe('ProposalComposePanel 1-of-N shared wallet', () => {
       '',
       0,
       'pass',
+      { expectedTotalAtoms: 100_004_000, expectedFeeAtoms: 4_000 },
     );
     expect(onProposed).toHaveBeenCalled();
   });
