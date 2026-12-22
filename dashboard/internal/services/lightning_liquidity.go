@@ -5,12 +5,18 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"dcrpulse/internal/rpc"
@@ -19,6 +25,10 @@ import (
 	"github.com/decred/dcrlnd/lnrpc"
 	lpclient "github.com/decred/dcrlnlpd/client"
 )
+
+var lpLookupIPAddr = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
+}
 
 // liquidityDefault is the built-in liquidity provider per network, mirroring
 // bisonrelay's client_onboard.go onboardOpenInboundChan defaults.
@@ -81,12 +91,12 @@ func GetLiquidityDefaults(ctx context.Context) (*types.LiquidityDefaults, error)
 // resolveServerCert applies the network defaults for fields the caller left
 // blank, mirroring how bruig pre-fills from its built-in table, then validates
 // the address that will be used.
-func resolveServerCert(ctx context.Context, server, certPEM string) (string, []byte, error) {
+func resolveServerCert(ctx context.Context, server, certPEM string) (string, []byte, bool, error) {
 	server = strings.TrimSpace(server)
 	certPEM = strings.TrimSpace(certPEM)
 	network, err := liquidityNetwork(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
 	d := liquidityDefaults[network]
 	if server == "" {
@@ -96,17 +106,18 @@ func resolveServerCert(ctx context.Context, server, certPEM string) (string, []b
 		certPEM = d.certPEM
 	}
 	if server == "" {
-		return "", nil, fmt.Errorf("no liquidity provider server configured for this network")
+		return "", nil, false, fmt.Errorf("no liquidity provider server configured for this network")
 	}
+	allowNonPublic := network == "simnet" || (d.server != "" && server == d.server)
 	server, err = checkLPServer(ctx, server, d.server, network)
 	if err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
 	var certBytes []byte
 	if certPEM != "" {
 		certBytes = []byte(certPEM)
 	}
-	return server, certBytes, nil
+	return server, certBytes, allowNonPublic, nil
 }
 
 // checkLPServer validates a liquidity provider address before it is used. The
@@ -148,9 +159,12 @@ func checkLPServer(ctx context.Context, server, defaultServer, network string) (
 		}
 		return server, nil
 	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	ips, err := lpLookupIPAddr(ctx, host)
 	if err != nil {
 		return "", fmt.Errorf("liquidity provider address: %w", err)
+	}
+	if len(ips) == 0 {
+		return "", fmt.Errorf("liquidity provider address: no IP addresses found")
 	}
 	for _, ip := range ips {
 		if disallowedProbeIP(ip.IP) {
@@ -158,6 +172,117 @@ func checkLPServer(ctx context.Context, server, defaultServer, network string) (
 		}
 	}
 	return server, nil
+}
+
+// startHardenedLPProxy interposes an ephemeral loopback HTTP listener in front
+// of lpclient.New (which builds an unconfigurable http.Client) so outbound LP
+// requests refuse HTTP redirects, re-verify and pin public IPs at dial time,
+// and strip arbitrary upstream error response bodies.
+func startHardenedLPProxy(targetBase string, certBytes []byte, allowNonPublic bool) (string, func(), error) {
+	var tlsCfg *tls.Config
+	if len(certBytes) > 0 {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(certBytes) {
+			return "", nil, fmt.Errorf("failed to parse certificates")
+		}
+		tlsCfg = &tls.Config{
+			RootCAs:    pool,
+			MinVersion: tls.VersionTLS12,
+		}
+	}
+
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		TLSClientConfig:   tlsCfg,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			d := &net.Dialer{Timeout: 15 * time.Second}
+			if ip := net.ParseIP(host); ip != nil {
+				if !allowNonPublic && disallowedProbeIP(ip) {
+					return nil, fmt.Errorf("refusing to connect to non-public address %s", ip)
+				}
+				return d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			}
+			ips, err := lpLookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("no IP addresses resolved for %s", host)
+			}
+			for _, ip := range ips {
+				if !allowNonPublic && disallowedProbeIP(ip.IP) {
+					return nil, fmt.Errorf("refusing to connect to non-public address %s", ip.IP)
+				}
+			}
+			return d.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}
+	upstream := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return fmt.Errorf("redirects are not allowed")
+		},
+		Transport: tr,
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, fmt.Errorf("start liquidity proxy: %w", err)
+	}
+
+	srv := &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/api/v1/") {
+				http.Error(w, "invalid LP request", http.StatusBadRequest)
+				return
+			}
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+			if err != nil {
+				http.Error(w, "invalid LP request body", http.StatusRequestEntityTooLarge)
+				return
+			}
+			upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetBase+r.URL.Path, bytes.NewReader(body))
+			if err != nil {
+				http.Error(w, "invalid LP upstream URL", http.StatusBadGateway)
+				return
+			}
+			if ct := r.Header.Get("Content-Type"); ct != "" {
+				upReq.Header.Set("Content-Type", ct)
+			}
+			resp, err := upstream.Do(upReq)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+				w.WriteHeader(resp.StatusCode)
+				_, _ = fmt.Fprintf(w, "HTTP %d", resp.StatusCode)
+				return
+			}
+			if ct := resp.Header.Get("Content-Type"); ct != "" {
+				w.Header().Set("Content-Type", ct)
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
+		}),
+	}
+	go func() { _ = srv.Serve(ln) }()
+
+	var once sync.Once
+	closeFn := func() {
+		once.Do(func() {
+			_ = srv.Close()
+			tr.CloseIdleConnections()
+		})
+	}
+	return "http://" + ln.Addr().String(), closeFn, nil
 }
 
 // lpErr bounds an error surfaced by the dcrlnlpd client: on a non-200 it
@@ -226,6 +351,9 @@ var ErrLiquidityOverTor = errors.New("liquidity requests cannot go through Tor y
 var liquidityTorEnabled = func() bool { return ReadTorSettings().Enabled }
 
 func EstimateLiquidityChannel(ctx context.Context, req *types.RequestLiquidityEstimateRequest) (*types.LiquidityEstimateResponse, error) {
+	if req.ChanSizeAtoms <= 0 {
+		return nil, fmt.Errorf("chanSizeAtoms must be positive")
+	}
 	if liquidityTorEnabled() {
 		return nil, ErrLiquidityOverTor
 	}
@@ -233,15 +361,19 @@ func EstimateLiquidityChannel(ctx context.Context, req *types.RequestLiquidityEs
 	if lnc.Lightning == nil {
 		return nil, fmt.Errorf("dcrlnd not available")
 	}
-	server, certBytes, err := resolveServerCert(ctx, req.Server, req.CertPEM)
+	server, certBytes, allowNonPublic, err := resolveServerCert(ctx, req.Server, req.CertPEM)
 	if err != nil {
 		return nil, err
 	}
+	proxyAddr, closeProxy, err := startHardenedLPProxy(server, certBytes, allowNonPublic)
+	if err != nil {
+		return nil, err
+	}
+	defer closeProxy()
 	var out types.LiquidityEstimateResponse
 	c, err := lpclient.New(lpclient.Config{
-		LC:           lnc.Lightning,
-		Address:      server,
-		Certificates: certBytes,
+		LC:      lnc.Lightning,
+		Address: proxyAddr,
 		PolicyFetched: func(p lpclient.ServerPolicy) error {
 			out = liquidityQuote(req.ChanSizeAtoms, p)
 			return errEstimateAbort
@@ -287,7 +419,11 @@ func RequestLiquidityChannel(ctx context.Context, req *types.RequestLiquidityReq
 	if lnc.Lightning == nil {
 		return nil, fmt.Errorf("dcrlnd not available")
 	}
-	server, certBytes, err := resolveServerCert(ctx, req.Server, req.CertPEM)
+	server, certBytes, allowNonPublic, err := resolveServerCert(ctx, req.Server, req.CertPEM)
+	if err != nil {
+		return nil, err
+	}
+	proxyAddr, closeProxy, err := startHardenedLPProxy(server, certBytes, allowNonPublic)
 	if err != nil {
 		return nil, err
 	}
@@ -298,9 +434,8 @@ func RequestLiquidityChannel(ctx context.Context, req *types.RequestLiquidityReq
 	pendingCh := make(chan pendingChan, 1)
 	doneCh := make(chan error, 1)
 	c, err := lpclient.New(lpclient.Config{
-		LC:           lnc.Lightning,
-		Address:      server,
-		Certificates: certBytes,
+		LC:      lnc.Lightning,
+		Address: proxyAddr,
 		// Upstream calls this after it has priced the channel and before it
 		// asks for the invoice, so refusing here costs nothing.
 		PolicyFetched: func(p lpclient.ServerPolicy) error {
@@ -314,12 +449,14 @@ func RequestLiquidityChannel(ctx context.Context, req *types.RequestLiquidityReq
 		},
 	})
 	if err != nil {
+		closeProxy()
 		return nil, err
 	}
 	// Bounded so an LP that never broadcasts cannot leak the channel-events
 	// stream forever; normal opens complete well within this.
 	runCtx, runCancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	go func() {
+		defer closeProxy()
 		defer runCancel()
 		doneCh <- c.RequestChannel(runCtx, uint64(req.ChanSizeAtoms))
 	}()

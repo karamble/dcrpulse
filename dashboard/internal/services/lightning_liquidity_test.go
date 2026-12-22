@@ -6,8 +6,17 @@ package services
 
 import (
 	"context"
+	"encoding/pem"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/decred/dcrlnd/lnrpc"
+	"google.golang.org/grpc"
 
 	"dcrpulse/internal/types"
 )
@@ -197,4 +206,125 @@ func awaitPrompt(t *testing.T) string {
 	}
 	t.Fatal("no prompt was ever raised")
 	return ""
+}
+
+type stubLiquidityLN struct {
+	lnrpc.LightningClient
+	network string
+}
+
+func (s stubLiquidityLN) GetInfo(context.Context, *lnrpc.GetInfoRequest, ...grpc.CallOption) (*lnrpc.GetInfoResponse, error) {
+	return &lnrpc.GetInfoResponse{
+		Chains: []*lnrpc.Chain{{Chain: "decred", Network: s.network}},
+	}, nil
+}
+
+func TestEstimateLiquidityBlocksRedirectSSRFAndValidatesSize(t *testing.T) {
+	prevTor := liquidityTorEnabled
+	liquidityTorEnabled = func() bool { return false }
+	t.Cleanup(func() { liquidityTorEnabled = prevTor })
+
+	t.Run("non-positive chanSizeAtoms rejected before dcrlnd", func(t *testing.T) {
+		withLightning(t, nil)
+		for _, badSize := range []int64{0, -100} {
+			_, err := EstimateLiquidityChannel(context.Background(), &types.RequestLiquidityEstimateRequest{
+				ChanSizeAtoms: badSize,
+			})
+			if err == nil || err.Error() != "chanSizeAtoms must be positive" {
+				t.Fatalf("EstimateLiquidityChannel(size=%d) err = %v, want \"chanSizeAtoms must be positive\"", badSize, err)
+			}
+		}
+	})
+
+	t.Run("HTTP 302 redirect to internal service is refused and non-200 bodies stripped", func(t *testing.T) {
+		var internalHits atomic.Int32
+		internalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			internalHits.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("SECRET_METADATA_TOKEN_12345"))
+		}))
+		t.Cleanup(internalSrv.Close)
+
+		var direct500 atomic.Bool
+		evilLP := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if direct500.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte("UPSTREAM_INTERNAL_BODY_LEAK"))
+				return
+			}
+			http.Redirect(w, r, internalSrv.URL+"/latest/meta-data", http.StatusFound)
+		}))
+		t.Cleanup(evilLP.Close)
+
+		certPEM := string(pem.EncodeToMemory(&pem.Block{
+			Type:  "CERTIFICATE",
+			Bytes: evilLP.Certificate().Raw,
+		}))
+
+		prevMainnet := liquidityDefaults["mainnet"]
+		liquidityDefaults["mainnet"] = liquidityDefault{server: evilLP.URL, certPEM: certPEM}
+		t.Cleanup(func() { liquidityDefaults["mainnet"] = prevMainnet })
+
+		withLightning(t, stubLiquidityLN{network: "mainnet"})
+
+		_, err := EstimateLiquidityChannel(context.Background(), &types.RequestLiquidityEstimateRequest{
+			ChanSizeAtoms: 100_000_000,
+			Server:        evilLP.URL,
+			CertPEM:       certPEM,
+		})
+		if err == nil {
+			t.Fatal("EstimateLiquidityChannel unexpectedly succeeded on redirecting LP")
+		}
+		if got := internalHits.Load(); got != 0 {
+			t.Fatalf("LP 302 redirect reached internal server (%d hit(s)); err=%v", got, err)
+		}
+		if strings.Contains(err.Error(), "SECRET_METADATA_TOKEN_12345") {
+			t.Fatalf("internal response body leaked in error: %v", err)
+		}
+
+		direct500.Store(true)
+		_, err = EstimateLiquidityChannel(context.Background(), &types.RequestLiquidityEstimateRequest{
+			ChanSizeAtoms: 100_000_000,
+			Server:        evilLP.URL,
+			CertPEM:       certPEM,
+		})
+		if err == nil || strings.Contains(err.Error(), "UPSTREAM_INTERNAL_BODY_LEAK") {
+			t.Fatalf("upstream 500 body leaked in error: %v", err)
+		}
+	})
+
+	t.Run("DNS rebinding to non-public IP at dial time is refused", func(t *testing.T) {
+		var targetHits atomic.Int32
+		rebindTarget := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			targetHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(rebindTarget.Close)
+
+		_, port, err := net.SplitHostPort(strings.TrimPrefix(rebindTarget.URL, "https://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lookups atomic.Int32
+		prevLookup := lpLookupIPAddr
+		lpLookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+			if lookups.Add(1) == 1 {
+				return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
+			}
+			return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+		}
+		t.Cleanup(func() { lpLookupIPAddr = prevLookup })
+
+		withLightning(t, stubLiquidityLN{network: "mainnet"})
+		_, err = EstimateLiquidityChannel(context.Background(), &types.RequestLiquidityEstimateRequest{
+			ChanSizeAtoms: 100_000_000,
+			Server:        "https://rebind.example:" + port,
+		})
+		if err == nil || !strings.Contains(err.Error(), "non-public address") {
+			t.Fatalf("DNS rebinding err = %v, want non-public address refusal", err)
+		}
+		if got := targetHits.Load(); got != 0 {
+			t.Fatalf("DNS rebinding reached local target (%d hit(s))", got)
+		}
+	})
 }
