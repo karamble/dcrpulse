@@ -116,3 +116,49 @@ func TestDashboardHoldsAtMostMaxConns(t *testing.T) {
 		t.Fatalf("third connection after a slot freed: %d %v, want 204", code, err)
 	}
 }
+
+func TestDashboardHostBindConfig(t *testing.T) {
+	zima, err := os.ReadFile("../../../dcrpulse-zimaos/docker-compose.yml")
+	if err != nil {
+		t.Fatalf("read zimaos compose: %v", err)
+	}
+	if !strings.Contains(string(zima), "DASHBOARD_HOST_BIND:") {
+		t.Fatalf("dcrpulse-zimaos/docker-compose.yml publishes dashboard port without setting DASHBOARD_HOST_BIND")
+	}
+
+	truenas, err := os.ReadFile("../../../dcrpulse-truenas/templates/docker-compose.yaml")
+	if err != nil {
+		t.Fatalf("read truenas compose template: %v", err)
+	}
+	if !strings.Contains(string(truenas), `"DASHBOARD_HOST_BIND"`) {
+		t.Fatalf("dcrpulse-truenas/templates/docker-compose.yaml publishes web_port without setting DASHBOARD_HOST_BIND")
+	}
+
+	envEx, err := os.ReadFile("../../../env.example")
+	if err != nil {
+		t.Fatalf("read env.example: %v", err)
+	}
+	if strings.Contains(string(envEx), "CasaOS build\n# publishes on loopback") ||
+		strings.Contains(string(envEx), "CasaOS build publishes on loopback") {
+		t.Fatalf("env.example still claims CasaOS/ZimaOS publishes on loopback")
+	}
+
+	cases := []struct {
+		bind string
+		want bool
+	}{
+		{"", false},
+		{"127.0.0.1", false},
+		{"localhost", false},
+		{"::1", false},
+		{"127.0.0.1,::1", false},
+		{"0.0.0.0", true},
+		{"192.168.1.50", true},
+		{"127.0.0.1,192.168.1.50", true},
+	}
+	for _, tc := range cases {
+		if got := isNonLoopbackHostBind(tc.bind); got != tc.want {
+			t.Fatalf("isNonLoopbackHostBind(%q) = %v, want %v", tc.bind, got, tc.want)
+		}
+	}
+}

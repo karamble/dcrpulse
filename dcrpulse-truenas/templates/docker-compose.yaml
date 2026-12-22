@@ -115,6 +115,9 @@
 {% do dashboard.depends.add_dependency(values.consts.brclientd_container_name, "service_healthy") %}
 {% do dashboard.depends.add_dependency(values.consts.dcrdex_container_name, "service_healthy") %}
 {% do dashboard.environment.add_env("PORT", values.consts.dashboard_port) %}
+{% if values.network.web_port.bind_mode == "published" %}
+  {% do dashboard.environment.add_env("DASHBOARD_HOST_BIND", values.network.web_port.host_ips | join(",") if values.network.web_port.host_ips else "0.0.0.0") %}
+{% endif %}
 {% if values.decred.allowed_hosts %}
   {% do dashboard.environment.add_env("DASHBOARD_ALLOWED_HOSTS", values.decred.allowed_hosts | join(",")) %}
 {% endif %}

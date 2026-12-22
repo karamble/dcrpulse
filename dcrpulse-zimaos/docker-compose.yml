@@ -260,6 +260,7 @@ services:
       - set -a && . /secrets/rpc.env && set +a && exec ./dcrpulse
     environment:
       PORT: "8735"
+      DASHBOARD_HOST_BIND: 0.0.0.0
       # Extra host names the dashboard answers to, comma separated. IP
       # addresses and .local names work without it.
       DASHBOARD_ALLOWED_HOSTS: ""
