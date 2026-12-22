@@ -205,9 +205,10 @@ export const OpenChannelForm = ({ onChannelOpened }: Props) => {
         {isBrHubPreset && (
           <Alert tone="info">
             A channel to a Bison Relay hub is required to use Bison Relay messaging.
-            These hubs are the best connected nodes in Decred's Lightning Network. To
-            get started, open the channel with a Local funding amount plus a small Push
-            amount so you have outbound balance for Bison Relay.
+            These hubs are the best connected nodes in Decred's Lightning Network. Your
+            Local funding amount becomes your starting outbound balance for Bison Relay
+            (for example, 0.5 DCR or more); leave Push amount empty unless you intend to
+            gift DCR to the remote node.
           </Alert>
         )}
 
