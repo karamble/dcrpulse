@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strings"
@@ -212,12 +213,44 @@ func fetchVSPRegistry(ctx context.Context) ([]types.VSPInfo, error) {
 	return out, nil
 }
 
+var disallowedProbePrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // RFC 1122 "this host on this network"
+	netip.MustParsePrefix("100.64.0.0/10"),   // RFC 6598 Shared Address Space (CGNAT / Tailscale / Alibaba IMDS)
+	netip.MustParsePrefix("192.0.0.0/24"),    // RFC 6890 IETF Protocol Assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // RFC 5737 TEST-NET-1
+	netip.MustParsePrefix("198.18.0.0/15"),   // RFC 2544 Benchmarking
+	netip.MustParsePrefix("198.51.100.0/24"), // RFC 5737 TEST-NET-2
+	netip.MustParsePrefix("203.0.113.0/24"),  // RFC 5737 TEST-NET-3
+	netip.MustParsePrefix("240.0.0.0/4"),     // RFC 1112 Reserved
+	netip.MustParsePrefix("255.255.255.255/32"),
+	netip.MustParsePrefix("64:ff9b::/96"),   // RFC 6052 IPv4-IPv6 Translation
+	netip.MustParsePrefix("64:ff9b:1::/48"), // RFC 8215 Local-Use NAT64
+	netip.MustParsePrefix("100::/64"),       // RFC 6666 Discard-Only
+	netip.MustParsePrefix("2001::/32"),      // RFC 4380 Teredo
+	netip.MustParsePrefix("2001:db8::/32"),  // RFC 3849 Documentation
+	netip.MustParsePrefix("2002::/16"),      // RFC 3056 6to4
+}
+
 // disallowedProbeIP reports whether ip is in a range an outbound probe must not
 // reach, so a user-supplied VSP host cannot be used to reach the local host, the
-// docker network, or a cloud metadata service (SSRF).
+// docker network, mesh/CGNAT interfaces, or a cloud metadata service (SSRF).
 func disallowedProbeIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast()
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() || !addr.IsGlobalUnicast() || addr.IsLoopback() ||
+		addr.IsPrivate() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() || addr.IsMulticast() {
+		return true
+	}
+	for _, p := range disallowedProbePrefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // vspHTTPClient probes VSP hosts. It refuses redirects and refuses to connect to
