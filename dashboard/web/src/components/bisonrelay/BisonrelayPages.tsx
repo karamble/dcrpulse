@@ -695,6 +695,18 @@ const PageView = ({
         } else {
           setPage(res);
           setSegments(res.segments ?? []);
+          setHistory((h) =>
+            h.map((t, i) =>
+              i === cursor
+                ? {
+                    ...t,
+                    path: actionPath,
+                    sessionId: res.session_id || t.sessionId,
+                    parentPage: res.page_id || t.parentPage,
+                  }
+                : t,
+            ),
+          );
         }
         return null;
       } catch (e: any) {
@@ -1067,6 +1079,12 @@ const PageForm = ({
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    setValues(initial);
+    setFieldErrs({});
+    setSubmitErr(null);
+  }, [initial]);
+
   const action = fields.find((f) => f.type === 'action')?.value ?? '';
   const asyncTarget = fields.find((f) => f.type === 'asynctarget')?.value ?? '';
   const submitField = fields.find((f) => f.type === 'submit');
@@ -1102,7 +1120,7 @@ const PageForm = ({
     const toCheck: { f: BisonrelayPageFormField; value: string }[] = [];
     for (const f of fields) {
       if (!f.name) continue;
-      const v = values[f.name] ?? f.value ?? '';
+      const v = f.type === 'hidden' ? (f.value ?? '') : (values[f.name] ?? f.value ?? '');
       // Mirror bruig (forms.dart): an intinput is sent as a JSON number, every
       // other field as a string, so the host unmarshals it into the matching Go
       // type (e.g. addToCart's qty uint32) instead of rejecting a quoted number.
@@ -1157,7 +1175,7 @@ const PageForm = ({
               {f.label && <span className="text-xs text-muted-foreground">{f.label}</span>}
               <input
                 type={f.type === 'intinput' ? 'number' : 'text'}
-                value={f.name ? values[f.name] ?? '' : ''}
+                value={f.name ? (values[f.name] ?? f.value ?? '') : ''}
                 placeholder={f.hint}
                 aria-invalid={!!fieldErr}
                 onChange={(e) => {

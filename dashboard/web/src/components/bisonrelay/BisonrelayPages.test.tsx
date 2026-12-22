@@ -1,9 +1,36 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { decodeSegments, parseHash, readHash, resolvePageLink, rewritePageLinks } from './BisonrelayPages';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const apiMocks = vi.hoisted(() => ({
+  fetchBisonrelayPage: vi.fn(),
+  getBisonrelayContacts: vi.fn(),
+  getBisonrelayIdentity: vi.fn(),
+}));
+
+vi.mock('./BisonrelayUserBar', () => ({
+  BisonrelayUserBar: () => null,
+}));
+
+vi.mock('../../services/bisonrelayApi', async (original) => ({
+  ...(await original<typeof import('../../services/bisonrelayApi')>()),
+  fetchBisonrelayPage: apiMocks.fetchBisonrelayPage,
+  getBisonrelayContacts: apiMocks.getBisonrelayContacts,
+  getBisonrelayIdentity: apiMocks.getBisonrelayIdentity,
+}));
+
+import {
+  BisonrelayPages,
+  decodeSegments,
+  parseHash,
+  readHash,
+  resolvePageLink,
+  rewritePageLinks,
+} from './BisonrelayPages';
 
 const UID = 'ab'.repeat(32);
 
 afterEach(() => {
+  cleanup();
   window.location.hash = '';
 });
 
@@ -74,5 +101,74 @@ describe('rewritePageLinks', () => {
       expect(out!.startsWith('#pages/visit/')).toBe(true);
       expect(parseHash(out!)).toEqual({ kind: 'visit', uid: want.uid, path: want.path });
     }
+  });
+});
+
+describe('PageView form updates and history sync', () => {
+  it('syncs PageForm hidden/input values across in-place form replacements and updates history[cursor]', async () => {
+    apiMocks.fetchBisonrelayPage.mockReset();
+    apiMocks.getBisonrelayContacts.mockResolvedValue([]);
+    apiMocks.getBisonrelayIdentity.mockResolvedValue({ identity: 'ef'.repeat(32) });
+
+    apiMocks.fetchBisonrelayPage
+      .mockResolvedValueOnce({
+        status: 200,
+        session_id: 10,
+        page_id: 1,
+        segments: [
+          {
+            kind: 'form',
+            fields: [
+              { type: 'action', value: '/step' },
+              { type: 'hidden', name: 'sku', value: 'SKU-OLD' },
+              { type: 'intinput', name: 'qty', value: '2', label: 'Qty' },
+              { type: 'submit', label: 'Continue' },
+            ],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        session_id: 11,
+        page_id: 2,
+        segments: [
+          {
+            kind: 'form',
+            fields: [
+              { type: 'action', value: '/buy' },
+              { type: 'hidden', name: 'sku', value: 'SKU-NEW' },
+              { type: 'intinput', name: 'qty', value: '1', label: 'Qty' },
+              { type: 'submit', label: 'Buy now' },
+            ],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        session_id: 11,
+        page_id: 3,
+        segments: [],
+      });
+
+    window.location.hash = `#pages/visit/${UID}/shop.md`;
+    render(<BisonrelayPages />);
+
+    const continueBtn = await screen.findByRole('button', { name: 'Continue' });
+    fireEvent.click(continueBtn);
+
+    const buyBtn = await screen.findByRole('button', { name: 'Buy now' });
+    fireEvent.click(buyBtn);
+    await vi.waitFor(() => {
+      expect(apiMocks.fetchBisonrelayPage).toHaveBeenCalledTimes(3);
+    });
+
+    expect(apiMocks.fetchBisonrelayPage.mock.calls[2][0]).toMatchObject({
+      uid: UID,
+      path: ['buy'],
+      session_id: 11,
+      parent_page: 2,
+      data: { sku: 'SKU-NEW', qty: 1 },
+    });
+    expect(screen.getByText(/\/ buy$/)).toBeTruthy();
   });
 });
