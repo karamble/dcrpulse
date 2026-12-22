@@ -8,8 +8,8 @@ import "strings"
 
 // SafeBRPath reports whether p is a safe relative name to hand to brclientd.
 // Rejects an empty or over-long name, NUL and backslash, an absolute path, and
-// any ".." segment. Shared by the dashboard routes and the agent tools so the
-// two surfaces cannot drift apart.
+// any empty, ".", or ".." segment. Shared by the dashboard routes and the agent
+// tools so the two surfaces cannot drift apart.
 func SafeBRPath(p string) bool {
 	if p == "" || len(p) > 255 {
 		return false
@@ -18,7 +18,7 @@ func SafeBRPath(p string) bool {
 		return false
 	}
 	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
+		if seg == "" || seg == "." || seg == ".." {
 			return false
 		}
 	}
@@ -34,6 +34,11 @@ func SafeStoreMediaPath(p string) bool {
 	if !SafeBRPath(p) {
 		return false
 	}
-	lower := strings.ToLower(strings.TrimRight(p, ". "))
-	return !strings.HasSuffix(lower, ".tmpl") && !strings.HasSuffix(lower, ".tmp")
+	for _, seg := range strings.Split(p, "/") {
+		lower := strings.ToLower(strings.TrimRight(seg, ". "))
+		if lower == "" || strings.HasSuffix(lower, ".tmpl") || strings.HasSuffix(lower, ".tmp") {
+			return false
+		}
+	}
+	return true
 }
