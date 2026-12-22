@@ -168,7 +168,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
     let cancelled = false;
     getBisonrelayIdentity()
       .then((id) => {
-        if (!cancelled && id?.identity) setOwnUid(brIdentityToHex(id.identity));
+        if (!cancelled && id?.identity) setOwnUid(normalizeUid(id.identity));
       })
       .catch(() => {
         /* ignore; sidebar falls back to the raw uid */
@@ -310,7 +310,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
       // shown live via the 'file-download-completed' handler below.
       const resp = await getBisonrelayMessages(uid, 0, 100);
       if (!current()) return;
-      const pmEntries = resp.entries ?? [];
+      const pmEntries = (resp.entries ?? []).map(normalizeMessageUid);
       setMessages([...pmEntries].sort((a, b) => a.timestamp - b.timestamp));
     } catch (err: any) {
       if (current()) setMessagesErr(apiError(err, 'Could not load messages'));
@@ -326,7 +326,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
     try {
       const resp = await getBisonrelayGCHistory(gc.id, 0, 100);
       if (!current()) return;
-      const entries = resp.entries ?? [];
+      const entries = (resp.entries ?? []).map(normalizeMessageUid);
       const sorted = [...entries].sort((a, b) => a.timestamp - b.timestamp);
       setMessages(sorted);
     } catch (err: any) {
@@ -521,21 +521,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   const knownContactsByUid = useMemo(() => {
     const m = new Map<string, BisonrelayContact>();
     for (const c of contacts) {
-      const id = c.id?.identity;
+      const id = normalizeUid(c.id?.identity);
       if (id) m.set(id, c);
-    }
-    return m;
-  }, [contacts]);
-
-  // Lets MessageList resolve a GC sender's avatar from the nick carried on
-  // each message (GC messages have no uid). Keyed by every name a sender
-  // might appear under so known contacts still match.
-  const contactByNick = useMemo(() => {
-    const m = new Map<string, BisonrelayContact>();
-    for (const c of contacts) {
-      for (const k of [c.nick_alias, c.id?.nick, displayNick(c)]) {
-        if (k && !m.has(k)) m.set(k, c);
-      }
     }
     return m;
   }, [contacts]);
@@ -916,6 +903,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(fromUid || payload.uid);
           setMessages((prev) => [
             ...prev,
             {
@@ -923,6 +911,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -944,6 +933,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(payload.uid ?? payload.from);
           setMessages((prev) => [
             ...prev,
             {
@@ -951,6 +941,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -974,6 +965,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(fromUid);
           setMessages((prev) => [
             ...prev,
             {
@@ -981,6 +973,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -1103,6 +1096,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             from: ownNick,
             timestamp: Math.floor(Date.now() / 1000),
             internal: false,
+            uid: ownUid || undefined,
+            self: true,
           },
         ]);
         setQuotedEmbeds([]);
@@ -1125,6 +1120,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               timestamp: Math.floor(Date.now() / 1000),
               internal: false,
               delivered: false,
+              uid: ownUid || undefined,
+              self: true,
             },
           ]);
         }
@@ -1163,6 +1160,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             timestamp: Math.floor(Date.now() / 1000),
             internal: false,
             delivered: false,
+            uid: ownUid || undefined,
+            self: true,
           },
         ]);
       }
@@ -1197,6 +1196,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
           timestamp: Math.floor(Date.now() / 1000),
           internal: false,
           delivered: false,
+          uid: ownUid || undefined,
+          self: true,
         },
       ]);
       return true;
@@ -1709,11 +1710,13 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
                 <MessageList
                   key={conversationKey}
                   messages={messages}
+                  ownUid={ownUid}
                   ownNick={ownNick}
                   isGroup={selected?.kind === 'group'}
                   mediatorUid={selectedContact?.id?.identity ?? ''}
+                  peerRawNick={selectedContact?.id?.nick ?? ''}
+                  peerDisplayNick={selectedContact ? displayNick(selectedContact) : ''}
                   knownContactsByUid={knownContactsByUid}
-                  contactByNick={contactByNick}
                   onOpenContact={setSubNavContact}
                   onAcceptSuggestion={handleAcceptSuggestion}
                   onQuote={selectedGroupRemoved ? undefined : quoteReplyTo}
@@ -2203,11 +2206,13 @@ const ChatComposer = ({
 
 interface MessageListProps {
   messages: BisonrelayMessage[];
+  ownUid: string;
   ownNick: string;
   isGroup: boolean;
   mediatorUid: string;
+  peerRawNick: string;
+  peerDisplayNick: string;
   knownContactsByUid: Map<string, BisonrelayContact>;
-  contactByNick: Map<string, BisonrelayContact>;
   onOpenContact: (c: BisonrelayContact) => void;
   onAcceptSuggestion: (target: string, targetNick: string) => Promise<void>;
   onQuote?: (m: BisonrelayMessage) => void;
@@ -2285,11 +2290,13 @@ const SidebarSectionHeader = ({
 
 const MessageList = ({
   messages,
+  ownUid,
   ownNick,
   isGroup,
   mediatorUid,
+  peerRawNick,
+  peerDisplayNick,
   knownContactsByUid,
-  contactByNick,
   onOpenContact,
   onAcceptSuggestion,
   onQuote,
@@ -2341,7 +2348,7 @@ const MessageList = ({
           const sugg = m.message.match(SUGGESTED_KX_RE);
           if (sugg) {
             const targetUid = sugg[1];
-            const known = knownContactsByUid.get(targetUid);
+            const known = knownContactsByUid.get(targetUid.toLowerCase());
             return (
               <Fragment key={abs}>
                 {daySeparator}
@@ -2370,19 +2377,25 @@ const MessageList = ({
             </Fragment>
           );
         }
-        const own = m.from === ownNick;
+        const own = isOwnMessage(m, ownUid, ownNick, isGroup, peerRawNick, peerDisplayNick);
+        const prevOwn = prev
+          ? isOwnMessage(prev, ownUid, ownNick, isGroup, peerRawNick, peerDisplayNick)
+          : false;
         // A run is a streak of consecutive bubbles from the same sender; only
         // the first carries the avatar + nick so repeats read cleanly.
         const startOfRun =
           !prev ||
           prev.internal ||
-          prev.from !== m.from ||
+          prevOwn !== own ||
+          (m.uid || prev.uid ? prev.uid !== m.uid : prev.from !== m.from) ||
           showDaySeparator ||
           m.timestamp - prev.timestamp > 300;
         const sender = !own
           ? isGroup
-            ? contactByNick.get(m.from)
-            : knownContactsByUid.get(mediatorUid)
+            ? m.uid
+              ? knownContactsByUid.get(m.uid)
+              : undefined
+            : knownContactsByUid.get(normalizeUid(mediatorUid))
           : undefined;
         const quoteBtn = onQuote ? (
           <button
@@ -2446,7 +2459,7 @@ const MessageList = ({
                 )}
                 <MessageBody
                   body={m.message}
-                  senderUid={own ? '' : sender?.id?.identity ?? (isGroup ? '' : mediatorUid)}
+                  senderUid={own ? '' : sender?.id?.identity ?? (isGroup ? m.uid ?? '' : mediatorUid)}
                   senderSelf={own}
                 />
                 <p className="text-[10px] text-muted-foreground mt-0.5">
@@ -2971,6 +2984,38 @@ function brIdentityToHex(s: string): string {
   } catch {
     return s;
   }
+}
+
+function normalizeUid(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  const hex = brIdentityToHex(raw).toLowerCase();
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : '';
+}
+
+function normalizeMessageUid(m: BisonrelayMessage): BisonrelayMessage {
+  if (!m.uid) return m;
+  const uid = normalizeUid(m.uid);
+  return uid === m.uid ? m : { ...m, uid: uid || undefined };
+}
+
+function isOwnMessage(
+  m: BisonrelayMessage,
+  ownUid: string,
+  ownNick: string,
+  isGroup: boolean,
+  peerRawNick: string,
+  peerDisplayNick: string,
+): boolean {
+  if (m.self === true) return true;
+  if (m.self === false) return false;
+  if (m.uid) return !!ownUid && m.uid === ownUid;
+  if (isGroup) return false;
+  return (
+    !!ownNick &&
+    m.from === ownNick &&
+    m.from !== peerRawNick &&
+    m.from !== peerDisplayNick
+  );
 }
 
 // heardAge renders a compact age ("3h", "2d") for when the contact was last
