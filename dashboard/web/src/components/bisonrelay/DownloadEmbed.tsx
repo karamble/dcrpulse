@@ -38,6 +38,20 @@ export interface DownloadEmbedSeg {
 // render inline, other types as a download link.
 export const DownloadEmbed = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: string; self?: boolean }) => {
   const fid = seg.download || '';
+  if (!fid) return null;
+  const cost = seg.cost || 0;
+  return (
+    <DownloadEmbedInner
+      key={`${uid}:${fid}:${cost}:${self ? 1 : 0}`}
+      seg={seg}
+      uid={uid}
+      self={self}
+    />
+  );
+};
+
+const DownloadEmbedInner = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: string; self?: boolean }) => {
+  const fid = seg.download || '';
   const filename = seg.filename || seg.name || 'file';
   const cost = seg.cost || 0;
   const isImage = isImageMime(seg.mime);
@@ -46,8 +60,26 @@ export const DownloadEmbed = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: 
     fid,
     lookupSaved: !self,
   });
+  const [reviewedOffer, setReviewedOffer] = useState<{
+    uid: string;
+    fid: string;
+    cost: number;
+  } | null>(null);
   const [usd, setUsd] = useState<{ amount: number; source: string; updatedAt: string } | null>(null);
   const [showViewer, setShowViewer] = useState(false);
+
+  const openRequest = () => {
+    setReviewedOffer({ uid, fid, cost });
+    void request(cost);
+  };
+
+  const confirmStart = (maxAtoms: number) => {
+    if (!reviewedOffer || reviewedOffer.uid !== uid || reviewedOffer.fid !== fid) {
+      reset();
+      return;
+    }
+    void start(maxAtoms);
+  };
 
   // For a paid file, look up the USD value of the cost (DCR/USD via BR, with a
   // Kraken fallback) so the price can be shown in both DCR and approximate USD.
@@ -142,7 +174,7 @@ export const DownloadEmbed = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: 
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => start(cost)}
+              onClick={() => confirmStart(cost)}
               className="px-3 py-1.5 rounded-md bg-primary/20 text-primary text-sm font-semibold hover:bg-primary/30 transition-colors"
             >
               Pay &amp; download
@@ -172,7 +204,7 @@ export const DownloadEmbed = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: 
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => start(realCost)}
+              onClick={() => confirmStart(realCost)}
               className="px-3 py-1.5 rounded-md bg-primary/20 text-primary text-sm font-semibold hover:bg-primary/30 transition-colors"
             >
               Pay &amp; download
@@ -212,7 +244,7 @@ export const DownloadEmbed = ({ seg, uid, self }: { seg: DownloadEmbedSeg; uid: 
       ) : (
         <button
           type="button"
-          onClick={() => request(cost)}
+          onClick={openRequest}
           title={usdTitle}
           className="max-w-full truncate px-4 py-1.5 rounded-md bg-primary/20 text-primary text-sm font-semibold hover:bg-primary/30 transition-colors"
         >
