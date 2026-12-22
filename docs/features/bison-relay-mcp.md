@@ -21,6 +21,9 @@ your Lightning node - under caps and an approval mode you control.
 - A dashboard app password set under **Settings -> Security**. All four bridge
   routes require it, and the section shows a "Set a dashboard app password
   first" panel until one exists.
+  Turning the app password off also switches the bridge off and replaces its
+  token, and the dashboard does the same at startup when it finds the bridge
+  on without an app password. Each time this happens it is logged.
 
 ## Enabling it
 

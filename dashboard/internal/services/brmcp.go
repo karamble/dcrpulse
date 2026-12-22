@@ -230,6 +230,7 @@ func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
 		return err
 	}
 	brMCPDisablePending.Store(false)
+	brelLog.Warnf("BR-MCP bridge: no app password is set, bridge switched off (was enabled: %t) and its token replaced", wire.Enabled)
 	return nil
 }
 
