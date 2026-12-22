@@ -148,11 +148,17 @@ func RequireAllowedHost(next http.Handler) http.Handler {
 }
 
 // RequireSameOrigin rejects state-changing requests whose Origin header does
-// not match the dashboard's own host. GET/HEAD/OPTIONS pass through.
+// not match the dashboard's own host, and rejects GET/HEAD/OPTIONS requests
+// that explicitly declare a cross-site Sec-Fetch-Site or mismatched Origin.
 func RequireSameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") ||
+				(r.Header.Get("Origin") != "" && !SameOriginWS(r)) {
+				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -191,6 +197,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Referrer-Policy", "no-referrer")
 		// Realtime calls capture the mic and camera in our own document, so
 		// both allowlists name self; an empty one denies every origin.
