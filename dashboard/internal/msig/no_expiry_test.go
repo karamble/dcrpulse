@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/decred/dcrd/wire"
 )
@@ -325,3 +326,107 @@ func TestSentPaymentOutlivesItsDeadline(t *testing.T) {
 		t.Fatal("a sent payment was announced as ended")
 	}
 }
+
+func deliverAbortFrame(t *testing.T, sh *spendHarness, walletID, txid, from, to string) {
+	t.Helper()
+	payload, err := EncodeMessage(&Message{
+		Type: TypeAbort, WalletID: walletID, TxID: txid, Reason: "poison",
+	})
+	if err != nil {
+		t.Fatalf("encode abort: %v", err)
+	}
+	mid, err := NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := Encode(payload, mid, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := sh.nodeByNick(from)
+	sh.current = sh.nodeByNick(to)
+	handleInbound(sender.uid, sender.nick, body, time.Now())
+}
+
+func TestUnsignedAbortCannotVetoRelayOrEvictOtherMemberMarkers(t *testing.T) {
+	t.Run("unsigned_cosigner_cannot_poison_backup_hop", func(t *testing.T) {
+		sh, tempID := newSpendHarness(t, 2, "alice", "bob", "carol")
+		rec := sh.record("alice", tempID)
+		sh.fund(rec.Address, 500_000_000, 0)
+		sh.as("alice")
+		p, err := ProposeSpend(sh.ctx, tempID, []Recipient{{Address: payeeAddress(t), Atoms: 100_000_000}}, false,
+			[]string{sh.nodeByNick("bob").uid, sh.nodeByNick("carol").uid}, "", 0, []byte("pass"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh.pumpTo("bob")
+
+		// Rogue Bob (who has NOT signed p.TxID) sends TypeAbort to backup cosigner Carol
+		// before declining to Alice.
+		deliverAbortFrame(t, sh, rec.Address, p.TxID, "bob", "carol")
+
+		sh.as("bob")
+		if err := RejectIncomingProposal(sh.ctx, tempID, p.TxID, "no"); err != nil {
+			t.Fatal(err)
+		}
+		sh.pump()
+
+		gotCarol := sh.proposal(t, "carol", tempID, p.TxID)
+		if gotCarol.Status != ProposalIncoming {
+			t.Fatalf("carol status = %s (noticeOnly=%v), want %s after unsigned bob abort",
+				gotCarol.Status, gotCarol.NoticeOnly, ProposalIncoming)
+		}
+		gotAlice := sh.proposal(t, "alice", tempID, p.TxID)
+		if gotAlice.Status != ProposalCollecting {
+			t.Fatalf("alice status = %s (%s), want %s", gotAlice.Status, gotAlice.Reason, ProposalCollecting)
+		}
+	})
+
+	t.Run("flood_from_one_member_cannot_evict_signer_ended_marker", func(t *testing.T) {
+		sh, tempID := newSpendHarness(t, 3, "alice", "bob", "carol", "dave")
+		rec := sh.record("alice", tempID)
+		sh.fund(rec.Address, 500_000_000, 0)
+		tip := int64(4242)
+		stubTip(t, &tip)
+		sh.as("alice")
+		p, err := ProposeSpend(sh.ctx, tempID, []Recipient{{Address: payeeAddress(t), Atoms: 100_000_000}}, false,
+			[]string{sh.nodeByNick("bob").uid, sh.nodeByNick("carol").uid}, "", 0, []byte("pass"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh.pumpTo("bob")
+		sh.as("bob")
+		if err := SignIncomingProposal(sh.ctx, tempID, p.TxID, []byte("pass")); err != nil {
+			t.Fatal(err)
+		}
+		sh.pump()
+		signedByAliceAndBob := sh.proposal(t, "alice", tempID, p.TxID).RawTx
+
+		// Carol (unsigned) tries to pre-poison Dave's marker first, then Bob's authentic expiry notice arrives.
+		deliverAbortFrame(t, sh, rec.Address, p.TxID, "carol", "dave")
+		sh.queue = nil
+		tip = p.ExpiryHeight - 1
+		sh.as("bob")
+		sweepProposals(sh.ctx, sh.store("bob"))
+		sh.pumpTo("dave")
+		// Age Dave's marker by 10 seconds so Alice's subsequent flood arrives at a later timestamp.
+		_ = sh.store("dave").UpdateProposal(tempID, p.TxID, false, func(_ *WalletRecord, mp *Proposal) error {
+			mp.CreatedAt -= 10
+			return nil
+		})
+
+		// Now Alice floods maxEndedMarkers+5 dummy TypeAbort frames to Dave to try evicting Bob's marker.
+		for i := 0; i < maxEndedMarkers+5; i++ {
+			deliverAbortFrame(t, sh, rec.Address, fmt.Sprintf("%064x", i+1000), "alice", "dave")
+		}
+		sh.queue = nil
+		sh.resendSignReq(t, rec.Address, p.TxID, signedByAliceAndBob, "alice", "dave")
+		if got := sh.proposal(t, "dave", tempID, p.TxID); got.Status == ProposalIncoming {
+			t.Fatal("dave accepted expired Bob-signed transaction after Alice flooded TypeAbort markers")
+		}
+		if reasons := sentDeclines(t, sh, p.TxID); len(reasons) != 1 || !strings.Contains(reasons[0], "already settled") {
+			t.Fatalf("dave declines = %q, want already settled", reasons)
+		}
+	})
+}
+
