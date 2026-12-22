@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -284,6 +285,53 @@ type dexMMRunLogsInput struct {
 	StartTime int64  `json:"startTime" jsonschema:"the bot run's start time (unix seconds)"`
 	N         uint64 `json:"n,omitempty" jsonschema:"max events to return (default 50)"`
 	RefID     uint64 `json:"refId,omitempty" jsonschema:"oldest event id already held, to page older events"`
+}
+
+func canonicalDEXHostKey(host string) (string, bool) {
+	host = strings.TrimSpace(host)
+	if len(host) == 0 || len(host) > 255 {
+		return "", false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c <= 0x20 || c >= 0x7f || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@' {
+			return "", false
+		}
+	}
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		if h == "" || p == "" {
+			return "", false
+		}
+		return net.JoinHostPort(strings.ToLower(h), p), true
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		ip := host[1 : len(host)-1]
+		if net.ParseIP(ip) == nil {
+			return "", false
+		}
+		return net.JoinHostPort(strings.ToLower(ip), "7232"), true
+	}
+	if strings.Contains(host, ":") {
+		return "", false
+	}
+	return net.JoinHostPort(strings.ToLower(host), "7232"), true
+}
+
+func lookupConfiguredExchange(raw json.RawMessage, host string) (json.RawMessage, error) {
+	want, ok := canonicalDEXHostKey(host)
+	if !ok {
+		return nil, fmt.Errorf("invalid DEX host %q (see dex_exchanges)", host)
+	}
+	var xcs map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &xcs); err != nil {
+		return nil, fmt.Errorf("decode exchanges: %w", err)
+	}
+	for k, cfg := range xcs {
+		if got, ok := canonicalDEXHostKey(k); ok && got == want {
+			return cfg, nil
+		}
+	}
+	return nil, fmt.Errorf("unknown DEX host %q (see dex_exchanges)", host)
 }
 
 type dexSetBondOptionsInput struct {
@@ -631,13 +679,20 @@ var dexTools = []toolDef{
 			return c.Notifications(ctx, n)
 		}),
 	readTool("dex", "dex_config",
-		"Fetch a DEX server's public configuration (markets, bond requirements). Provide the server host.",
+		"Fetch a configured DEX server's public configuration (markets, bond requirements). Provide the server host (from dex_exchanges).",
 		func(ctx context.Context, in dexConfigInput) (any, error) {
+			if strings.TrimSpace(in.Host) == "" {
+				return nil, fmt.Errorf("host is required (see dex_exchanges)")
+			}
 			c, err := rpc.DcrdexClient()
 			if err != nil {
 				return nil, err
 			}
-			return c.GetDEXConfig(ctx, in.Host, "")
+			raw, err := c.Exchanges(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return lookupConfiguredExchange(raw, in.Host)
 		}),
 	readTool("dex", "dex_account",
 		"Get the per-server account state (tier, reputation, bonds) for a registered DEX host.",
