@@ -51,10 +51,17 @@ class FakeAudioData {
 }
 class FakeDecoder {
   static instances: FakeDecoder[] = [];
-  configure = vi.fn();
-  decode = vi.fn();
-  close = vi.fn();
+  state = 'unconfigured';
+  configure = vi.fn(() => { this.state = 'configured'; });
+  decode = vi.fn(() => {
+    if (this.state === 'closed') throw new Error('InvalidStateError: decoder is closed');
+  });
+  close = vi.fn(() => { this.state = 'closed'; });
   constructor(readonly callbacks: any) { FakeDecoder.instances.push(this); }
+  fail(err = new Error('corrupt opus')) {
+    this.state = 'closed';
+    this.callbacks.error(err);
+  }
 }
 class FakeContext {
   static instances: FakeContext[] = [];
@@ -388,5 +395,33 @@ describe('media on the call socket', () => {
     ws.send.mockClear();
     last(FakeWorklet.instances).frame(); last(FakeEncoder.instances).output();
     expect(ws.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a peer AudioDecoder after a decode error while preserving peer gain', async () => {
+    const errors: string[] = [];
+    const p = pipeline({ callbacks: { onError: (m) => errors.push(m) } });
+    const ws = await connect(p);
+    const packet = new Uint8Array([1, 1, 0, 0, 0, 7, 2, 1, 42, 43]).buffer;
+
+    ws.onmessage?.({ data: packet });
+    expect(FakeDecoder.instances).toHaveLength(1);
+    p.setPeerGain(7, 0.35);
+    const ctx = FakeContext.instances[0];
+    expect(ctx.createGain).toHaveBeenCalledTimes(1);
+    const gainNode = ctx.createGain.mock.results[0].value;
+    expect(gainNode.gain.value).toBe(0.35);
+
+    // One corrupt Opus frame closes the WebCodecs AudioDecoder.
+    FakeDecoder.instances[0].fail(new Error('corrupt opus'));
+    errors.length = 0;
+
+    // Subsequent valid packets from peer 7 must recreate the decoder and decode cleanly.
+    ws.onmessage?.({ data: packet });
+    ws.onmessage?.({ data: packet });
+    expect(FakeDecoder.instances).toHaveLength(2);
+    expect(FakeDecoder.instances[1].decode).toHaveBeenCalledTimes(2);
+    expect(errors).toEqual([]);
+    expect(ctx.createGain).toHaveBeenCalledTimes(1);
+    expect(gainNode.gain.value).toBe(0.35);
   });
 });
