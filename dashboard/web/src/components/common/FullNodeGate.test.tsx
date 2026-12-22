@@ -42,4 +42,10 @@ describe('FullNodeGate', () => {
     expect(screen.queryByText('explorer page')).toBeNull();
     expect(screen.queryByText(/needs the full node/)).toBeNull();
   });
+
+  it('falls back to showing the page instead of blanking forever if getChainMode fails', async () => {
+    vi.mocked(getChainMode).mockRejectedValueOnce(new Error('network error'));
+    gate();
+    expect(await screen.findByText('explorer page')).toBeTruthy();
+  });
 });
