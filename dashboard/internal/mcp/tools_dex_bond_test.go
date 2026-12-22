@@ -5,11 +5,16 @@
 package mcp
 
 import (
+	"context"
 	"math"
+	"strings"
 	"testing"
+	"time"
 
 	"dcrpulse/internal/dexassets"
 	"dcrpulse/pkg/bisonw"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // dcrAsset is the default bond asset, and the one whose 1e8 scale the field
@@ -92,5 +97,59 @@ func TestBondCeilingAtomsUsesTheBondAssetScale(t *testing.T) {
 	want := int(wantAtoms)
 	if got != want {
 		t.Errorf("bondCeilingAtoms(1, btc) = %d, want %d (the bond asset's factor, not DCR's)", got, want)
+	}
+}
+
+func TestDEXBondOversightPromptsAndPrevalidation(t *testing.T) {
+	withOversight(t, overseer)
+
+	var prompts []string
+	prevSend := sendApprovalPM
+	sendApprovalPM = func(ctx context.Context, to, msg string) error {
+		prompts = append(prompts, msg)
+		return prevSend(ctx, to, msg)
+	}
+	t.Cleanup(func() { sendApprovalPM = prevSend })
+
+	const agentID = "dex-bond-oversight"
+	grants.set(agentID, GrantSpec{
+		WriteScopes: []string{scopeDexSpend},
+		PerTxAtoms:  5 * dcrAtoms,
+		DailyAtoms:  5 * dcrAtoms,
+	}, time.Now())
+	t.Cleanup(func() { grants.revoke(agentID) })
+
+	cs := connectTo(t, testAgent(agentID, "trader", map[string]bool{"dex": true}))
+
+	// 1. Invalid negative maxBondedDcr must fail BEFORE sending any approval prompt.
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "dex_set_bond_options",
+		Arguments: map[string]any{"host": "dex.decred.org:7232", "maxBondedDcr": -1.0},
+	})
+	if err == nil && !res.IsError {
+		t.Fatal("negative maxBondedDcr accepted")
+	}
+	if len(prompts) != 0 {
+		t.Fatalf("invalid maxBondedDcr sent approval prompt before validation: %v", prompts)
+	}
+
+	// 2. maxBondedDcr=0 must state that it resets the ceiling to the server default, not "at most 0".
+	prompts = nil
+	_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "dex_set_bond_options",
+		Arguments: map[string]any{"host": "dex.decred.org:7232", "targetTier": 1, "maxBondedDcr": 0.0},
+	})
+	if len(prompts) != 1 || !strings.Contains(prompts[0], "resetting the bond ceiling to the server default") {
+		t.Fatalf("maxBondedDcr=0 prompt = %v, want server-default reset disclosure", prompts)
+	}
+
+	// 3. dex_post_bond with maintainTier=true must disclose auto-renewal in the approval prompt.
+	prompts = nil
+	_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "dex_post_bond",
+		Arguments: map[string]any{"host": "dex.decred.org:7232", "bond": 100_000_000, "maintainTier": true},
+	})
+	if len(prompts) != 1 || !strings.Contains(prompts[0], "auto-renewal") {
+		t.Fatalf("dex_post_bond maintainTier=true prompt = %v, want auto-renewal disclosure", prompts)
 	}
 }

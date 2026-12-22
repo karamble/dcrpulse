@@ -356,6 +356,9 @@ func bondCeilingAtoms(v *float64, assetID uint32) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("maxBondedDcr: %w", err)
 	}
+	if atoms > math.MaxInt64 {
+		return 0, fmt.Errorf("maxBondedDcr: overflows int64")
+	}
 	return int(atoms), nil
 }
 
@@ -1032,32 +1035,10 @@ var dexTools = []toolDef{
 	agentTool("dex", "dex_set_bond_options",
 		"Update a DEX account's auto-bond options (target tier, max bonded, bond asset, penalty comps). Omit a field to leave it unchanged; targetTier 0 disables auto-renewal. Requires a spend grant with DEX send/post-bond enabled and the DEX unlocked, and the user's approval when Bison Relay oversight is on.",
 		func(ctx context.Context, a *agent, in dexSetBondOptionsInput) (any, error) {
-			// Auto-renewal posts bonds on its own, so this belongs with the
-			// explicit bond scope rather than with plain trading. The bonds it
-			// posts never pass a cap check, so the operator approves the arming
-			// instead; every call gates, including a disarm, because the options
-			// interact and a partial rule is harder to reason about.
-			action := fmt.Sprintf("update DEX auto-bond options on %s", in.Host)
-			if in.TargetTier != nil {
-				action = fmt.Sprintf("set the DEX auto-bond target tier on %s to %d", in.Host, *in.TargetTier)
-			}
-			if in.MaxBondedDcr != nil {
-				// The ceiling bounds what auto-renewal may lock without any
-				// further approval, so the operator must see it to approve it.
-				action = fmt.Sprintf("%s, with at most %g of the bond asset locked in bonds", action, *in.MaxBondedDcr)
-			}
-			if err := grants.authorizeActionGated(ctx, a.id, scopeDexSpend, action, time.Now()); err != nil {
+			now := time.Now()
+			if err := grants.authorizeAction(a.id, scopeDexSpend, now); err != nil {
 				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "denied", err.Error())
 				return nil, err
-			}
-			if !rpc.DcrdexUnlocked() {
-				err := dexLocked()
-				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "error", err.Error())
-				return nil, err
-			}
-			client, cerr := rpc.DcrdexClient()
-			if cerr != nil {
-				return nil, cerr
 			}
 			// -1 leaves an option unchanged (see bisonw.SetBondOptions).
 			targetTier, bondAsset, penaltyComps := -1, -1, -1
@@ -1078,7 +1059,37 @@ var dexTools = []toolDef{
 			}
 			maxBonded, err := bondCeilingAtoms(in.MaxBondedDcr, bondAssetID)
 			if err != nil {
+				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "denied", err.Error())
 				return nil, err
+			}
+			// Auto-renewal posts bonds on its own, so this belongs with the
+			// explicit bond scope rather than with plain trading. The bonds it
+			// posts never pass a cap check, so the operator approves the arming
+			// instead; every call gates, including a disarm, because the options
+			// interact and a partial rule is harder to reason about.
+			action := fmt.Sprintf("update DEX auto-bond options on %s", in.Host)
+			if in.TargetTier != nil {
+				action = fmt.Sprintf("set the DEX auto-bond target tier on %s to %d", in.Host, *in.TargetTier)
+			}
+			if in.MaxBondedDcr != nil {
+				if *in.MaxBondedDcr == 0 {
+					action += ", resetting the bond ceiling to the server default"
+				} else {
+					action = fmt.Sprintf("%s, with at most %g of the bond asset locked in bonds", action, *in.MaxBondedDcr)
+				}
+			}
+			if err := grants.authorizeActionGated(ctx, a.id, scopeDexSpend, action, now); err != nil {
+				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "denied", err.Error())
+				return nil, err
+			}
+			if !rpc.DcrdexUnlocked() {
+				err := dexLocked()
+				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "error", err.Error())
+				return nil, err
+			}
+			client, cerr := rpc.DcrdexClient()
+			if cerr != nil {
+				return nil, cerr
 			}
 			if err := client.SetBondOptions(ctx, in.Host, targetTier, maxBonded, bondAsset, penaltyComps); err != nil {
 				recordSpend(a, "dex_set_bond_options", 0, 0, in.Host, "error", err.Error())
@@ -1288,7 +1299,13 @@ var dexTools = []toolDef{
 			}
 			capAtoms := int64(in.Bond)
 			amountDCR := dcrutil.Amount(capAtoms).ToCoin()
-			h, err := grants.authorizeSpendScoped(ctx, a.id, scopeDexSpend, capAtoms, 0, fmt.Sprintf("post a DEX bond of %s on %s", dcrAmountStr(capAtoms), in.Host), time.Now())
+			postAction := fmt.Sprintf("post a DEX bond of %s on %s", dcrAmountStr(capAtoms), in.Host)
+			postDetail := ""
+			if in.MaintainTier != nil && *in.MaintainTier {
+				postAction += ", with auto-renewal enabled"
+				postDetail = "maintainTier=true"
+			}
+			h, err := grants.authorizeSpendScoped(ctx, a.id, scopeDexSpend, capAtoms, 0, postAction, time.Now())
 			if err != nil {
 				if tripwire(a.id, err) {
 					recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "blocked", "spend-limit violation: grant revoked and token blocked")
@@ -1327,7 +1344,7 @@ var dexTools = []toolDef{
 				return nil, err
 			}
 			services.EndDexBondPost(in.Host, nil)
-			recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "ok", "")
+			recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "ok", postDetail)
 			return map[string]bool{"ok": true}, nil
 		}),
 }
