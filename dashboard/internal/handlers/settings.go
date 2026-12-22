@@ -138,9 +138,13 @@ func SaveSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		// Only a save that names a bot URL contacts the bot, to check the URL.
 		if req.Global.DecredPulseBotURL != nil {
 			botURL := strings.TrimRight(strings.TrimSpace(*req.Global.DecredPulseBotURL), "/")
-			if botURL != "" && !strings.HasPrefix(botURL, "http://") && !strings.HasPrefix(botURL, "https://") {
-				http.Error(w, "Decred Pulse bot URL must start with http:// or https://", http.StatusBadRequest)
-				return
+			if botURL != "" {
+				u, err := services.ValidateDecredPulseBotURL(botURL)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				botURL = u.String()
 			}
 			botEnabled := true
 			if v, ok := allowed[config.ExternalRequestDecredPulseBot]; ok {

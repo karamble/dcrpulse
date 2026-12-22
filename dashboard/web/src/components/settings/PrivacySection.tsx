@@ -92,8 +92,8 @@ export const PrivacySection = () => {
   const saveBotUrl = async () => {
     if (externalBusy) return;
     const v = botUrl.trim();
-    if (v !== '' && !/^https?:\/\//i.test(v)) {
-      setFeedback({ kind: 'error', text: 'Bot URL must start with http:// or https://' });
+    if (v !== '' && !/^https:\/\//i.test(v) && !/^http:\/\/[^/?#]+\.onion(:\d+)?(\/|$)/i.test(v)) {
+      setFeedback({ kind: 'error', text: 'Bot URL must start with https:// (http:// only for .onion)' });
       return;
     }
     setExternalBusy(true);

@@ -105,6 +105,24 @@ func TestSwitchSaveLeavesTheBotAlone(t *testing.T) {
 	}
 }
 
+// A bot URL that is not https on a public host is refused before any request
+// is made, and the stored one stays.
+func TestBotURLSaveRefusesNonPublicAddresses(t *testing.T) {
+	probed := botSaveSetup(t, "https://bot.example")
+	for _, u := range []string{"http://10.0.0.5:8080", "https://localhost", "http://other.example", "https://user:pw@other.example", "https://other.example/?x=1"} {
+		w := saveSettings(`{"global":{"decredPulseBotUrl":"` + u + `"}}`)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", u, w.Code)
+		}
+	}
+	if len(*probed) != 0 {
+		t.Fatalf("probed %v, want no request", *probed)
+	}
+	if url, _ := stored(t); url != "https://bot.example" {
+		t.Fatalf("stored url %q after refused saves", url)
+	}
+}
+
 // Saving a bot URL checks it first, and a bot that does not answer leaves
 // everything as it was.
 func TestBotURLSaveChecksTheBot(t *testing.T) {

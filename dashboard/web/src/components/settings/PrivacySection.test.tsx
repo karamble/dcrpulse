@@ -73,4 +73,17 @@ describe('Saving without the Decred Pulse bot', () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalled());
     expect(vi.mocked(saveSettings).mock.calls[0][0]).toEqual({ global: { decredPulseBotUrl: 'https://bot.example' } });
   });
+
+  it('refuses a plain http bot URL unless it is an onion host', async () => {
+    render(<PrivacySection />);
+    const field = screen.getByPlaceholderText('https://brulse.decredcommunity.org');
+    fireEvent.change(field, { target: { value: 'http://bot.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Bot URL must start with https:// (http:// only for .onion)')).toBeTruthy();
+    expect(saveSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: 'http://abcdefghijklmnop.onion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalled());
+  });
 });

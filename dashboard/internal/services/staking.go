@@ -253,11 +253,11 @@ func disallowedProbeIP(ip net.IP) bool {
 	return false
 }
 
-// vspHTTPClient probes VSP hosts. It refuses redirects and refuses to connect to
-// any non-public address, dialing the validated IP directly to avoid a
-// DNS-rebinding window between the check and the connect.
-var vspHTTPClient = &http.Client{
-	Timeout: vspProbeTimeout,
+// publicHTTPClient reaches hosts a user named: VSP probes and the Decred Pulse
+// bot. It refuses redirects and refuses to connect to any non-public address,
+// dialing the validated IP directly to avoid a DNS-rebinding window between
+// the check and the connect. Timeouts come from the request contexts.
+var publicHTTPClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return fmt.Errorf("redirects are not allowed")
 	},
@@ -271,6 +271,10 @@ var vspHTTPClient = &http.Client{
 			if err != nil {
 				return nil, err
 			}
+			lower := strings.ToLower(host)
+			if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+				return nil, fmt.Errorf("refusing to connect to non-public host %s", host)
+			}
 			// Over Tor the hostname goes to the proxy unresolved: a local
 			// lookup would leak DNS, and the connection originates at the
 			// exit, away from any address the rebind guard protects. A
@@ -280,6 +284,9 @@ var vspHTTPClient = &http.Client{
 					return nil, fmt.Errorf("refusing to connect to non-public address %s", ip)
 				}
 				return dialTorSOCKS(ctx, network, addr)
+			}
+			if strings.HasSuffix(lower, ".onion") {
+				return nil, fmt.Errorf("refusing to resolve .onion host %s without Tor enabled", host)
 			}
 			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 			if err != nil {
@@ -341,7 +348,7 @@ func GetVSPInfo(ctx context.Context, host string) (*types.VSPInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vsp info request: %w", err)
 	}
-	resp, err := vspHTTPClient.Do(req)
+	resp, err := publicHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("vsp info: %w", err)
 	}

@@ -122,10 +122,16 @@ contacts the Decred Pulse bot, so the toggles save whether or not the bot is up.
 ### Decred Pulse Bot URL
 
 The endpoint used by the "Join Decred chat networks" invite bot. Leave it at the
-default unless you run your own brulse instance. The field accepts a URL that
-must start with `http://` or `https://`; clearing it resets the value to the
-default. Saving the URL confirms the bot is reachable, and is the only setting
-that contacts the bot.
+default unless you run your own brulse instance. The field accepts an
+`https://` URL on a public host, without credentials, query or fragment;
+`http://` is accepted only for an `.onion` host, which needs Tor switched on.
+An address on this machine or on a private network is refused. Clearing the
+field resets the value to the default. Saving the URL confirms the bot is
+reachable, and is the only setting that contacts the bot.
+
+An address saved by an earlier version that does not fit this rule stays
+stored, and an invite request fails with the reason until it is corrected
+here.
 
 Automatic community joining requires the bot's `/invite` response to include
 its `botUID` and intended `gcid`. Dcrpulse accepts only a BR invitation matching
@@ -133,7 +139,8 @@ both identities and confirms membership by group ID. Names and aliases are not
 used to identify the community. Older bots still support key exchange, followed
 by manual invitation review and acceptance.
 
-`BRULSE_API_URL`, when set, overrides this saved setting. The current join target
+`BRULSE_API_URL`, when set, overrides this saved setting and is not bound by the
+address rule above, so it can name a local bot. The current join target
 is saved locally so waiting can resume after a reload or restart. Changing the
 bot URL or local BR identity requires a new join request. A timed-out request can
 be resumed without asking the bot to issue another invite. Deploy the updated

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,8 +228,10 @@ type communityRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f communityRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestCommunityBotResponseContract(t *testing.T) {
-	old := externalHTTPClient
-	defer func() { externalHTTPClient = old }()
+	base, err := url.Parse("https://custom.example")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		body  string
 		valid bool
@@ -236,13 +239,13 @@ func TestCommunityBotResponseContract(t *testing.T) {
 		{`{"inviteKey":"key","botUID":"` + testBotUID + `","gcid":"` + testGCID + `"}`, true},
 		{`{"inviteKey":"legacy"}`, true}, {`{"inviteKey":"key","botUID":"` + testBotUID + `"}`, false}, {`{"inviteKey":"key","botUID":"nick","gcid":"` + testGCID + `"}`, false},
 	} {
-		externalHTTPClient = &http.Client{Transport: communityRoundTrip(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host != "custom.example" {
+		client := &http.Client{Transport: communityRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "custom.example" || r.URL.Path != "/invite" {
 				t.Fatal("configured URL not used")
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body)), Header: make(http.Header)}, nil
 		})}
-		_, err := requestBotInvite(t.Context(), "https://custom.example", testLocalUID, "", "")
+		_, err := requestBotInvite(t.Context(), botTarget{base: base, client: client}, testLocalUID, "", "")
 		if (err == nil) != tc.valid {
 			t.Fatalf("response %s: %v", tc.body, err)
 		}

@@ -12,18 +12,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"dcrpulse/internal/config"
 )
 
 // The Decred Pulse invite bot (brulse) is an external service that issues a
 // Bison Relay invite into the community "Decred Pulse" group chat. It defaults
-// to the TLS-fronted community instance; set BRULSE_API_URL to override (for
+// to the TLS-fronted community instance. An address saved in settings must be
+// https on a public host; set BRULSE_API_URL to override without that rule (for
 // example to a local plaintext instance during development).
 const (
 	// DefaultDecredPulseBotURL is the fallback brulse base URL used when neither
@@ -68,6 +72,82 @@ func decredPulseBotURL() string {
 	return DefaultDecredPulseBotURL
 }
 
+// ValidateDecredPulseBotURL checks a bot address saved in settings and returns
+// it without trailing slashes: https on a public host, or http for an .onion
+// host, with no credentials, query or fragment.
+func ValidateDecredPulseBotURL(raw string) (*url.URL, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return nil, fmt.Errorf("no bot URL provided")
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n") {
+		return nil, fmt.Errorf("Decred Pulse bot URL must not contain whitespace")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Decred Pulse bot URL")
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("Decred Pulse bot URL must not contain credentials, a query or a fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return nil, fmt.Errorf("Decred Pulse bot URL is missing a host")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("Decred Pulse bot URL has an invalid port")
+		}
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && strings.HasSuffix(host, ".onion")) {
+		return nil, fmt.Errorf("Decred Pulse bot URL must start with https:// (http:// only for .onion)")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return nil, fmt.Errorf("Decred Pulse bot URL must not point at this machine")
+	}
+	if ip := net.ParseIP(host); ip != nil && disallowedProbeIP(ip) {
+		return nil, fmt.Errorf("Decred Pulse bot URL must not point at a non-public address")
+	}
+	return u, nil
+}
+
+// botTarget is a bot address together with the client that may reach it.
+type botTarget struct {
+	base   *url.URL
+	client *http.Client
+}
+
+// newBotTarget resolves base once per join. The BRULSE_API_URL override is
+// the operator's own choice and keeps the general client; any other address
+// must pass the settings rule and is reached through publicHTTPClient.
+func newBotTarget(base string) (botTarget, error) {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if env := strings.TrimRight(strings.TrimSpace(os.Getenv("BRULSE_API_URL")), "/"); env != "" && base == env {
+		u, err := url.Parse(base)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return botTarget{}, fmt.Errorf("invalid BRULSE_API_URL")
+		}
+		return botTarget{base: u, client: externalHTTPClient}, nil
+	}
+	u, err := ValidateDecredPulseBotURL(base)
+	if err != nil {
+		return botTarget{}, err
+	}
+	return botTarget{base: u, client: publicHTTPClient}, nil
+}
+
+// botErrorText is a short printable excerpt of a bot's error answer.
+func botErrorText(body io.Reader) string {
+	raw, _ := io.ReadAll(io.LimitReader(body, 2048))
+	text := strings.Join(strings.FieldsFunc(string(raw), func(r rune) bool {
+		return unicode.IsSpace(r) || !unicode.IsPrint(r)
+	}), " ")
+	if r := []rune(text); len(r) > 200 {
+		text = string(r[:200])
+	}
+	return text
+}
+
 type botChallenge struct {
 	Nonce       string `json:"nonce"`
 	Bits        uint   `json:"bits"`
@@ -99,7 +179,11 @@ func requestDecredPulseInviteAt(ctx context.Context, base, pubkeyHex string) (De
 	ctx, cancel := context.WithTimeout(ctx, decredPulseBotTimeout)
 	defer cancel()
 
-	ch, err := fetchBotChallenge(ctx, base)
+	target, err := newBotTarget(base)
+	if err != nil {
+		return DecredPulseInvite{}, err
+	}
+	ch, err := fetchBotChallenge(ctx, target)
 	if err != nil {
 		return DecredPulseInvite{}, err
 	}
@@ -113,22 +197,21 @@ func requestDecredPulseInviteAt(ctx context.Context, base, pubkeyHex string) (De
 		}
 	}
 
-	return requestBotInvite(ctx, base, pubkeyHex, nonce, solution)
+	return requestBotInvite(ctx, target, pubkeyHex, nonce, solution)
 }
 
-func fetchBotChallenge(ctx context.Context, base string) (*botChallenge, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/challenge", nil)
+func fetchBotChallenge(ctx context.Context, target botTarget) (*botChallenge, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.base.JoinPath("challenge").String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := externalHTTPClient.Do(req)
+	resp, err := target.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, fmt.Errorf("invite bot challenge: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("invite bot challenge: HTTP %d: %s", resp.StatusCode, botErrorText(resp.Body))
 	}
 	var ch botChallenge
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&ch); err != nil {
@@ -142,31 +225,31 @@ type botHealth struct {
 	Status string `json:"status"`
 }
 
-// CheckDecredPulseBotHealth probes the bot's /healthz endpoint over the same
-// (optionally Tor-routed) client used for invite requests, returning nil only
-// when it answers HTTP 200 with {"status":"ok"}. A non-nil error explains why
-// the URL is not a usable Decred Pulse bot and is safe to surface to the user.
+// CheckDecredPulseBotHealth checks an address typed in settings: it must pass
+// ValidateDecredPulseBotURL and answer /healthz with HTTP 200 and
+// {"status":"ok"}. A non-nil error explains why the URL is not a usable
+// Decred Pulse bot and is safe to surface to the user.
 func CheckDecredPulseBotHealth(ctx context.Context, baseURL string) error {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		return fmt.Errorf("no bot URL provided")
+	u, err := ValidateDecredPulseBotURL(baseURL)
+	if err != nil {
+		return err
 	}
+	base := u.String()
 
 	ctx, cancel := context.WithTimeout(ctx, decredPulseBotHealthTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/healthz", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath("healthz").String(), nil)
 	if err != nil {
 		return err
 	}
-	resp, err := externalHTTPClient.Do(req)
+	resp, err := publicHTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("could not reach a Decred Pulse bot at %s: %v", base, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("could not reach a Decred Pulse bot at %s: HTTP %d: %s", base, resp.StatusCode, strings.TrimSpace(string(body)))
+		return fmt.Errorf("could not reach a Decred Pulse bot at %s: HTTP %d: %s", base, resp.StatusCode, botErrorText(resp.Body))
 	}
 	var h botHealth
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&h); err != nil || h.Status != "ok" {
@@ -175,7 +258,7 @@ func CheckDecredPulseBotHealth(ctx context.Context, baseURL string) error {
 	return nil
 }
 
-func requestBotInvite(ctx context.Context, base, pubkeyHex, nonce, solution string) (DecredPulseInvite, error) {
+func requestBotInvite(ctx context.Context, target botTarget, pubkeyHex, nonce, solution string) (DecredPulseInvite, error) {
 	payload := map[string]string{
 		"pubkey":      pubkeyHex,
 		"powNonce":    nonce,
@@ -185,19 +268,18 @@ func requestBotInvite(ctx context.Context, base, pubkeyHex, nonce, solution stri
 	if err != nil {
 		return DecredPulseInvite{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/invite", bytes.NewReader(buf))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.base.JoinPath("invite").String(), bytes.NewReader(buf))
 	if err != nil {
 		return DecredPulseInvite{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := externalHTTPClient.Do(req)
+	resp, err := target.client.Do(req)
 	if err != nil {
 		return DecredPulseInvite{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return DecredPulseInvite{}, fmt.Errorf("invite bot: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return DecredPulseInvite{}, fmt.Errorf("invite bot: HTTP %d: %s", resp.StatusCode, botErrorText(resp.Body))
 	}
 	var out DecredPulseInvite
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&out); err != nil {
