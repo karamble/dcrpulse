@@ -254,5 +254,3 @@ func TestFetchAllAccountsPropagatesRPCErrors(t *testing.T) {
 		}
 	})
 }
-
-

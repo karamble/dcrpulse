@@ -233,4 +233,3 @@ func TestWalletLifecycleSerializationAndPauseSyncRefCount(t *testing.T) {
 		}
 	})
 }
-
