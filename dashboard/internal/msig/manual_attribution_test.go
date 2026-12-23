@@ -4,7 +4,12 @@
 
 package msig
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"dcrpulse/internal/services"
+)
 
 func TestManualMisattributionDoesNotBurnMIDOrFailActivatingWallet(t *testing.T) {
 	hd := newHDHarness(t, "alice", "bob", "carol")
@@ -80,5 +85,65 @@ func TestManualMisattributionDoesNotBurnMIDOrFailActivatingWallet(t *testing.T) 
 	}
 	if got := hd.record("alice", tempID); got.Status != StatusActive {
 		t.Fatalf("wallet status after both ready imports = %s, want %s", got.Status, StatusActive)
+	}
+}
+
+// TestManualPassedOnEndedNoticeIsIgnored pins that the ended notice a signer
+// passes on is ignored by a node holding the request, and stays importable.
+func TestManualPassedOnEndedNoticeIsIgnored(t *testing.T) {
+	hd := newHDHarness(t, "alice", "bob")
+	sh := &spendHarness{hdHarness: hd, utxos: make(map[string][]UTXO), txConfs: make(map[string]int64)}
+	origList, origSign := listUTXOsMultiSeam, signSeam
+	t.Cleanup(func() { listUTXOsMultiSeam, signSeam = origList, origSign })
+	listUTXOsMultiSeam = func(ctx context.Context, addresses []string) ([]UTXO, error) {
+		var out []UTXO
+		for _, a := range addresses {
+			out = append(out, sh.utxos[a]...)
+		}
+		return out, nil
+	}
+	signSeam = func(ctx context.Context, rawTxHex string, prevs []services.MsigPrevInput, account uint32, pass []byte) (string, error) {
+		return sh.signAs(t, sh.current, rawTxHex)
+	}
+
+	tempID := manualHandshake(t, hd, "alice", "bob")
+	rec := hd.record("alice", tempID)
+	bobUID := rec.Peers[0].UID
+	sh.fund(rec.Address, 500_000_000, 0)
+
+	hd.as("alice")
+	prop, err := ProposeSpend(hd.ctx, tempID,
+		[]Recipient{{Address: rec.Address, Atoms: 100_000_000}},
+		false, []string{bobUID}, "ended", 0, []byte("pass"))
+	if err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	coRec := hd.record("bob", tempID)
+	signReq := exportOne(t, hd, "alice", tempID, TypeSignReq)
+	if res := importAs(t, hd, "bob", signReq.Body, tempID, coRec.InitiatorUID, ""); res.Outcome != "processed" {
+		t.Fatalf("sign_req import outcome: %s", res.Outcome)
+	}
+	hd.as("bob")
+	if err := SignIncomingProposal(hd.ctx, tempID, prop.TxID, []byte("pass")); err != nil {
+		t.Fatalf("bob sign: %v", err)
+	}
+	hd.as("alice")
+	if err := AbortProposal(hd.ctx, tempID, prop.TxID); err != nil {
+		t.Fatalf("alice withdraw: %v", err)
+	}
+	withdrawal := exportOne(t, hd, "alice", tempID, TypeAbort)
+	if res := importAs(t, hd, "bob", withdrawal.Body, tempID, coRec.InitiatorUID, ""); res.Outcome != "processed" {
+		t.Fatalf("withdrawal import outcome: %s", res.Outcome)
+	}
+
+	// Bob signed, so he passes the news on to every member, alice included.
+	passedOn := exportOne(t, hd, "bob", tempID, TypeAbort)
+	for i := 0; i < 2; i++ {
+		if res := importAs(t, hd, "alice", passedOn.Body, tempID, bobUID, ""); res.Outcome != "ignored" {
+			t.Fatalf("passed-on notice import %d outcome = %q, want \"ignored\"", i, res.Outcome)
+		}
+	}
+	if got := sh.proposal(t, "alice", tempID, prop.TxID); got.Status != ProposalAborted || got.Reason != "cancelled locally" {
+		t.Fatalf("alice's request changed to %s (%s)", got.Status, got.Reason)
 	}
 }

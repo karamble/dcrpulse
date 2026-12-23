@@ -343,8 +343,10 @@ func preflightManualAttribution(store *Store, rec *WalletRecord, peer *Peer, msg
 		}
 	case TypeAbort:
 		_, prop, ok := store.Proposal(rec.TempID, msg.TxID)
+		// A member who signed passes the news on; only the proposer's
+		// notice changes a request this node holds.
 		if ok && !endedMarker(prop) && (prop.Role != RoleCosigner || prop.FromUID != peer.UID) {
-			return false, fmt.Errorf("only the proposer of this payment request can withdraw it")
+			return true, nil
 		}
 	}
 	return false, nil
