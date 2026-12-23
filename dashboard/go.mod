@@ -166,3 +166,6 @@ require (
 	lukechampine.com/blake3 v1.5.3 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
+
+// Carries the client Dialer option; drop when upstream has it.
+replace github.com/decred/dcrlnlpd => github.com/karamble/dcrlnlpd v0.0.0-20260925100731-e0a7424d2d11

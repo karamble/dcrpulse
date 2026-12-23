@@ -6,42 +6,61 @@ package services
 
 import (
 	"context"
-	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
-	"dcrpulse/internal/types"
+	lpclient "github.com/decred/dcrlnlpd/client"
 )
 
-func pinLiquidityTor(t *testing.T, on bool) {
-	t.Helper()
-	prev := liquidityTorEnabled
-	liquidityTorEnabled = func() bool { return on }
-	t.Cleanup(func() { liquidityTorEnabled = prev })
-}
-
-// A liquidity request carries this node's Lightning identity and the provider
-// client cannot be routed through Tor, so with Tor on nothing may be sent at
-// all: not the request and not a local DNS lookup of the provider.
-func TestLiquidityIsRefusedWhileTorIsOn(t *testing.T) {
-	pinLiquidityTor(t, true)
-	withLightning(t, nil)
-	unresolvable := "https://lp.invalid"
-
-	if _, err := EstimateLiquidityChannel(context.Background(),
-		&types.RequestLiquidityEstimateRequest{Server: unresolvable, ChanSizeAtoms: 1e8}); !errors.Is(err, ErrLiquidityOverTor) {
-		t.Fatalf("estimate: err = %v, want %v", err, ErrLiquidityOverTor)
+// With Tor on, a liquidity provider is reached through the Tor proxy and its
+// name is not looked up here.
+func TestLiquidityGoesThroughTorWhenTorIsOn(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "tor.json")
+	if err := os.WriteFile(settings, []byte(`{"enabled":true,"isolation":true}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := RequestLiquidityChannel(context.Background(),
-		&types.RequestLiquidityRequest{Server: unresolvable, ChanSizeAtoms: 1e8}, ApprovedFeeCeiling(0)); !errors.Is(err, ErrLiquidityOverTor) {
-		t.Fatalf("request: err = %v, want %v", err, ErrLiquidityOverTor)
-	}
+	prev := torSettingsPath
+	torSettingsPath = func() string { return settings }
+	t.Cleanup(func() { torSettingsPath = prev })
 
-	pinLiquidityTor(t, false)
-	if _, err := EstimateLiquidityChannel(context.Background(),
-		&types.RequestLiquidityEstimateRequest{Server: unresolvable, ChanSizeAtoms: 1e8}); errors.Is(err, ErrLiquidityOverTor) {
-		t.Fatal("with Tor off the estimate is still refused as a Tor leak")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var proxied atomic.Int64
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			proxied.Add(1)
+			c.Close()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	t.Setenv("TOR_PROXY_IP", host)
+	t.Setenv("TOR_PROXY_PORT", port)
+
+	// A name that resolves nowhere: with a lookup here the check would fail
+	// before any connection is tried.
+	server, err := checkLPServer(context.Background(), "https://lp.invalid:9130", "", "mainnet")
+	if err != nil {
+		t.Fatalf("address check with Tor on: %v", err)
+	}
+	c, err := lpclient.New(lpclient.Config{Address: server, Dialer: liquidityDialer("mainnet")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RequestChannel(context.Background(), 1e8); err == nil {
+		t.Fatal("the request succeeded against a proxy that hangs up")
+	}
+	if proxied.Load() == 0 {
+		t.Fatal("the Tor proxy saw no connection")
 	}
 }
 

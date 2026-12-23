@@ -121,8 +121,6 @@ github.com/decred/dcrd/wire v1.8.0 h1:ewzeipeNbVtvTKjf8wpfumR09R/0tIZhus8YvcP1hp
 github.com/decred/dcrd/wire v1.8.0/go.mod h1:NZK8QD5W2ObX6p+Q0TUzYNpQtk4Ov3pBIvc6ZUK88FU=
 github.com/decred/dcrlnd v0.8.2-0.20260504180059-d11b48570880 h1:+86+jPKuCs4oWrk+rRGb4cmhe3ViXdHJNvC9WBoLoDU=
 github.com/decred/dcrlnd v0.8.2-0.20260504180059-d11b48570880/go.mod h1:S7nHcF1W9IfefMruqs1EeguFw4yic/o/+1dBs5/1pCY=
-github.com/decred/dcrlnlpd v0.0.0-20251217180901-d4bdfe0dc52c h1:AtONDAJh2jz//UCRScK/YfVjgo/ac4qcTaNcJruA3jM=
-github.com/decred/dcrlnlpd v0.0.0-20251217180901-d4bdfe0dc52c/go.mod h1:BUzN1bYiiymWqEYKf2sGDW+Qd9yVzb3wc57Nc2IoM48=
 github.com/decred/dcrtest/dcrdtest v1.0.1-0.20251125155744-84fc45da4d58 h1:pes/0GGeKw0Qye9DYuQynlwFULoEIbhoti+rTpwd6Dc=
 github.com/decred/dcrtest/dcrdtest v1.0.1-0.20251125155744-84fc45da4d58/go.mod h1:Rf4nk4WuLMP6KwmbK2efkY6iFRtIZvx0OtW+H+tL0Qc=
 github.com/decred/go-socks v1.1.0 h1:dnENcc0KIqQo3HSXdgboXAHgqsCIutkqq6ntQjYtm2U=
@@ -276,6 +274,8 @@ github.com/juju/qthttptest v0.0.1/go.mod h1://LCf/Ls22/rPw2u1yWukUJvYtfPY4nYpWUl
 github.com/juju/schema v1.0.0/go.mod h1:Y+ThzXpUJ0E7NYYocAbuvJ7vTivXfrof/IfRPq/0abI=
 github.com/juju/webbrowser v0.0.0-20160309143629-54b8c57083b4/go.mod h1:G6PCelgkM6cuvyD10iYJsjLBsSadVXtJ+nBxFAxE2BU=
 github.com/julienschmidt/httprouter v1.2.0/go.mod h1:SYymIcj16QtmaHHD7aYtjjsJG7VTCxuUUipMqKk8s4w=
+github.com/karamble/dcrlnlpd v0.0.0-20260925100731-e0a7424d2d11 h1:wtLa4Y48dDc1IiBo7c++/YW+NFARr4Af2YZ9CIokylg=
+github.com/karamble/dcrlnlpd v0.0.0-20260925100731-e0a7424d2d11/go.mod h1:BUzN1bYiiymWqEYKf2sGDW+Qd9yVzb3wc57Nc2IoM48=
 github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=
 github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxFtcK5rPyLdsGZvdbLMPdiQ=
 github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=

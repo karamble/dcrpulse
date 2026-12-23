@@ -266,41 +266,47 @@ var publicHTTPClient = &http.Client{
 		// The dial path below depends on the live Tor toggle; without
 		// keep-alives no pooled connection can outlive a flip.
 		DisableKeepAlives: true,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			lower := strings.ToLower(host)
-			if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
-				return nil, fmt.Errorf("refusing to connect to non-public host %s", host)
-			}
-			// Over Tor the hostname goes to the proxy unresolved: a local
-			// lookup would leak DNS, and the connection originates at the
-			// exit, away from any address the rebind guard protects. A
-			// literal non-public IP is still refused.
-			if ReadTorSettings().Enabled {
-				if ip := net.ParseIP(host); ip != nil && disallowedProbeIP(ip) {
-					return nil, fmt.Errorf("refusing to connect to non-public address %s", ip)
-				}
-				return dialTorSOCKS(ctx, network, addr)
-			}
-			if strings.HasSuffix(lower, ".onion") {
-				return nil, fmt.Errorf("refusing to resolve .onion host %s without Tor enabled", host)
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			for _, ip := range ips {
-				if disallowedProbeIP(ip.IP) {
-					return nil, fmt.Errorf("refusing to connect to non-public address %s", ip.IP)
-				}
-			}
-			d := &net.Dialer{Timeout: 15 * time.Second}
-			return d.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-		},
+		DialContext:       dialPublic,
 	},
+}
+
+// dialPublic opens a connection to a host a user named, and only to a public
+// address: with Tor on it goes through Tor, otherwise the name is resolved
+// here, every address is checked and the checked one is dialed. A caller that
+// follows redirects stays covered, since each new connection comes through it.
+func dialPublic(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	lower := strings.ToLower(host)
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+		return nil, fmt.Errorf("refusing to connect to non-public host %s", host)
+	}
+	// Over Tor the hostname goes to the proxy unresolved: a local
+	// lookup would leak DNS, and the connection originates at the
+	// exit, away from any address the rebind guard protects. A
+	// literal non-public IP is still refused.
+	if ReadTorSettings().Enabled {
+		if ip := net.ParseIP(host); ip != nil && disallowedProbeIP(ip) {
+			return nil, fmt.Errorf("refusing to connect to non-public address %s", ip)
+		}
+		return dialTorSOCKS(ctx, network, addr)
+	}
+	if strings.HasSuffix(lower, ".onion") {
+		return nil, fmt.Errorf("refusing to resolve .onion host %s without Tor enabled", host)
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		if disallowedProbeIP(ip.IP) {
+			return nil, fmt.Errorf("refusing to connect to non-public address %s", ip.IP)
+		}
+	}
+	d := &net.Dialer{Timeout: 15 * time.Second}
+	return d.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
 }
 
 // ErrVSPAddress marks an address the caller supplied that cannot be probed, as

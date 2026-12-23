@@ -179,7 +179,7 @@ To receive payments you need **inbound** capacity, which an outbound-only node l
 - Shows your current **Outbound**, **Inbound**, **Pending**, and **Channels** figures.
 - Warns if you have **no outbound capacity**, since you need outbound funds to pay the provider's fee.
 - Enter **Add Inbound Capacity (DCR)** (minimum 0.00001 DCR).
-- An **Advanced** section lets you override the **LP Server Address** and **LP Server Cert (PEM)**. By default these are pre-filled from the built-in provider for the active network.
+- An **Advanced** section lets you override the **LP Server Address** and **LP Server Cert (PEM)**. By default these are pre-filled from the built-in provider for the active network. A provider you enter must be an `https://` address on a public host: the dashboard connects only to addresses it has checked, also when the provider redirects, and an address on this machine or on a private network is refused. With Tor switched on, the request goes through Tor.
 - Click **Continue** to start the request. It runs the whole flow, so the modal waits on **"Fetching the provider's policy. Nothing is paid yet."** while the handshake reaches the provider.
 
 **Step 2 - Confirm the live quote:**

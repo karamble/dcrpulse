@@ -81,12 +81,12 @@ func GetLiquidityDefaults(ctx context.Context) (*types.LiquidityDefaults, error)
 // resolveServerCert applies the network defaults for fields the caller left
 // blank, mirroring how bruig pre-fills from its built-in table, then validates
 // the address that will be used.
-func resolveServerCert(ctx context.Context, server, certPEM string) (string, []byte, error) {
+func resolveServerCert(ctx context.Context, server, certPEM string) (string, []byte, lpDialer, error) {
 	server = strings.TrimSpace(server)
 	certPEM = strings.TrimSpace(certPEM)
 	network, err := liquidityNetwork(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	d := liquidityDefaults[network]
 	if server == "" {
@@ -96,24 +96,36 @@ func resolveServerCert(ctx context.Context, server, certPEM string) (string, []b
 		certPEM = d.certPEM
 	}
 	if server == "" {
-		return "", nil, fmt.Errorf("no liquidity provider server configured for this network")
+		return "", nil, nil, fmt.Errorf("no liquidity provider server configured for this network")
 	}
 	server, err = checkLPServer(ctx, server, d.server, network)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	var certBytes []byte
 	if certPEM != "" {
 		certBytes = []byte(certPEM)
 	}
-	return server, certBytes, nil
+	return server, certBytes, liquidityDialer(network), nil
 }
 
-// checkLPServer validates a liquidity provider address before it is used. The
-// dcrlnlpd client builds its own http.Client and exposes no dial, redirect or
-// timeout hook, so the address itself is all there is to check. The built-in
-// default is accepted as supplied: the request wizard pre-fills the field from
-// it, and on simnet it points at localhost.
+// lpDialer opens the provider client's connections.
+type lpDialer func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// liquidityDialer is the dial function the provider client gets. Simnet
+// providers run on localhost, so there the client dials on its own.
+func liquidityDialer(network string) lpDialer {
+	if network == "simnet" {
+		return nil
+	}
+	return dialPublic
+}
+
+// checkLPServer validates a liquidity provider address before it is used, so a
+// bad one is refused with a plain reason. The connections themselves are
+// checked again by the dial function the client is given. The built-in default
+// is accepted as supplied: the request wizard pre-fills the field from it, and
+// on simnet it points at localhost.
 func checkLPServer(ctx context.Context, server, defaultServer, network string) (string, error) {
 	if defaultServer != "" && server == defaultServer {
 		return server, nil
@@ -146,6 +158,10 @@ func checkLPServer(ctx context.Context, server, defaultServer, network string) (
 		if disallowedProbeIP(ip) {
 			return "", fmt.Errorf("refusing to connect to non-public address %s", ip)
 		}
+		return server, nil
+	}
+	// With Tor on the name is resolved at the exit; a lookup here would leak it.
+	if ReadTorSettings().Enabled {
 		return server, nil
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
@@ -216,24 +232,16 @@ func ApprovedFeeCeiling(atoms int64) LiquidityConfirmer {
 // anything. The dcrlnlpd client validates size bounds, the per-node channel
 // limit, outbound capacity and the payment route BEFORE PolicyFetched, so
 // those failures surface here as the raw library errors.
-// ErrLiquidityOverTor refuses a liquidity request while Tor is on. The
-// provider client dials directly with no way to route it through Tor, and the
-// request carries this node's Lightning identity.
-var ErrLiquidityOverTor = errors.New("liquidity requests cannot go through Tor yet, so they are refused while Tor is on; turn Tor off to request inbound liquidity")
-
-// liquidityTorEnabled is the Tor check the liquidity calls make; a variable so
-// tests can pin it.
-var liquidityTorEnabled = func() bool { return ReadTorSettings().Enabled }
-
 func EstimateLiquidityChannel(ctx context.Context, req *types.RequestLiquidityEstimateRequest) (*types.LiquidityEstimateResponse, error) {
-	if liquidityTorEnabled() {
-		return nil, ErrLiquidityOverTor
+	// Keeps a negative from wrapping through the uint64 the pricing takes.
+	if req.ChanSizeAtoms <= 0 {
+		return nil, fmt.Errorf("chanSizeAtoms must be positive")
 	}
 	lnc := rpc.Dcrlnd()
 	if lnc.Lightning == nil {
 		return nil, fmt.Errorf("dcrlnd not available")
 	}
-	server, certBytes, err := resolveServerCert(ctx, req.Server, req.CertPEM)
+	server, certBytes, dial, err := resolveServerCert(ctx, req.Server, req.CertPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +250,7 @@ func EstimateLiquidityChannel(ctx context.Context, req *types.RequestLiquidityEs
 		LC:           lnc.Lightning,
 		Address:      server,
 		Certificates: certBytes,
+		Dialer:       dial,
 		PolicyFetched: func(p lpclient.ServerPolicy) error {
 			out = liquidityQuote(req.ChanSizeAtoms, p)
 			return errEstimateAbort
@@ -280,14 +289,11 @@ func RequestLiquidityChannel(ctx context.Context, req *types.RequestLiquidityReq
 	if confirm == nil {
 		return nil, fmt.Errorf("no fee confirmation supplied")
 	}
-	if liquidityTorEnabled() {
-		return nil, ErrLiquidityOverTor
-	}
 	lnc := rpc.Dcrlnd()
 	if lnc.Lightning == nil {
 		return nil, fmt.Errorf("dcrlnd not available")
 	}
-	server, certBytes, err := resolveServerCert(ctx, req.Server, req.CertPEM)
+	server, certBytes, dial, err := resolveServerCert(ctx, req.Server, req.CertPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -301,6 +307,7 @@ func RequestLiquidityChannel(ctx context.Context, req *types.RequestLiquidityReq
 		LC:           lnc.Lightning,
 		Address:      server,
 		Certificates: certBytes,
+		Dialer:       dial,
 		// Upstream calls this after it has priced the channel and before it
 		// asks for the invoice, so refusing here costs nothing.
 		PolicyFetched: func(p lpclient.ServerPolicy) error {
