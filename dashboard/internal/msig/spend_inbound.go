@@ -245,8 +245,8 @@ func recordEnded(store *Store, rec *WalletRecord, txid string, expired bool, fro
 		r.Proposals[txid] = &Proposal{
 			TxID: txid, Role: RoleCosigner, Status: status, NoticeOnly: true,
 			FromUID: fromUID, FromNick: fromNick,
-			EndedBy: map[string]int64{fromUID: nowNano},
-			Reason:  "ended, as " + fromNick + " reported",
+			EndedBy:   map[string]int64{fromUID: nowNano},
+			Reason:    "ended, as " + fromNick + " reported",
 			CreatedAt: now, UpdatedAt: now,
 		}
 		return nil
