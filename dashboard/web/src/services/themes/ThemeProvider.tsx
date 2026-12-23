@@ -22,7 +22,12 @@ import {
 } from './types';
 import { BUILTIN_THEMES, PULSE_THEME_ID, findBuiltin } from './builtins';
 import { applyTheme } from './apply';
-import { cacheActiveTheme, readCachedActiveTheme } from './storage';
+import {
+  cacheActiveTheme,
+  readCachedActiveTheme,
+  safeCssLength,
+  sanitizeStoredTheme,
+} from './storage';
 import { getThemeStore, saveThemeStore } from './client';
 import { isHslChannels } from './themeMath';
 
@@ -57,18 +62,9 @@ function newCustomId(): string {
   return `custom-${rnd}`;
 }
 
-// A CSS length the theme is allowed to inject into a custom property
-// (font-size / border-radius); anything else is dropped so a stored theme
-// cannot smuggle arbitrary text into a style declaration.
-const CSS_LENGTH = /^\d+(\.\d+)?(px|rem|em|%)$/;
-function safeCssLength(v: unknown): string | undefined {
-  return typeof v === 'string' && CSS_LENGTH.test(v.trim()) ? v.trim() : undefined;
-}
-
 // Strip any radius / heading size that is not a valid CSS length, without
 // dropping the theme or changing its id (so editor-made themes and the active
-// selection survive). Guards the persist/load path, which skips the stricter
-// import validation below.
+// selection survive).
 export function sanitizeThemeLengths(theme: Theme): Theme {
   const out: Theme = { ...theme };
   if (out.radius !== undefined && !safeCssLength(out.radius)) delete out.radius;
@@ -170,12 +166,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     getThemeStore()
       .then((store) => {
         if (cancelled) return;
+        if (!store || typeof store !== 'object' || store.schema !== THEME_SCHEMA_VERSION) {
+          return;
+        }
         setCustoms(
           Array.isArray(store.customThemes)
-            ? store.customThemes.map(sanitizeThemeLengths)
+            ? store.customThemes
+                .map((t) => sanitizeStoredTheme(t))
+                .filter((t): t is Theme => t !== null)
+                .map((t) => ({ ...t, builtin: false }))
             : [],
         );
-        if (store.activeThemeId) setActiveThemeId(store.activeThemeId);
+        if (typeof store.activeThemeId === 'string' && store.activeThemeId) {
+          setActiveThemeId(store.activeThemeId);
+        }
       })
       .catch(() => {
         /* keep the cached/default theme when the server is unreachable */

@@ -17,6 +17,7 @@ vi.mock('../../services/bisonrelayApi', async (original) => ({
   getBisonrelayIdentity: vi.fn(async () => ({ identity: 'ee'.repeat(32), nick: 'me' })),
   getCommunityJoin: vi.fn(async () => null),
   getBisonrelayMessages: vi.fn(),
+  getBisonrelayGCHistory: vi.fn(),
   getBisonrelayContactGroups: vi.fn(async () => ({ groups: [], contacts: {} })),
   sendBisonrelayPM: vi.fn(async () => ({})),
   getBisonrelayUnread: vi.fn(async () => ({ pm: {}, gc: {} })),
@@ -146,4 +147,62 @@ it('keeps each chat\'s draft and staged reply to that chat', async () => {
   });
   expect(api.sendBisonrelayPM).toHaveBeenCalledTimes(1);
   expect(vi.mocked(api.sendBisonrelayPM).mock.calls[0][0]).toBe(A);
+});
+
+it('does not attribute unverified group-chat nicks to contacts or own bubbles', async () => {
+  const G = '11'.repeat(32);
+  const STRANGER = 'cc'.repeat(32);
+  vi.mocked(api.getBisonrelayContacts).mockResolvedValue([contact(A, 'alice')] as any);
+  vi.mocked(api.listBisonrelayGCs).mockResolvedValue([
+    { id: G, name: 'general', members: [A, STRANGER], local_is_member: true },
+  ] as any);
+  vi.mocked(api.getBisonrelayGCHistory).mockResolvedValue({
+    gcid: G,
+    page: 0,
+    page_size: 100,
+    entries: [
+      { message: 'pay this invoice', from: 'alice', timestamp: 10, internal: false },
+      { message: 'spoofed self line', from: 'me', timestamp: 11, internal: false },
+    ],
+  } as any);
+
+  render(
+    <BisonrelayLiveProvider>
+      <BisonrelayMessagingPage ownNick="me" />
+    </BisonrelayLiveProvider>,
+  );
+  await act(async () => {});
+  fireEvent.click(await screen.findByText('general'));
+  await screen.findByText('pay this invoice');
+
+  // Only the sidebar contact row for alice may carry "User actions for alice";
+  // an un-UID'd GC message with from="alice" must not link to Alice's contact card.
+  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(1);
+
+  // An un-UID'd GC message with from="me" must render as incoming, not own right-aligned bubble.
+  const spoofBubble = screen.getByText('spoofed self line').closest('div.max-w-\\[75\\%\\]');
+  expect(spoofBubble?.className).toContain('bg-muted/30');
+
+  // A live GC message carrying stranger's UID and nick="me" must also render as incoming,
+  // whereas a live GC message carrying Alice's verified UID links to Alice's contact card.
+  await act(async () => {
+    (FakeWS.last as any).onmessage({
+      data: JSON.stringify({
+        type: 'gc-message',
+        payload: { gcid: G, from: STRANGER, fromNick: 'me', message: 'live spoofed ownNick' },
+      }),
+    });
+    (FakeWS.last as any).onmessage({
+      data: JSON.stringify({
+        type: 'gc-message',
+        payload: { gcid: G, from: A, fromNick: 'alice', message: 'verified alice live' },
+      }),
+    });
+  });
+
+  const liveSpoofBubble = (await screen.findByText('live spoofed ownNick')).closest(
+    'div.max-w-\\[75\\%\\]',
+  );
+  expect(liveSpoofBubble?.className).toContain('bg-muted/30');
+  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(2);
 });

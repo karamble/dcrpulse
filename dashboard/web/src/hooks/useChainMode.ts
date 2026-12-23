@@ -25,14 +25,21 @@ export const resetChainModeCache = () => {
 // true until the mode is known.
 export const useChainMode = () => {
   const [status, setStatus] = useState<ChainModeStatus | null>(cache?.data ?? null);
+  const [settled, setSettled] = useState<boolean>(cache !== null);
   useEffect(() => {
     let alive = true;
     loadChainMode()
-      .then((s) => alive && setStatus(s))
-      .catch(() => {});
+      .then((s) => {
+        if (!alive) return;
+        setStatus(s);
+        setSettled(true);
+      })
+      .catch(() => {
+        if (alive) setSettled(true);
+      });
     return () => {
       alive = false;
     };
   }, []);
-  return { mode: status?.mode ?? 'full', handover: !!status?.handover, loading: status === null };
+  return { mode: status?.mode ?? 'full', handover: !!status?.handover, loading: status === null && !settled };
 };

@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MAX_RX_HEIGHT, MAX_RX_WIDTH } from '../VideoPipeline';
 import type { VideoCall } from '../videoCall';
 
 // PeerVideo paints a peer's frames onto a canvas as they are decoded. The
@@ -30,8 +31,9 @@ export const PeerVideo = ({
     return video.subscribe(peerID, (frame) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const w = frame.displayWidth;
-      const h = frame.displayHeight;
+      if (!(frame.displayWidth > 0 && frame.displayHeight > 0)) return;
+      const w = Math.min(frame.displayWidth, MAX_RX_WIDTH);
+      const h = Math.min(frame.displayHeight, MAX_RX_HEIGHT);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;

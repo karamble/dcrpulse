@@ -4,7 +4,18 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical, Hourglass, ShieldAlert } from 'lucide-react';
-import { getDexConfig, getDexMyOrders, orderHasActiveMatches, type DexAccountStatus, type DexConfig, type DexMarket, type DexOrder } from '../../services/dcrdexApi';
+import {
+  dexAssetForId,
+  getDexAssetCatalog,
+  getDexConfig,
+  getDexMyOrders,
+  orderHasActiveMatches,
+  type DexAccountStatus,
+  type DexAsset,
+  type DexConfig,
+  type DexMarket,
+  type DexOrder,
+} from '../../services/dcrdexApi';
 import { useDexFeed, statsFromCandles, spotToStats, type MarketStats, type MarketSpot } from './useDexFeed';
 import { useDexConn, useDexRefreshOnNotes, useDexSpots, useMMBotRun, useSeedDexSpots } from './DexLiveProvider';
 import { startVisiblePoll } from '../../hooks/useVisiblePoll';
@@ -82,6 +93,7 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
   const [sel, setSel] = useState<DexMarket | null>(preview ? mockMarkets[0] : defaultMarket(cached?.markets));
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [liveOrders, setLiveOrders] = useState<DexOrder[]>([]);
+  const [catalog, setCatalog] = useState<DexAsset[]>([]);
   const [durs, setDurs] = useState<string[]>(cached?.candleDurs ?? []);
   const [dur, setDur] = useState(
     cached?.candleDurs?.length && !cached.candleDurs.includes('1h') ? cached.candleDurs[0] : '1h',
@@ -132,6 +144,19 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
     if (preview) return;
     fetchConfig();
   }, [preview, fetchConfig]);
+
+  useEffect(() => {
+    if (preview) return;
+    let alive = true;
+    getDexAssetCatalog()
+      .then((c) => {
+        if (alive) setCatalog(c);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [preview]);
 
   // Refetch when the server connection comes back so a view opened while the
   // server was down picks up the live market list without a reload.
@@ -245,8 +270,14 @@ export const DexMarketView = ({ preview = false }: { preview?: boolean }) => {
       m[mk.baseID] = { symbol: mk.base.toUpperCase(), convFactor: mk.baseConvFactor };
       m[mk.quoteID] = { symbol: mk.quote.toUpperCase(), convFactor: mk.quoteConvFactor };
     }
-    return (id: number) => m[id] ?? { symbol: `#${id}`, convFactor: 1e8 };
-  }, [markets]);
+    return (id: number) => {
+      const cat = dexAssetForId(catalog, id);
+      if (cat) {
+        return { symbol: cat.symbol.toUpperCase(), convFactor: cat.conversionFactor };
+      }
+      return m[id] ?? { symbol: `#${id}`, convFactor: 1e8 };
+    };
+  }, [markets, catalog]);
   // Below lg the four trading panes don't fit side by side; a segmented control
   // shows one at a time. The lg grid is unchanged.
   const [mobilePane, setMobilePane] = useState<'markets' | 'chart' | 'book' | 'trade'>('chart');

@@ -135,6 +135,9 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   // Stable identity of the open conversation; keys the message list (so its
   // window resets per thread) and drives the composer's autoresize.
   const conversationKey = selectedContact?.id?.identity ?? selectedGroup?.id ?? '';
+  const conversationKeyRef = useRef(conversationKey);
+  conversationKeyRef.current = conversationKey;
+  const quoteGenRef = useRef(0);
   const [messages, setMessages] = useState<BisonrelayMessage[]>([]);
   // Set when we are removed from / the dissolution of the GC we are actively
   // viewing arrives: the thread blanks out with a prominent notice.
@@ -168,7 +171,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
     let cancelled = false;
     getBisonrelayIdentity()
       .then((id) => {
-        if (!cancelled && id?.identity) setOwnUid(brIdentityToHex(id.identity));
+        if (!cancelled && id?.identity) setOwnUid(normalizeUid(id.identity));
       })
       .catch(() => {
         /* ignore; sidebar falls back to the raw uid */
@@ -310,7 +313,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
       // shown live via the 'file-download-completed' handler below.
       const resp = await getBisonrelayMessages(uid, 0, 100);
       if (!current()) return;
-      const pmEntries = resp.entries ?? [];
+      const pmEntries = (resp.entries ?? []).map(normalizeMessageUid);
       setMessages([...pmEntries].sort((a, b) => a.timestamp - b.timestamp));
     } catch (err: any) {
       if (current()) setMessagesErr(apiError(err, 'Could not load messages'));
@@ -326,7 +329,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
     try {
       const resp = await getBisonrelayGCHistory(gc.id, 0, 100);
       if (!current()) return;
-      const entries = resp.entries ?? [];
+      const entries = (resp.entries ?? []).map(normalizeMessageUid);
       const sorted = [...entries].sort((a, b) => a.timestamp - b.timestamp);
       setMessages(sorted);
     } catch (err: any) {
@@ -521,21 +524,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   const knownContactsByUid = useMemo(() => {
     const m = new Map<string, BisonrelayContact>();
     for (const c of contacts) {
-      const id = c.id?.identity;
+      const id = normalizeUid(c.id?.identity);
       if (id) m.set(id, c);
-    }
-    return m;
-  }, [contacts]);
-
-  // Lets MessageList resolve a GC sender's avatar from the nick carried on
-  // each message (GC messages have no uid). Keyed by every name a sender
-  // might appear under so known contacts still match.
-  const contactByNick = useMemo(() => {
-    const m = new Map<string, BisonrelayContact>();
-    for (const c of contacts) {
-      for (const k of [c.nick_alias, c.id?.nick, displayNick(c)]) {
-        if (k && !m.has(k)) m.set(k, c);
-      }
     }
     return m;
   }, [contacts]);
@@ -916,6 +906,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(fromUid || payload.uid);
           setMessages((prev) => [
             ...prev,
             {
@@ -923,6 +914,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -944,6 +936,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(payload.uid ?? payload.from);
           setMessages((prev) => [
             ...prev,
             {
@@ -951,6 +944,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -974,6 +968,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
             const parsed = Date.parse(evtTs);
             if (Number.isFinite(parsed)) ts = Math.floor(parsed / 1000);
           }
+          const senderUid = normalizeUid(fromUid);
           setMessages((prev) => [
             ...prev,
             {
@@ -981,6 +976,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               from: senderNick,
               timestamp: ts,
               internal: false,
+              uid: senderUid || undefined,
             },
           ]);
         }
@@ -1067,6 +1063,8 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   const handleSend = async (typed: string): Promise<boolean> => {
     if (!selected || sending) return false;
     if (!typed && !attachment && !stagedReply) return false;
+    const startKey = conversationKeyRef.current;
+    const isCurrentChat = () => conversationKeyRef.current === startKey;
     const text = finalizeOutgoing(
       stagedReply ? quoteBlock(stagedReply.flat, stagedReply.nick) + typed : typed,
     );
@@ -1093,58 +1091,73 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               }
             : undefined;
         const result = await sendBisonrelayGCMessage(selected.value.id, body, embed);
-        // Sender's own GC message is logged immediately by BR on the
-        // backend (no notification loopback). Optimistic insert mirrors
-        // that exactly, internal: false so it renders as own bubble.
-        setMessages((prev) => [
-          ...prev,
-          {
-            message: result.body || body,
-            from: ownNick,
-            timestamp: Math.floor(Date.now() / 1000),
-            internal: false,
-          },
-        ]);
-        setQuotedEmbeds([]);
-        setStagedReply(null);
-        setAttachment(null);
-        setAttachErr(null);
-        setAttachNote(null);
+        if (isCurrentChat()) {
+          // Sender's own GC message is logged immediately by BR on the
+          // backend (no notification loopback). Optimistic insert mirrors
+          // that exactly, internal: false so it renders as own bubble.
+          setMessages((prev) => [
+            ...prev,
+            {
+              message: result.body || body,
+              from: ownNick,
+              timestamp: Math.floor(Date.now() / 1000),
+              internal: false,
+              uid: ownUid || undefined,
+              self: true,
+            },
+          ]);
+          setQuotedEmbeds([]);
+          setStagedReply(null);
+          setAttachment(null);
+          setAttachErr(null);
+          setAttachNote(null);
+        } else {
+          draftsRef.current.delete(startKey);
+        }
         return true;
       }
 
       const recipient = selected.value.id?.identity ?? '';
       if (attachment && attachment.mode === 'transfer') {
+        const sentFileName = attachment.file.name;
         if (text) {
           await sendBisonrelayPM(recipient, text);
-          setMessages((prev) => [
-            ...prev,
-            {
-              message: text,
-              from: ownNick,
-              timestamp: Math.floor(Date.now() / 1000),
-              internal: false,
-              delivered: false,
-            },
-          ]);
+          if (isCurrentChat()) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                message: text,
+                from: ownNick,
+                timestamp: Math.floor(Date.now() / 1000),
+                internal: false,
+                delivered: false,
+                uid: ownUid || undefined,
+                self: true,
+              },
+            ]);
+          }
         }
-        setTransfer({ pct: 0, phase: 'upload' });
+        if (isCurrentChat()) setTransfer({ pct: 0, phase: 'upload' });
         // The browser->dashboard upload is measurable via onUploadProgress.
         // Once it reaches 100%, brclientd relays the file to the peer and
         // streams per-chunk relay-upload progress back as file-send-progress
         // events, which drive the relay-phase bar.
-        await sendBisonrelayFile(recipient, attachment.file, (pct) =>
-          setTransfer(pct >= 100 ? { pct: 0, phase: 'relay' } : { pct, phase: 'upload' }),
-        );
-        setMessages((prev) => [
-          ...prev,
-          {
-            message: `Sent file "${attachment.file.name}"`,
-            from: ownNick,
-            timestamp: Math.floor(Date.now() / 1000),
-            internal: true,
-          },
-        ]);
+        await sendBisonrelayFile(recipient, attachment.file, (pct) => {
+          if (isCurrentChat()) {
+            setTransfer(pct >= 100 ? { pct: 0, phase: 'relay' } : { pct, phase: 'upload' });
+          }
+        });
+        if (isCurrentChat()) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              message: `Sent file "${sentFileName}"`,
+              from: ownNick,
+              timestamp: Math.floor(Date.now() / 1000),
+              internal: true,
+            },
+          ]);
+        }
       } else {
         const embed: BisonrelayPMAttachment | undefined =
           attachment && attachment.mode === 'inline' && attachment.dataB64
@@ -1155,25 +1168,33 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
               }
             : undefined;
         const result = await sendBisonrelayPM(recipient, body, embed);
-        setMessages((prev) => [
-          ...prev,
-          {
-            message: result.body || body,
-            from: ownNick,
-            timestamp: Math.floor(Date.now() / 1000),
-            internal: false,
-            delivered: false,
-          },
-        ]);
+        if (isCurrentChat()) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              message: result.body || body,
+              from: ownNick,
+              timestamp: Math.floor(Date.now() / 1000),
+              internal: false,
+              delivered: false,
+              uid: ownUid || undefined,
+              self: true,
+            },
+          ]);
+        }
       }
-      setQuotedEmbeds([]);
-      setStagedReply(null);
-      setAttachment(null);
-      setAttachErr(null);
-      setAttachNote(null);
+      if (isCurrentChat()) {
+        setQuotedEmbeds([]);
+        setStagedReply(null);
+        setAttachment(null);
+        setAttachErr(null);
+        setAttachNote(null);
+      } else {
+        draftsRef.current.delete(startKey);
+      }
       return true;
     } catch (err: any) {
-      setMessagesErr(apiError(err, 'Send failed'));
+      if (isCurrentChat()) setMessagesErr(apiError(err, 'Send failed'));
       return false;
     } finally {
       setSending(false);
@@ -1186,22 +1207,29 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   // left alone.
   const handleSendAudioNote = async (packetsB64: string): Promise<boolean> => {
     if (!selected || selected.kind === 'group' || sending) return false;
+    const startKey = conversationKeyRef.current;
     setSending(true);
     try {
       const result = await sendBisonrelayAudioNote(selected.value.id?.identity ?? '', packetsB64);
-      setMessages((prev) => [
-        ...prev,
-        {
-          message: result.body,
-          from: ownNick,
-          timestamp: Math.floor(Date.now() / 1000),
-          internal: false,
-          delivered: false,
-        },
-      ]);
+      if (conversationKeyRef.current === startKey) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            message: result.body,
+            from: ownNick,
+            timestamp: Math.floor(Date.now() / 1000),
+            internal: false,
+            delivered: false,
+            uid: ownUid || undefined,
+            self: true,
+          },
+        ]);
+      }
       return true;
     } catch (err: any) {
-      setMessagesErr(apiError(err, 'Send failed'));
+      if (conversationKeyRef.current === startKey) {
+        setMessagesErr(apiError(err, 'Send failed'));
+      }
       return false;
     } finally {
       setSending(false);
@@ -1308,6 +1336,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   const attachmentRef = useRef(attachment);
   attachmentRef.current = attachment;
   useEffect(() => {
+    quoteGenRef.current += 1;
     dropOfferShare(attachmentRef.current);
     setAttachment(null);
     setAttachErr(null);
@@ -1324,6 +1353,11 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
   // over the inline budget, bytes gone, encode failure) degrades to a plain
   // placeholder. Staging a new reply replaces any previous one.
   const quoteReplyTo = async (m: BisonrelayMessage) => {
+    const startKey = conversationKeyRef.current;
+    quoteGenRef.current += 1;
+    const myGen = quoteGenRef.current;
+    const stillValid = () =>
+      quoteGenRef.current === myGen && conversationKeyRef.current === startKey;
     const staged: QuotedEmbed[] = [];
     let budget = QUOTE_EMBED_BUDGET;
     const parts: string[] = [];
@@ -1336,10 +1370,12 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
         const file = seg.dataB64
           ? b64ToFile(seg.dataB64, seg.mime)
           : await fetchEmbedFile(embedFileUrl(seg.localFilename), seg.mime);
+        if (!stillValid()) return;
         if (file && budget > 0) {
           try {
             const thumb = await compressImageToJpeg(file, budget, QUOTE_THUMB_LADDER);
             URL.revokeObjectURL(thumb.previewUrl);
+            if (!stillValid()) return;
             if (thumb.fitsCap) {
               budget -= b64Size(thumb.dataB64);
               quoteSeq.current += 1;
@@ -1361,12 +1397,16 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
       }
       parts.push(seg.kind === 'embed' && isImageMime(seg.mime) ? '[image]' : '[attachment]');
     }
+    if (!stillValid()) return;
     setQuotedEmbeds(staged);
     setStagedReply({ nick: m.from, flat: parts.join('').trim() });
-    queueMicrotask(() => draftInputRef.current?.focus());
+    queueMicrotask(() => {
+      if (stillValid()) draftInputRef.current?.focus();
+    });
   };
 
   const clearStagedReply = () => {
+    quoteGenRef.current += 1;
     setStagedReply(null);
     setQuotedEmbeds([]);
   };
@@ -1709,11 +1749,13 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
                 <MessageList
                   key={conversationKey}
                   messages={messages}
+                  ownUid={ownUid}
                   ownNick={ownNick}
                   isGroup={selected?.kind === 'group'}
                   mediatorUid={selectedContact?.id?.identity ?? ''}
+                  peerRawNick={selectedContact?.id?.nick ?? ''}
+                  peerDisplayNick={selectedContact ? displayNick(selectedContact) : ''}
                   knownContactsByUid={knownContactsByUid}
-                  contactByNick={contactByNick}
                   onOpenContact={setSubNavContact}
                   onAcceptSuggestion={handleAcceptSuggestion}
                   onQuote={selectedGroupRemoved ? undefined : quoteReplyTo}
@@ -2203,11 +2245,13 @@ const ChatComposer = ({
 
 interface MessageListProps {
   messages: BisonrelayMessage[];
+  ownUid: string;
   ownNick: string;
   isGroup: boolean;
   mediatorUid: string;
+  peerRawNick: string;
+  peerDisplayNick: string;
   knownContactsByUid: Map<string, BisonrelayContact>;
-  contactByNick: Map<string, BisonrelayContact>;
   onOpenContact: (c: BisonrelayContact) => void;
   onAcceptSuggestion: (target: string, targetNick: string) => Promise<void>;
   onQuote?: (m: BisonrelayMessage) => void;
@@ -2285,11 +2329,13 @@ const SidebarSectionHeader = ({
 
 const MessageList = ({
   messages,
+  ownUid,
   ownNick,
   isGroup,
   mediatorUid,
+  peerRawNick,
+  peerDisplayNick,
   knownContactsByUid,
-  contactByNick,
   onOpenContact,
   onAcceptSuggestion,
   onQuote,
@@ -2341,7 +2387,7 @@ const MessageList = ({
           const sugg = m.message.match(SUGGESTED_KX_RE);
           if (sugg) {
             const targetUid = sugg[1];
-            const known = knownContactsByUid.get(targetUid);
+            const known = knownContactsByUid.get(targetUid.toLowerCase());
             return (
               <Fragment key={abs}>
                 {daySeparator}
@@ -2370,19 +2416,25 @@ const MessageList = ({
             </Fragment>
           );
         }
-        const own = m.from === ownNick;
+        const own = isOwnMessage(m, ownUid, ownNick, isGroup, peerRawNick, peerDisplayNick);
+        const prevOwn = prev
+          ? isOwnMessage(prev, ownUid, ownNick, isGroup, peerRawNick, peerDisplayNick)
+          : false;
         // A run is a streak of consecutive bubbles from the same sender; only
         // the first carries the avatar + nick so repeats read cleanly.
         const startOfRun =
           !prev ||
           prev.internal ||
-          prev.from !== m.from ||
+          prevOwn !== own ||
+          (m.uid || prev.uid ? prev.uid !== m.uid : prev.from !== m.from) ||
           showDaySeparator ||
           m.timestamp - prev.timestamp > 300;
         const sender = !own
           ? isGroup
-            ? contactByNick.get(m.from)
-            : knownContactsByUid.get(mediatorUid)
+            ? m.uid
+              ? knownContactsByUid.get(m.uid)
+              : undefined
+            : knownContactsByUid.get(normalizeUid(mediatorUid))
           : undefined;
         const quoteBtn = onQuote ? (
           <button
@@ -2446,7 +2498,7 @@ const MessageList = ({
                 )}
                 <MessageBody
                   body={m.message}
-                  senderUid={own ? '' : sender?.id?.identity ?? (isGroup ? '' : mediatorUid)}
+                  senderUid={own ? '' : sender?.id?.identity ?? (isGroup ? m.uid ?? '' : mediatorUid)}
                   senderSelf={own}
                 />
                 <p className="text-[10px] text-muted-foreground mt-0.5">
@@ -2971,6 +3023,38 @@ function brIdentityToHex(s: string): string {
   } catch {
     return s;
   }
+}
+
+function normalizeUid(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  const hex = brIdentityToHex(raw).toLowerCase();
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : '';
+}
+
+function normalizeMessageUid(m: BisonrelayMessage): BisonrelayMessage {
+  if (!m.uid) return m;
+  const uid = normalizeUid(m.uid);
+  return uid === m.uid ? m : { ...m, uid: uid || undefined };
+}
+
+function isOwnMessage(
+  m: BisonrelayMessage,
+  ownUid: string,
+  ownNick: string,
+  isGroup: boolean,
+  peerRawNick: string,
+  peerDisplayNick: string,
+): boolean {
+  if (m.self === true) return true;
+  if (m.self === false) return false;
+  if (m.uid) return !!ownUid && m.uid === ownUid;
+  if (isGroup) return false;
+  return (
+    !!ownNick &&
+    m.from === ownNick &&
+    m.from !== peerRawNick &&
+    m.from !== peerDisplayNick
+  );
 }
 
 // heardAge renders a compact age ("3h", "2d") for when the contact was last

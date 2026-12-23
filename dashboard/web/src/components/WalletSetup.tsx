@@ -883,6 +883,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                     if (ordered.length > 0) {
                       setXpub(ordered[0].dpub);
                       if (error) setError(null);
+                    } else if (fileAccounts.length > 0) {
+                      setXpub('');
                     }
                   }}
                 />

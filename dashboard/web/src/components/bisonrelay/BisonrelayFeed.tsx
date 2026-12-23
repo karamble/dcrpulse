@@ -248,6 +248,7 @@ export const BisonrelayFeed = () => {
       );
       return (
         <PostDetailView
+          key={`feed-post-${key}`}
           uid={route.target.uid}
           pid={route.target.pid}
           ownUid={ownUid}
@@ -800,6 +801,20 @@ const PostDetailView = ({
   const authorNick = summary?.author_nick || uid.slice(0, 12);
   const { status: tipStatus, submit: submitTip } = useTipStatus(uid, authorNick);
   const { addListener } = useBisonrelayLive();
+  const mountedRef = useRef(true);
+  const bodyGenRef = useRef(0);
+  const heartsGenRef = useRef(0);
+  const receiptsGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      bodyGenRef.current += 1;
+      heartsGenRef.current += 1;
+      receiptsGenRef.current += 1;
+    };
+  }, [uid, pid]);
 
   const startRelay = async () => {
     setRelayErr(null);
@@ -825,21 +840,28 @@ const PostDetailView = ({
   };
 
   const loadBody = useCallback(async () => {
+    const gen = ++bodyGenRef.current;
     setLoading(true);
     setErr(null);
     try {
       const b = await getBisonrelayPostBody(uid, pid);
+      if (!mountedRef.current || bodyGenRef.current !== gen) return;
       setBody(b);
     } catch (e: any) {
+      if (!mountedRef.current || bodyGenRef.current !== gen) return;
       setErr(apiError(e, 'Could not load post body'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && bodyGenRef.current === gen) {
+        setLoading(false);
+      }
     }
   }, [uid, pid]);
 
   const loadHearts = useCallback(async () => {
+    const gen = ++heartsGenRef.current;
     try {
       const h = await getBisonrelayPostHearts(uid, pid);
+      if (!mountedRef.current || heartsGenRef.current !== gen) return;
       setHearts(h.count);
       setHearted(h.hearted_by_me);
       setHeartedBy(h.hearts ?? []);
@@ -850,8 +872,11 @@ const PostDetailView = ({
 
   const loadReceipts = useCallback(async () => {
     if (!isOwnPost) return;
+    const gen = ++receiptsGenRef.current;
     try {
-      setReceipts(await getBisonrelayPostReceiveReceipts(pid));
+      const r = await getBisonrelayPostReceiveReceipts(pid);
+      if (!mountedRef.current || receiptsGenRef.current !== gen) return;
+      setReceipts(r);
     } catch {
       /* older brclientd without the endpoint; keep the section hidden */
     }
@@ -1229,22 +1254,40 @@ const PostComments = ({
     Record<string, BisonrelayReceiveReceipt[]>
   >({});
   const { addListener } = useBisonrelayLive();
+  const mountedRef = useRef(true);
+  const commentsGenRef = useRef(0);
+  const commentReceiptsGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      commentsGenRef.current += 1;
+      commentReceiptsGenRef.current += 1;
+    };
+  }, [authorId, pid]);
 
   const loadCommentReceipts = useCallback(async () => {
     if (!isOwnPost) return;
+    const gen = ++commentReceiptsGenRef.current;
     try {
-      setCommentReceipts(await getBisonrelayPostCommentReceipts(pid));
+      const r = await getBisonrelayPostCommentReceipts(pid);
+      if (!mountedRef.current || commentReceiptsGenRef.current !== gen) return;
+      setCommentReceipts(r);
     } catch {
       /* older brclientd without the endpoint; markers stay hidden */
     }
   }, [isOwnPost, pid]);
 
   const reload = useCallback(async () => {
+    const gen = ++commentsGenRef.current;
     try {
       const list = await getBisonrelayPostComments(authorId, pid);
+      if (!mountedRef.current || commentsGenRef.current !== gen) return;
       setComments(list);
       setErr(null);
     } catch (e: any) {
+      if (!mountedRef.current || commentsGenRef.current !== gen) return;
       setErr(apiError(e, 'Could not load comments'));
     }
   }, [authorId, pid]);

@@ -16,6 +16,52 @@ export type Capture = (track: MediaStreamTrack, fps: number, onFrame: (f: VideoF
 
 const WIDTH = 320;
 const HEIGHT = 240;
+export const MAX_RX_WIDTH = 1920;
+export const MAX_RX_HEIGHT = 1080;
+
+const vp8ScaledDim = (dim: number, scale: number): number => {
+  switch (scale) {
+    case 1:
+      return Math.ceil((dim * 5) / 4);
+    case 2:
+      return Math.ceil((dim * 5) / 3);
+    case 3:
+      return dim * 2;
+    default:
+      return dim;
+  }
+};
+
+// validVP8KeyframeDims enforces RFC 6386 Section 9.1 coded and scaled dimension
+// bounds on VP8 keyframes carrying the 0x9d 0x01 0x2a start code.
+const validVP8KeyframeDims = (data: Uint8Array): boolean => {
+  if (data.byteLength < 10 || (data[0] & 1) !== 0) return true;
+  if (data[3] !== 0x9d || data[4] !== 0x01 || data[5] !== 0x2a) return true;
+  const rawW = data[6] | (data[7] << 8);
+  const rawH = data[8] | (data[9] << 8);
+  const codedW = rawW & 0x3fff;
+  const codedH = rawH & 0x3fff;
+  const dispW = vp8ScaledDim(codedW, (rawW >> 14) & 0x3);
+  const dispH = vp8ScaledDim(codedH, (rawH >> 14) & 0x3);
+  return (
+    codedW > 0 &&
+    codedH > 0 &&
+    codedW <= MAX_RX_WIDTH &&
+    codedH <= MAX_RX_HEIGHT &&
+    dispW <= MAX_RX_WIDTH &&
+    dispH <= MAX_RX_HEIGHT
+  );
+};
+
+const validDecodedFrameDims = (frame: VideoFrame): boolean => {
+  const check = (w: number | undefined, h: number | undefined) =>
+    (w === undefined || (w > 0 && w <= MAX_RX_WIDTH)) &&
+    (h === undefined || (h > 0 && h <= MAX_RX_HEIGHT));
+  return (
+    check(frame.codedWidth, frame.codedHeight) &&
+    check(frame.displayWidth, frame.displayHeight)
+  );
+};
 const FPS = 15;
 const BITRATE = 150_000;
 // A keyframe every 2 s erases the smear of lost frames and lets a late joiner
@@ -30,6 +76,7 @@ interface PeerVideo {
   waitingKey: boolean;
   visible: boolean;
   lastFrameAt: number;
+  lastSeenAt: number;
   draws: Set<(f: VideoFrame) => void>;
 }
 
@@ -174,7 +221,15 @@ export class VideoPipeline implements VideoCall {
   private peer(peerID: number): PeerVideo {
     let p = this.peers.get(peerID);
     if (!p) {
-      p = { assembler: new FrameAssembler(), decoder: null, waitingKey: true, visible: true, lastFrameAt: 0, draws: new Set() };
+      p = {
+        assembler: new FrameAssembler(),
+        decoder: null,
+        waitingKey: true,
+        visible: true,
+        lastFrameAt: 0,
+        lastSeenAt: 0,
+        draws: new Set(),
+      };
       this.peers.set(peerID, p);
     }
     return p;
@@ -183,8 +238,15 @@ export class VideoPipeline implements VideoCall {
   private receive(peerID: number, piece: VideoPiece): void {
     const peer = this.peer(peerID);
     if (!peer.visible) return;
-    const frame = peer.assembler.push(piece, this.now());
+    const now = this.now();
+    peer.lastSeenAt = now;
+    const frame = peer.assembler.push(piece, now);
+    if (peer.assembler.pendingCount > 0) this.startSweep();
     if (!frame || (peer.waitingKey && !frame.key)) return;
+    if (frame.key && !validVP8KeyframeDims(frame.data)) {
+      this.resetDecoder(peer);
+      return;
+    }
     const dec = this.decoderFor(peerID, peer);
     if (!dec) return;
     peer.waitingKey = false;
@@ -225,6 +287,10 @@ export class VideoPipeline implements VideoCall {
     try {
       const peer = this.peers.get(peerID);
       if (!peer?.visible) return;
+      if (!validDecodedFrameDims(frame)) {
+        this.resetDecoder(peer);
+        return;
+      }
       peer.lastFrameAt = this.now();
       peer.draws.forEach((draw) => draw(frame));
       if (!this.state.videoPeers.includes(peerID)) this.set({ videoPeers: [...this.state.videoPeers, peerID] });
@@ -238,9 +304,21 @@ export class VideoPipeline implements VideoCall {
     if (this.sweep) return;
     this.sweep = setInterval(() => {
       const now = this.now();
+      let hasActiveResources = false;
+      for (const peer of this.peers.values()) {
+        peer.assembler.prune(now);
+        const lastActive = Math.max(peer.lastFrameAt, peer.lastSeenAt);
+        if (now - lastActive >= VIDEO_STALE_MS) {
+          if (peer.assembler.pendingCount > 0) peer.assembler.reset();
+          if (peer.decoder) this.resetDecoder(peer);
+        }
+        if (peer.decoder !== null || peer.assembler.pendingCount > 0) {
+          hasActiveResources = true;
+        }
+      }
       const live = this.state.videoPeers.filter((id) => now - (this.peers.get(id)?.lastFrameAt ?? 0) < VIDEO_STALE_MS);
       if (live.length !== this.state.videoPeers.length) this.set({ videoPeers: live });
-      if (live.length === 0 && this.sweep) {
+      if (live.length === 0 && !hasActiveResources && this.sweep) {
         clearInterval(this.sweep);
         this.sweep = null;
       }

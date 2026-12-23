@@ -84,3 +84,32 @@ it('signs the build for the latest amount and shows that amount', async () => {
   await waitFor(() => expect(sign).toHaveBeenCalled());
   expect(sign.mock.calls[0][1]).toBe('HEX_500000000');
 });
+
+it('derives a fresh unmixed address after completing a send and clicking Send another', async () => {
+  nextAddress.mockClear();
+  nextAddress
+    .mockResolvedValueOnce({ address: 'DsUNMIXED_FIRST', accountNumber: 9 })
+    .mockResolvedValueOnce({ address: 'DsUNMIXED_SECOND', accountNumber: 9 });
+
+  render(<SendToUnmixedCard changeAccount={9} />);
+  open();
+
+  const amount = await screen.findByPlaceholderText('0.00000000');
+  fireEvent.change(amount, { target: { value: '1' } });
+  await waitFor(() => expect(pending.length).toBe(1), { timeout: 4000 });
+  expect(pending[0].args.address).toBe('DsUNMIXED_FIRST');
+  await act(async () => pending[0].resolve(built(100000000)));
+
+  fireEvent.click(sendButton());
+  fireEvent.change(screen.getByLabelText('Wallet passphrase'), { target: { value: 'pw' } });
+  fireEvent.click(screen.getByRole('button', { name: /Confirm & Send/ }));
+
+  const anotherBtn = await screen.findByRole('button', { name: 'Send another' });
+  fireEvent.click(anotherBtn);
+
+  const amount2 = await screen.findByPlaceholderText('0.00000000');
+  fireEvent.change(amount2, { target: { value: '2' } });
+  await waitFor(() => expect(pending.length).toBe(2), { timeout: 4000 });
+  expect(nextAddress).toHaveBeenCalledTimes(2);
+  expect(pending[1].args.address).toBe('DsUNMIXED_SECOND');
+});

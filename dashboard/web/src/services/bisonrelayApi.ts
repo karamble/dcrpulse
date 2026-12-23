@@ -381,6 +381,10 @@ export interface BisonrelayMessage {
   from: string;
   timestamp: number;
   internal: boolean;
+  // Cryptographic 64-hex sender identity when known (live events, outgoing
+  // messages, or UID-annotated history) and explicit self-authorship marker.
+  uid?: string;
+  self?: boolean;
   // Client-side only fields used while an async operation (e.g. a tip
   // payment or a posts subscribe/unsubscribe request) is in flight.
   // pending=true renders a spinner next to the text. tipKey / subKey

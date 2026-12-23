@@ -81,7 +81,7 @@ interface OutboundState {
 // buffer is per-peer too; one peer's network blips don't penalise the
 // other peers.
 interface PeerPlayback {
-  decoder: AudioDecoder;
+  decoder: AudioDecoder | null;
   gainNode: GainNode;
   // scheduledTime is the AudioContext time at which the NEXT decoded
   // frame should start playing. Advances by 20 ms per frame. Reset to
@@ -546,6 +546,9 @@ export class RealtimeAudioPipeline {
     peer.framesReceived++;
     peer.lastFrameWallMs = performance.now();
 
+    const dec = this.decoderForPeer(peerID, peer);
+    if (!dec) return;
+
     const Chunk = (window as any).EncodedAudioChunk as typeof EncodedAudioChunk;
     const chunk = new Chunk({
       type: 'key',
@@ -555,8 +558,9 @@ export class RealtimeAudioPipeline {
     });
     peer.decodeTsUs += 20000;
     try {
-      peer.decoder.decode(chunk);
+      dec.decode(chunk);
     } catch (err: any) {
+      this.resetPeerDecoder(peer, dec);
       this.cb.onError?.(`AudioDecoder.decode peer=${peerID}: ${err?.message ?? err}`);
     }
 
@@ -578,9 +582,8 @@ export class RealtimeAudioPipeline {
     gainNode.gain.value = 1.0;
     gainNode.connect(ctx.destination);
 
-    const Dec = (window as any).AudioDecoder as typeof AudioDecoder;
     const peer: PeerPlayback = {
-      decoder: undefined as unknown as AudioDecoder, // assigned below
+      decoder: null,
       gainNode,
       scheduledTime: 0,
       bufferDepthSec: RealtimeAudioPipeline.BUFFER_MIN_SEC,
@@ -589,17 +592,48 @@ export class RealtimeAudioPipeline {
       lastFrameWallMs: 0,
       decodeTsUs: 0,
     };
-    peer.decoder = new Dec({
-      output: (ad) => this.playDecoded(peerID, ad),
-      error: (err) => this.cb.onError?.(`AudioDecoder peer=${peerID}: ${err?.message ?? err}`),
-    });
-    peer.decoder.configure({
-      codec: 'opus',
-      sampleRate: 48000,
-      numberOfChannels: 1,
-    } as AudioDecoderConfig);
+    this.decoderForPeer(peerID, peer);
     this.peers.set(peerID, peer);
     return peer;
+  }
+
+  private decoderForPeer(peerID: number, peer: PeerPlayback): AudioDecoder | null {
+    if (peer.decoder && peer.decoder.state !== 'closed') return peer.decoder;
+    const Dec = (window as any).AudioDecoder as typeof AudioDecoder | undefined;
+    if (!Dec) return null;
+    try {
+      let dec: AudioDecoder | null = null;
+      dec = new Dec({
+        output: (ad) => this.playDecoded(peerID, ad),
+        error: (err) => {
+          this.resetPeerDecoder(peer, dec ?? undefined);
+          this.cb.onError?.(`AudioDecoder peer=${peerID}: ${err?.message ?? err}`);
+        },
+      });
+      dec.configure({
+        codec: 'opus',
+        sampleRate: 48000,
+        numberOfChannels: 1,
+      } as AudioDecoderConfig);
+      peer.decoder = dec;
+      return dec;
+    } catch (err: any) {
+      this.cb.onError?.(`AudioDecoder.configure peer=${peerID}: ${err?.message ?? err}`);
+      return null;
+    }
+  }
+
+  private resetPeerDecoder(peer: PeerPlayback, failed?: AudioDecoder): void {
+    if (failed && peer.decoder !== failed) return;
+    try {
+      if (peer.decoder && peer.decoder.state !== 'closed') {
+        peer.decoder.close();
+      }
+    } catch {
+      /* already closed */
+    }
+    peer.decoder = null;
+    peer.scheduledTime = 0;
   }
 
   // playDecoded schedules a decoded PCM frame onto the per-peer gain
@@ -682,14 +716,14 @@ export class RealtimeAudioPipeline {
   dropPeer(peerID: number): void {
     const peer = this.peers.get(peerID);
     if (!peer) return;
-    try { peer.decoder.close(); } catch { /* ignore */ }
+    try { peer.decoder?.close(); } catch { /* ignore */ }
     try { peer.gainNode.disconnect(); } catch { /* ignore */ }
     this.peers.delete(peerID);
   }
 
   private teardownInbound(): void {
     for (const peer of this.peers.values()) {
-      try { peer.decoder.close(); } catch { /* ignore */ }
+      try { peer.decoder?.close(); } catch { /* ignore */ }
       try { peer.gainNode.disconnect(); } catch { /* ignore */ }
     }
     this.peers.clear();

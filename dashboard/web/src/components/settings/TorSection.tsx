@@ -66,6 +66,7 @@ export const TorSection = () => {
 
   const apply = async (patch: Partial<TorSettings>) => {
     if (!settings) return;
+    const prev = settings;
     const next = { ...settings, ...patch };
     setSettings(next);
     setBusy(true);
@@ -77,6 +78,7 @@ export const TorSection = () => {
       startBurst();
       refresh();
     } catch {
+      setSettings(prev);
       setFeedback({ kind: 'error', text: 'Failed to save Tor settings' });
     } finally {
       setBusy(false);

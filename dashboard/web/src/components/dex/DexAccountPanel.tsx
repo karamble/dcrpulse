@@ -169,10 +169,17 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
     setBusy(true);
     setActionErr(null);
     try {
+      const switchedAsset = !!acct && bondAssetID !== acct.bondAssetID;
+      const trimmedMax = maxBonded.trim();
       await setDexBondOptions(host, {
         targetTier: autoRenew ? Math.max(1, targetTier) : 0,
         bondAssetID,
-        maxBondedDcr: maxBonded.trim() === '' ? undefined : Math.max(0, parseFloat(maxBonded) || 0),
+        maxBondedDcr:
+          trimmedMax === ''
+            ? switchedAsset || (acct && acct.maxBondedDcr > 0)
+              ? 0
+              : undefined
+            : Math.max(0, parseFloat(trimmedMax) || 0),
         penaltyComps: penaltyComps.trim() === '' ? undefined : Math.max(0, parseInt(penaltyComps, 10) || 0),
       });
       refresh();
@@ -204,6 +211,8 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
     );
   }
 
+  const selectedBondSymbol =
+    acct.bondAssets.find((a) => a.assetID === bondAssetID)?.symbol ?? acct.bondAssetSymbol;
   const connected = conn ? conn.status === 1 : acct.connectionStatus === 1;
   // Account-active indicator (mirrors the dcrdex web client): active once the
   // effective tier reaches 1, otherwise confirming (with bond confs) or inactive.
@@ -296,7 +305,7 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
               />
             </div>
             <div>
-              <div className="text-xs text-muted-foreground mb-1">Max bonded ({acct.bondAssetSymbol})</div>
+              <div className="text-xs text-muted-foreground mb-1">Max bonded ({selectedBondSymbol})</div>
               <input
                 type="number"
                 min={0}
@@ -322,7 +331,13 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
               <div className="text-xs text-muted-foreground mb-1">Bond asset</div>
               <select
                 value={bondAssetID}
-                onChange={(e) => setBondAssetID(parseInt(e.target.value, 10))}
+                onChange={(e) => {
+                  const nextID = parseInt(e.target.value, 10);
+                  if (nextID !== bondAssetID) {
+                    setMaxBonded('');
+                  }
+                  setBondAssetID(nextID);
+                }}
                 className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:border-primary"
               >
                 {acct.bondAssets.map((a) => (

@@ -17,6 +17,7 @@ export const VIDEO_HEADER_LEN = 11;
 // MAX_PAYLOAD keeps a datagram, with RTDT's own framing and encryption added,
 // under the common internet path MTU.
 export const MAX_PAYLOAD = 1100;
+export const MAX_PENDING_FRAMES = 8;
 
 const FLAG_KEY = 0x01;
 const FLAG_DROPPABLE = 0x02;
@@ -72,7 +73,7 @@ export const encodeVideo = (frame: Uint8Array, meta: VideoMeta, maxPayload = MAX
 export const parseMedia = (p: Uint8Array): Media | null => {
   if (p.byteLength < 3 || p[0] !== MEDIA_VERSION) return null;
   if (p[1] === KIND_AUDIO) return { kind: 'audio', data: p.subarray(2) };
-  if (p[1] !== KIND_VIDEO || p.byteLength <= VIDEO_HEADER_LEN) return null;
+  if (p[1] !== KIND_VIDEO || p.byteLength <= VIDEO_HEADER_LEN || p.byteLength > MAX_PAYLOAD) return null;
   const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
   const piece = p[5];
   const pieces = p[6];
@@ -120,17 +121,31 @@ export class FrameAssembler {
     private restartMs = 1000,
   ) {}
 
-  push(pc: VideoPiece, now: number): VideoFrameData | null {
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  prune(now: number): void {
     for (const [no, f] of this.pending) {
       if (now - f.firstAt > this.maxAgeMs) {
         this.pending.delete(no);
         this.dropped++;
       }
     }
+  }
+
+  push(pc: VideoPiece, now: number): VideoFrameData | null {
+    this.prune(now);
     if (this.last !== null && now - this.lastAt > this.restartMs) this.last = null;
     if (this.last !== null && !newer(pc.frameNo, this.last)) return null;
     let f = this.pending.get(pc.frameNo);
     if (!f) {
+      while (this.pending.size >= MAX_PENDING_FRAMES) {
+        const oldest = this.pending.keys().next().value;
+        if (oldest === undefined) break;
+        this.pending.delete(oldest);
+        this.dropped++;
+      }
       f = { meta: pc, parts: new Array(pc.pieces), got: 0, firstAt: now };
       this.pending.set(pc.frameNo, f);
     }
