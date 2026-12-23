@@ -11,8 +11,22 @@ import (
 	"testing"
 )
 
+// forgetDexBondPost drops what the registry holds for host, now and after the
+// test, so a run starts from an unknown host however often it repeats.
+func forgetDexBondPost(t *testing.T, host string) {
+	t.Helper()
+	forget := func() {
+		dexBondPosts.Lock()
+		delete(dexBondPosts.m, host)
+		dexBondPosts.Unlock()
+	}
+	forget()
+	t.Cleanup(forget)
+}
+
 func TestDexBondPostRegistry(t *testing.T) {
 	const host = "registry.test:7232"
+	forgetDexBondPost(t, host)
 	if got := DexBondPostState(host); got.Phase != "none" {
 		t.Fatalf("unknown host reports %q, want none", got.Phase)
 	}
@@ -44,6 +58,8 @@ func TestDexBondPostRegistry(t *testing.T) {
 	EndDexBondPost(host, nil)
 
 	// The guard is per host.
+	forgetDexBondPost(t, "a.test")
+	forgetDexBondPost(t, "b.test")
 	if !BeginDexBondPost("a.test") || !BeginDexBondPost("b.test") {
 		t.Fatal("a post to one host blocked another")
 	}
@@ -53,6 +69,7 @@ func TestDexBondPostRegistry(t *testing.T) {
 // proceed, or two bonds go out.
 func TestDexBondPostBeginIsAtomic(t *testing.T) {
 	const host = "atomic.test:7232"
+	forgetDexBondPost(t, host)
 	var wins atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {

@@ -6,8 +6,24 @@ package services
 
 import "testing"
 
+// emptyRing clears an event ring for the test and puts its content back
+// afterwards, so a test reads only the events of its own run.
+func emptyRing[T any](t *testing.T, r *eventRing[T]) {
+	t.Helper()
+	r.mu.Lock()
+	prev := r.evts
+	r.evts = nil
+	r.mu.Unlock()
+	t.Cleanup(func() {
+		r.mu.Lock()
+		r.evts = prev
+		r.mu.Unlock()
+	})
+}
+
 func TestMarkSignFailuresCountsUnsignedVotes(t *testing.T) {
 	const token = "signfailtoken"
+	emptyRing(t, &vtLog)
 	st := &vtRunState{token: token, total: 5}
 	st.markSignFailures([]string{"sign aa11: account locked", "sign bb22: account locked"})
 

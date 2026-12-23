@@ -5,10 +5,12 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,10 @@ import (
 	"github.com/decred/dcrd/rpcclient/v8"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// treasuryAllowanceRun numbers the allowance names a test takes: a bucket lives by name
+// for the whole process, so a repeated run needs a name of its own.
+var treasuryAllowanceRun atomic.Int64
 
 func TestTreasuryScanMCPRejectsAboveTip(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +48,7 @@ func TestTreasuryScanMCPRejectsAboveTip(t *testing.T) {
 	defer func() { rpc.DcrdClient = old }()
 	// Isolate allowance state from tests that deliberately drain the shared bucket.
 	oldAllowance := middleware.TreasuryScanPayments
-	middleware.TreasuryScanPayments = middleware.Allowance{Name: t.Name(), Every: time.Minute, Burst: 4}
+	middleware.TreasuryScanPayments = middleware.Allowance{Name: fmt.Sprintf("%s-%d", t.Name(), treasuryAllowanceRun.Add(1)), Every: time.Minute, Burst: 4}
 	defer func() { middleware.TreasuryScanPayments = oldAllowance }()
 	cs := connectTo(t, testAgent("treasury-height", "treasury", map[string]bool{"treasury": true}))
 	for _, h := range []int64{600002, math.MaxInt64 - 1023, math.MaxInt64} {

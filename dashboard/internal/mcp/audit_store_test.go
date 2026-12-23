@@ -14,7 +14,8 @@ import (
 )
 
 // useTempAuditFile points the persisted trail at a file under t.TempDir() and
-// restores the previous path afterwards.
+// empties the in-memory trail, so a test counts only its own rows however
+// often it runs. Both are put back afterwards.
 func useTempAuditFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mcp_audit.jsonl")
@@ -22,12 +23,35 @@ func useTempAuditFile(t *testing.T) string {
 	prev := auditPath
 	auditPath = path
 	auditStoreMu.Unlock()
+	audit.mu.Lock()
+	prevEntries := audit.entries
+	audit.entries = nil
+	audit.mu.Unlock()
 	t.Cleanup(func() {
 		auditStoreMu.Lock()
 		auditPath = prev
 		auditStoreMu.Unlock()
+		audit.mu.Lock()
+		audit.entries = prevEntries
+		audit.mu.Unlock()
 	})
 	return path
+}
+
+// freshApprovals empties the approval registry for the test and puts its
+// content back afterwards. A request a test abandons counts against its
+// agent's cap for a whole approval timeout, which a repeated run would hit.
+func freshApprovals(t *testing.T) {
+	t.Helper()
+	approvals.mu.Lock()
+	prevPending, prevRetired := approvals.pending, approvals.retired
+	approvals.pending, approvals.retired = map[string]pendingApproval{}, map[string]retiredApproval{}
+	approvals.mu.Unlock()
+	t.Cleanup(func() {
+		approvals.mu.Lock()
+		approvals.pending, approvals.retired = prevPending, prevRetired
+		approvals.mu.Unlock()
+	})
 }
 
 // TestClampAuditField covers the bound applied to the caller-supplied audit

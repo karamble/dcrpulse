@@ -181,6 +181,7 @@ func TestResolveDeliversOnlyToTheNamedRequest(t *testing.T) {
 // dashboard's revoke, agent teardown) reaches grants.revoke, so cancelling there
 // is what makes an operator's stop reach an approval already waiting.
 func TestRevokeCancelsPendingApprovals(t *testing.T) {
+	freshApprovals(t)
 	const agent = "revoke-wiring-agent"
 	id, ch, err := approvals.register(agent)
 	if err != nil {
@@ -203,6 +204,7 @@ func TestRevokeCancelsPendingApprovals(t *testing.T) {
 }
 
 func TestRevokeAllCancelsEveryPendingApproval(t *testing.T) {
+	freshApprovals(t)
 	const a, b = "revoke-all-a", "revoke-all-b"
 	idA, chA, err := approvals.register(a)
 	if err != nil {
@@ -298,6 +300,7 @@ func TestRegisterGivesUpRatherThanReplacing(t *testing.T) {
 // request stopped waiting, which is the common case on a phone: the request
 // times out after two minutes and the operator answers a moment later.
 func TestLateFreezeStillBlocksTheAgent(t *testing.T) {
+	freshApprovals(t)
 	const agent = "late-freeze-agent"
 	grants.set(agent, GrantSpec{
 		Accounts:    []uint32{0},
@@ -325,6 +328,7 @@ func TestLateFreezeStillBlocksTheAgent(t *testing.T) {
 
 // A late plain denial has nothing left to deny and must not block anyone.
 func TestLatePlainReplyDoesNotBlockTheAgent(t *testing.T) {
+	freshApprovals(t)
 	const agent = "late-deny-agent"
 	grants.set(agent, GrantSpec{
 		Accounts:    []uint32{0},
@@ -386,6 +390,7 @@ func TestRegisterSkipsRetiredIds(t *testing.T) {
 // Editing a grant moves the reservation forward but changes the accounts, scopes
 // and caps a pending spend was validated against, so the agent must ask again.
 func TestGrantEditCancelsPendingApproval(t *testing.T) {
+	freshApprovals(t)
 	const agent = "grant-edit-agent"
 	spec := GrantSpec{
 		Accounts:    []uint32{0},

@@ -5,6 +5,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,10 @@ import (
 	"dcrpulse/internal/services"
 	"github.com/decred/dcrd/rpcclient/v8"
 )
+
+// treasuryAllowanceRun numbers the allowance names a test takes: a bucket lives by name
+// for the whole process, so a repeated run needs a name of its own.
+var treasuryAllowanceRun atomic.Int64
 
 func TestTreasuryScanHTTPValidatesTheRequest(t *testing.T) {
 	var calls atomic.Int32
@@ -85,8 +90,8 @@ func TestTreasuryScanHTTPValidatesTheRequest(t *testing.T) {
 
 func TestTreasuryScanHTTPKeepsAnAllowancePerKind(t *testing.T) {
 	oldPayments, oldFlows := middleware.TreasuryScanPayments, middleware.TreasuryScanFlows
-	middleware.TreasuryScanPayments = middleware.Allowance{Name: t.Name() + "-payments", Every: time.Hour, Burst: 1}
-	middleware.TreasuryScanFlows = middleware.Allowance{Name: t.Name() + "-flows", Every: time.Hour, Burst: 1}
+	middleware.TreasuryScanPayments = middleware.Allowance{Name: fmt.Sprintf("%s-%d-payments", t.Name(), treasuryAllowanceRun.Add(1)), Every: time.Hour, Burst: 1}
+	middleware.TreasuryScanFlows = middleware.Allowance{Name: fmt.Sprintf("%s-%d-flows", t.Name(), treasuryAllowanceRun.Load()), Every: time.Hour, Burst: 1}
 	defer func() { middleware.TreasuryScanPayments, middleware.TreasuryScanFlows = oldPayments, oldFlows }()
 	old := rpc.DcrdClient
 	rpc.DcrdClient = nil

@@ -52,6 +52,7 @@ func TestApprovalRegistry(t *testing.T) {
 }
 
 func TestHandleApprovalReply(t *testing.T) {
+	freshApprovals(t)
 	// "yes <id>" / "no <id>" resolve the named approval (case-insensitive).
 	idA, ch, erra := approvals.register("agent-a")
 	if erra != nil {

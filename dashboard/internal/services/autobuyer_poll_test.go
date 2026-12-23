@@ -80,6 +80,7 @@ func (w *ticketWallet) add(hash string, height int32) {
 // it started, or not yet mined. It must not pay for the whole history or for
 // fee status it never reads.
 func TestAutobuyerPollListsOnlyTicketsSinceItStarted(t *testing.T) {
+	emptyRing(t, &autobuyerLog)
 	w := &ticketWallet{}
 	w.add("old-ticket", 100)
 	withWallet(t, w)
