@@ -261,6 +261,25 @@ Caps and the tripwire still apply on top of approvals. Successful spends and blo
 are also reported to the contact. If you do not reply within the window, the spend is
 refused.
 
+### What an agent cannot send in chat
+
+Bison Relay carries machine protocols as chat messages: shared wallets, the
+MCP bridge and games each use a tag of the form `--name[...]--` followed by
+their data. An agent never sees these frames in the history it reads, and it
+cannot send one either. A private message, group chat message, image caption
+or call chat line from an agent is refused when it contains a `--name[`
+sequence anywhere, whatever the name is, and the refusal is recorded in the
+agent audit log as denied. This keeps an agent from speaking a protocol under
+your Bison Relay identity.
+
+The same rule refuses a raw `--embed[` tag typed by hand. To send an image use
+`br_send_message_image` or `br_send_groupchat_image`; to offer a shared file
+use `br_send_message_file_offer` or `br_send_groupchat_file_offer`, which take
+the file id from `br_shared_files` and build the tag from the share record.
+
+Posts, post comments, pages and store templates are documents, not chat, and
+are not affected: tags are normal content there.
+
 ## Connecting an agent
 
 - **Endpoint:** `http://127.0.0.1:8090/`, or `https://` with TLS on (streamable

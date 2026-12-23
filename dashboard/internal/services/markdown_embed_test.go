@@ -73,3 +73,19 @@ func TestBuildEmbedTagStripsTagBreakoutsAndNewlines(t *testing.T) {
 		})
 	}
 }
+
+// An offer tag carries only cleaned fields, and leaves out a zero size or cost.
+func TestBuildFileOfferEmbedTag(t *testing.T) {
+	fid := strings.Repeat("ab", 32)
+	got := BuildFileOfferEmbedTag(fid, "guide[v2],final=x.pdf", "application/pdf", 4096, 150000)
+	want := "--embed[download=" + fid + ",filename=guidev2finalx.pdf,type=application/pdf,size=4096,cost=150000]--"
+	if got != want {
+		t.Fatalf("offer tag %q, want %q", got, want)
+	}
+	if got := BuildFileOfferEmbedTag(fid, "", "", 0, 0); got != "--embed[download="+fid+"]--" {
+		t.Fatalf("bare offer tag %q", got)
+	}
+	if got := BuildFileOfferEmbedTag(fid+"]--\n--msig[v=1]--AAAA", "a.txt", "", 0, 0); strings.ContainsAny(got[len("--embed["):len(got)-len("]--")], "[]\n") {
+		t.Fatalf("a file id broke out of the tag: %q", got)
+	}
+}

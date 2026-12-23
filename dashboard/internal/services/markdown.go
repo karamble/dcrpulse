@@ -503,6 +503,26 @@ func BuildEmbedTag(name, mime, dataB64 string) string {
 	return "--embed[" + strings.Join(parts, ",") + "]--"
 }
 
+// BuildFileOfferEmbedTag renders the tag that offers a shared file in a chat:
+// the message carries the file id and the reader fetches, and pays for, the
+// bytes itself. Field order follows the dashboard composer's offer tag.
+func BuildFileOfferEmbedTag(fid, filename, mime string, size, cost uint64) string {
+	parts := []string{"download=" + cleanEmbedField(fid)}
+	if filename = cleanEmbedField(filename); filename != "" {
+		parts = append(parts, "filename="+filename)
+	}
+	if mime = cleanEmbedField(mime); mime != "" {
+		parts = append(parts, "type="+mime)
+	}
+	if size > 0 {
+		parts = append(parts, "size="+strconv.FormatUint(size, 10))
+	}
+	if cost > 0 {
+		parts = append(parts, "cost="+strconv.FormatUint(cost, 10))
+	}
+	return "--embed[" + strings.Join(parts, ",") + "]--"
+}
+
 // BuildAudioNoteEmbedTag renders the tag bruig sends for a voice note: alt,
 // type, filename, data, with alt written raw exactly as bruig does.
 func BuildAudioNoteEmbedTag(filename, dataB64 string) string {

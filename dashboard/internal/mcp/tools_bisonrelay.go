@@ -23,7 +23,6 @@ import (
 
 	"github.com/decred/dcrd/dcrutil/v4"
 
-	"dcrpulse/internal/msig"
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
@@ -59,6 +58,18 @@ type brSendMessageImageInput struct {
 	Path    string `json:"path" jsonschema:"relative path to the image under the agent outbox dir"`
 	Message string `json:"message,omitempty" jsonschema:"optional caption text shown above the image"`
 	Mime    string `json:"mime,omitempty" jsonschema:"optional MIME type; inferred from the file when empty"`
+}
+
+type brSendMessageFileOfferInput struct {
+	UID     string `json:"uid" jsonschema:"recipient identity (nick, alias, or hex UID)"`
+	FID     string `json:"fid" jsonschema:"file id of a shared file, hex (see br_shared_files)"`
+	Message string `json:"message,omitempty" jsonschema:"optional text shown above the offer"`
+}
+
+type brSendGroupchatFileOfferInput struct {
+	GCID    string `json:"gcid" jsonschema:"group chat id, hex"`
+	FID     string `json:"fid" jsonschema:"file id of a globally shared file, hex (see br_shared_files)"`
+	Message string `json:"message,omitempty" jsonschema:"optional text shown above the offer"`
 }
 
 type brSendGroupchatImageInput struct {
@@ -755,12 +766,10 @@ var bisonrelayTools = []toolDef{
 			})
 		}),
 	agentTool("bisonrelay", "br_send_message",
-		"Send a private message to a Bison Relay contact (text only). A message to the operator's oversight contact is prefixed with [agent \"<name>\"] by dcrpulse and may not contain \"dcrpulse approval\". Requires a grant with Bison Relay write enabled. To deliver a Lightning invoice, generate it with ln_add_invoice and send the bolt11 string as the message.",
+		"Send a private message to a Bison Relay contact (text only; a message containing a --tag[ sequence is refused, use the image and file offer tools). A message to the operator's oversight contact is prefixed with [agent \"<name>\"] by dcrpulse and may not contain \"dcrpulse approval\". Requires a grant with Bison Relay write enabled. To deliver a Lightning invoice, generate it with ln_add_invoice and send the bolt11 string as the message.",
 		func(ctx context.Context, a *agent, in brSendMessageInput) (any, error) {
 			return gatedWrite(a, "br_send_message", scopeBR, &in.UID, func() (any, string, error) {
-				if err := rejectMsigEnvelope(in.Message); err != nil {
-					return nil, "", denial{err}
-				}
+				text := in.Message
 				uid, toApprover, err := agentPMRecipient(ctx, in.UID)
 				if err == nil && toApprover {
 					in.Message, err = labelForApprover(a.name, in.Message)
@@ -769,21 +778,21 @@ var bisonrelayTools = []toolDef{
 					return nil, "", denial{err}
 				}
 				in.UID = uid
-				if err := sendAgentPM(ctx, in.UID, in.Message); err != nil {
+				if err := agentSendPM(ctx, in.UID, text, in.Message); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"uid": in.UID, "sent": true}, "", nil
 			})
 		}),
 	agentTool("bisonrelay", "br_send_groupchat_message",
-		"Post a message to a Bison Relay group chat. Requires a grant with Bison Relay write enabled.",
+		"Post a message to a Bison Relay group chat (text only; a message containing a --tag[ sequence is refused, use the image and file offer tools). Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brSendGCMessageInput) (any, error) {
 			return gatedWrite(a, "br_send_groupchat_message", scopeBR, &in.GCID, func() (any, string, error) {
 				gcid, err := rpc.ParseShortIDHex(in.GCID)
 				if err != nil {
 					return nil, "", err
 				}
-				if err := rpc.BrclientdGCMessage(ctx, gcid, in.Message, 0); err != nil {
+				if err := agentSendGC(ctx, gcid, in.Message, in.Message); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"gcid": in.GCID, "sent": true}, "", nil
@@ -793,8 +802,9 @@ var bisonrelayTools = []toolDef{
 		"Send a private message with an image attached inline in the chat (renders in the message bubble, not as a separate file download). The image is read from the agent outbox by relative path; the agent supplies only the path and an optional caption, and the tool reads the file and embeds it (no base64 handling by the agent). Inline images are capped at 800 KiB; for larger files use br_file_send_path. To the operator's oversight contact the caption is prefixed with [agent \"<name>\"]. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brSendMessageImageInput) (any, error) {
 			return gatedWrite(a, "br_send_message_image", scopeBR, &in.UID, func() (any, string, error) {
-				if err := rejectMsigEnvelope(in.Message); err != nil {
-					return nil, "", denial{err}
+				text := in.Message
+				if err := checkAgentChatText(text); err != nil {
+					return nil, "", err
 				}
 				uid, toApprover, err := agentPMRecipient(ctx, in.UID)
 				if err == nil && toApprover {
@@ -808,16 +818,66 @@ var bisonrelayTools = []toolDef{
 				if err != nil {
 					return nil, "", err
 				}
-				if err := sendAgentPM(ctx, in.UID, body); err != nil {
+				if err := agentSendPM(ctx, in.UID, text, body); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"uid": in.UID, "sent": true}, filepath.Base(in.Path), nil
+			})
+		}),
+	agentTool("bisonrelay", "br_send_message_file_offer",
+		"Offer a shared file to a Bison Relay contact in a private message: the message shows a download card and the reader fetches, and pays for, the file itself. The file must already be shared (br_file_add) globally or with that contact; name, size and price come from the share. Requires a grant with Bison Relay write enabled.",
+		func(ctx context.Context, a *agent, in brSendMessageFileOfferInput) (any, error) {
+			return gatedWrite(a, "br_send_message_file_offer", scopeBR, &in.UID, func() (any, string, error) {
+				text := in.Message
+				if err := checkAgentChatText(text); err != nil {
+					return nil, "", err
+				}
+				uid, toApprover, err := agentPMRecipient(ctx, in.UID)
+				if err == nil && toApprover {
+					in.Message, err = labelForApprover(a.name, in.Message)
+				}
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
+				tag, name, err := fileOfferTag(ctx, in.FID, uid)
+				if err != nil {
+					return nil, "", err
+				}
+				if err := agentSendPM(ctx, in.UID, text, offerBody(in.Message, tag)); err != nil {
+					return nil, "", err
+				}
+				return map[string]any{"uid": in.UID, "sent": true}, name, nil
+			})
+		}),
+	agentTool("bisonrelay", "br_send_groupchat_file_offer",
+		"Offer a globally shared file in a Bison Relay group chat: the message shows a download card and each reader fetches, and pays for, the file itself. The file must already be shared globally (br_file_add); name, size and price come from the share. Requires a grant with Bison Relay write enabled.",
+		func(ctx context.Context, a *agent, in brSendGroupchatFileOfferInput) (any, error) {
+			return gatedWrite(a, "br_send_groupchat_file_offer", scopeBR, &in.GCID, func() (any, string, error) {
+				if err := checkAgentChatText(in.Message); err != nil {
+					return nil, "", err
+				}
+				gcid, err := rpc.ParseShortIDHex(in.GCID)
+				if err != nil {
+					return nil, "", err
+				}
+				tag, name, err := fileOfferTag(ctx, in.FID, "")
+				if err != nil {
+					return nil, "", err
+				}
+				if err := agentSendGC(ctx, gcid, in.Message, offerBody(in.Message, tag)); err != nil {
+					return nil, "", err
+				}
+				return map[string]any{"gcid": in.GCID, "sent": true}, name, nil
 			})
 		}),
 	agentTool("bisonrelay", "br_send_groupchat_image",
 		"Post a group-chat message with an image attached inline (renders in the message, not as a separate file download). The image is read from the agent outbox by relative path; the agent supplies only the path and an optional caption, and the tool reads the file and embeds it (no base64 handling by the agent). Inline images are capped at 800 KiB; for larger files use br_file_send_path. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brSendGroupchatImageInput) (any, error) {
 			return gatedWrite(a, "br_send_groupchat_image", scopeBR, &in.GCID, func() (any, string, error) {
+				if err := checkAgentChatText(in.Message); err != nil {
+					return nil, "", err
+				}
 				body, err := buildImageEmbedBody(in.Path, in.Message, in.Mime)
 				if err != nil {
 					return nil, "", err
@@ -826,7 +886,7 @@ var bisonrelayTools = []toolDef{
 				if err != nil {
 					return nil, "", err
 				}
-				if err := rpc.BrclientdGCMessage(ctx, gcid, body, 0); err != nil {
+				if err := agentSendGC(ctx, gcid, in.Message, body); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"gcid": in.GCID, "sent": true}, filepath.Base(in.Path), nil
@@ -1302,7 +1362,7 @@ var bisonrelayTools = []toolDef{
 				if err != nil {
 					return nil, "", err
 				}
-				if err := rpc.BrclientdRTDTChat(ctx, rv, in.Message); err != nil {
+				if err := agentSendCallChat(ctx, rv, in.Message); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"rv": in.RV, "sent": true}, "", nil
@@ -1723,6 +1783,68 @@ func openOutboxFile(rel string) (*os.File, os.FileInfo, string, error) {
 	return f, fi, filepath.Base(cleanRel), nil
 }
 
+// sharedFilesList fetches the operator's shared files; a variable so tests can
+// supply a list.
+var sharedFilesList = rpc.BrclientdSharedFiles
+
+// fileOfferTag builds the offer tag for a shared file from its share record,
+// so an agent supplies only the id. toUID is the private recipient, or "" for
+// a group chat, which only a globally shared file can serve.
+func fileOfferTag(ctx context.Context, fid, toUID string) (tag, filename string, err error) {
+	fid = strings.ToLower(strings.TrimSpace(fid))
+	if !brUIDRe.MatchString(fid) {
+		return "", "", denial{fmt.Errorf("fid must be a 64-character hex file id (see br_shared_files)")}
+	}
+	raw, err := sharedFilesList(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	var list struct {
+		Files []struct {
+			FID      string   `json:"fid"`
+			Filename string   `json:"filename"`
+			Cost     uint64   `json:"cost"`
+			Size     uint64   `json:"size"`
+			Global   bool     `json:"global"`
+			Shares   []string `json:"shares"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return "", "", fmt.Errorf("decode shared files: %w", err)
+	}
+	for _, f := range list.Files {
+		if strings.ToLower(f.FID) != fid {
+			continue
+		}
+		served := f.Global
+		for _, uid := range f.Shares {
+			if toUID != "" && strings.EqualFold(uid, toUID) {
+				served = true
+			}
+		}
+		if !served {
+			if toUID == "" {
+				return "", "", denial{fmt.Errorf("the file is not shared globally, so a group chat cannot fetch it")}
+			}
+			return "", "", denial{fmt.Errorf("the file is not shared with that contact")}
+		}
+		mimeType := mime.TypeByExtension(filepath.Ext(f.Filename))
+		if i := strings.IndexByte(mimeType, ';'); i >= 0 {
+			mimeType = strings.TrimSpace(mimeType[:i])
+		}
+		return services.BuildFileOfferEmbedTag(fid, f.Filename, mimeType, f.Size, f.Cost), f.Filename, nil
+	}
+	return "", "", denial{fmt.Errorf("no shared file has that id (see br_shared_files)")}
+}
+
+// offerBody joins the optional message and the offer tag as the composer does.
+func offerBody(message, tag string) string {
+	if message == "" {
+		return tag
+	}
+	return message + "\n" + tag
+}
+
 // buildImageEmbedBody reads an image from the agent outbox (confined via
 // openOutboxFile), enforces the inline-embed size cap with a bounded reader,
 // and returns a chat message body with the image carried inline as a bruig
@@ -1830,20 +1952,6 @@ func readChatEmbed(ctx context.Context, localfilename string) ([]byte, error) {
 // bounded so a filter cannot walk an arbitrarily long history; sparse pages
 // (envelope frames are dropped server-side after pagination) are not treated
 // as the end of history.
-// rejectMsigEnvelope refuses agent PM text that carries a shared-wallet
-// coordination frame so a bisonrelay-scoped agent cannot forge --msig[...]
-// control or spend frames under the operator's Bison Relay identity.
-func rejectMsigEnvelope(msg string) error {
-	trimmed := strings.TrimSpace(msg)
-	if msig.IsEnvelope(trimmed) || strings.HasPrefix(strings.ToLower(trimmed), "--msig[") {
-		return fmt.Errorf("agent messages may not contain shared-wallet (--msig) protocol frames")
-	}
-	return nil
-}
-
-// sendAgentPM delivers an agent's private message; a variable so tests can
-// capture what is sent.
-var sendAgentPM = rpc.BrclientdSendPM
 
 // approverPMHistory is the oversight thread without its approval requests and
 // verdicts: one page as asked, or the filtered scan when filters are set.
