@@ -60,7 +60,7 @@ func TestRejectJSONRPCBatchArrays(t *testing.T) {
 }
 
 // TestMCPBodyCapScopedToBisonRelayWrites verifies that non-upload agents are
-// held to the 256 KiB request body cap, while agents holding the bisonrelay
+// held to the default request body cap, while agents holding the bisonrelay
 // domain and write scope retain the 16 MiB cap needed for base64 file uploads.
 func TestMCPBodyCapScopedToBisonRelayWrites(t *testing.T) {
 	r := newRegistry()
@@ -85,28 +85,28 @@ func TestMCPBodyCapScopedToBisonRelayWrites(t *testing.T) {
 	srv := httptest.NewServer(agentHandler(r))
 	t.Cleanup(srv.Close)
 
-	// 300 KiB valid JSON-RPC request (exceeds 256 KiB default cap, well below 16 MiB).
+	// A valid JSON-RPC request just past the default cap, well below 16 MiB.
 	padded := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"capabilities","arguments":{}}}` +
-		strings.Repeat(" ", 300<<10)
+		strings.Repeat(" ", defaultMCPRequestBodyBytes+1)
 
-	t.Run("node-only agent rejected with 413 over 256 KiB", func(t *testing.T) {
+	t.Run("node-only agent rejected with 413 over the default cap", func(t *testing.T) {
 		resp, body := postMCP(t, srv.URL, nodeTok, padded)
 		if resp.StatusCode != http.StatusRequestEntityTooLarge {
-			t.Fatalf("node-only 300 KiB POST status = %d, want 413 (body: %s)", resp.StatusCode, body)
+			t.Fatalf("node-only oversized POST status = %d, want 413 (body: %s)", resp.StatusCode, body)
 		}
 	})
 
-	t.Run("bisonrelay read-only agent rejected with 413 over 256 KiB", func(t *testing.T) {
+	t.Run("bisonrelay read-only agent rejected with 413 over the default cap", func(t *testing.T) {
 		resp, body := postMCP(t, srv.URL, brReadTok, padded)
 		if resp.StatusCode != http.StatusRequestEntityTooLarge {
-			t.Fatalf("br-read 300 KiB POST status = %d, want 413 (body: %s)", resp.StatusCode, body)
+			t.Fatalf("br-read oversized POST status = %d, want 413 (body: %s)", resp.StatusCode, body)
 		}
 	})
 
-	t.Run("bisonrelay write-scoped agent allowed over 256 KiB", func(t *testing.T) {
+	t.Run("bisonrelay write-scoped agent allowed over the default cap", func(t *testing.T) {
 		resp, body := postMCP(t, srv.URL, brWrTok, padded)
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("br-write 300 KiB POST status = %d, want 200 (body: %s)", resp.StatusCode, body)
+			t.Fatalf("br-write oversized POST status = %d, want 200 (body: %s)", resp.StatusCode, body)
 		}
 	})
 }

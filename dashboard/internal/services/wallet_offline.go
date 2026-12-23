@@ -20,9 +20,9 @@ import (
 	"github.com/decred/dcrd/wire"
 )
 
-// maxSignedTxBytes caps the size of a parsed transaction. A standard Decred
-// transaction is far smaller; this is a defense-in-depth sanity bound.
-const maxSignedTxBytes = 100_000
+// MaxSignedTxBytes caps the size of a parsed transaction. It equals dcrd's
+// standard transaction size, the largest a node relays by default.
+const MaxSignedTxBytes = 100_000
 
 // sectionHeaderRe matches a hardware-wallet export section line such as
 // "=== signed tx hex ===".
@@ -82,7 +82,7 @@ func ParseSignedTransaction(data []byte) ([]byte, *wire.MsgTx, error) {
 // deserializing cleanly with no trailing data, and having at least one input and
 // one output.
 func deserializeTx(b []byte) ([]byte, *wire.MsgTx, bool) {
-	if len(b) == 0 || len(b) > maxSignedTxBytes || TxCountsFit(b) != nil {
+	if len(b) == 0 || len(b) > MaxSignedTxBytes || TxCountsFit(b) != nil {
 		return nil, nil, false
 	}
 	rdr := bytes.NewReader(b)

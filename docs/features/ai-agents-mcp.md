@@ -288,7 +288,19 @@ are not affected: tags are normal content there.
 - **Protocol:** both MCP generations are served per request - 2026-07-28
   (`server/discover`, per-request `_meta`) and the legacy revisions through
   2025-11-25 (`initialize`). The endpoint is stateless: no `Mcp-Session-Id` is
-  issued, `GET`/`DELETE` answer 405, and request bodies are capped at 16 MiB.
+  issued and `GET`/`DELETE` answer 405.
+- **Limits:**
+  - A request body may be about 400 KB, sized for the largest transaction the
+    wallet tools accept. An agent with the Bison Relay domain and write scope
+    may send 16 MiB, for file uploads.
+  - A body must arrive within 30 seconds plus one second per 128 KiB.
+  - JSON-RPC batch arrays are refused; send one request per call.
+  - An agent may have 16 calls running at once, not counting listen streams.
+    A call beyond that is answered with an error and can be repeated.
+  - A refused request (bad token, address not allowed, agent blocked, MCP
+    switched off) closes its connection.
+  - Switching MCP off refuses new calls at once and lets calls already running
+    finish.
 
 Point any MCP-capable client, or a custom agent built on an MCP SDK, at that endpoint
 with the bearer token. The server advertises tools and resources scoped to the

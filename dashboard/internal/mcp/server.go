@@ -524,12 +524,19 @@ func detachListenerLocked() *http.Server {
 	return srv
 }
 
+// shutdownGrace is how long a shutdown waits for running calls before it
+// returns; a variable so tests can shorten it.
+var shutdownGrace = 5 * time.Second
+
+// shutdownServer stops the listener. A call still running after the grace is
+// left to finish: it may be a spend, and cutting it would cancel it between
+// sending and recording. A request whose body never arrives ends at its read
+// deadline, and is refused there, since the surface is down by then.
 func shutdownServer(s *http.Server) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	if err := s.Shutdown(ctx); err != nil {
-		mcpLog.Warnf("MCP server shutdown timed out with requests still in flight; forcing connections closed: %v", err)
-		_ = s.Close()
+		mcpLog.Warnf("MCP server stopped with requests still in flight; they finish on their own: %v", err)
 		return
 	}
 	mcpLog.Infof("MCP server stopped")
@@ -544,12 +551,23 @@ var listenReadTimeout atomic.Int64
 func init() { listenReadTimeout.Store(int64(30 * time.Second)) }
 
 const (
-	// defaultMCPRequestBodyBytes caps normal JSON-RPC POST bodies. Agents
+	// defaultMCPRequestBodyBytes caps normal JSON-RPC POST bodies. The largest
+	// thing a wallet tool takes is a signed transaction as a text export with
+	// an unsigned and a signed hex section, so the cap is four times the
+	// largest accepted transaction plus room for the JSON-RPC wrapper. Agents
 	// holding the bisonrelay domain and write scope get the larger upload cap
 	// below for base64 file tools.
-	defaultMCPRequestBodyBytes = 256 << 10
+	defaultMCPRequestBodyBytes = 4*services.MaxSignedTxBytes + 16<<10
 	maxMCPRequestBodyBytes     = 16 << 20
 )
+
+// bodyReadDeadline is when a request body of n bytes must have arrived: the
+// base timeout plus a second per writeDeadlineRate bytes, the allowance the
+// write side gives, so a large upload on a slow link is not cut off.
+func bodyReadDeadline(n int64) time.Time {
+	d := time.Duration(listenReadTimeout.Load())
+	return time.Now().Add(d + time.Duration(n/writeDeadlineRate)*time.Second)
+}
 
 // listenerHandler is the listener's chain. boundWrites sits outermost so even
 // unauthenticated 401/403/503 gate rejections run under listenWriteTimeout;
@@ -573,13 +591,18 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 		if req.Body != nil && req.Body != http.NoBody &&
 			(req.Method == http.MethodPost || req.Method == http.MethodPut || req.Method == http.MethodPatch || req.ContentLength != 0) {
 			rc := http.NewResponseController(w)
-			_ = rc.SetReadDeadline(time.Now().Add(time.Duration(listenReadTimeout.Load())))
 			bodyLimit := int64(defaultMCPRequestBodyBytes)
 			if a, ok := agentFromContext(req.Context()); ok &&
 				a.allows("bisonrelay") &&
 				grants.precheckScope(a.id, scopeBR, time.Now()) == nil {
 				bodyLimit = maxMCPRequestBodyBytes
 			}
+			// An announced length sizes the deadline; without one the cap does.
+			expect := bodyLimit
+			if req.ContentLength >= 0 && req.ContentLength < bodyLimit {
+				expect = req.ContentLength
+			}
+			_ = rc.SetReadDeadline(bodyReadDeadline(expect))
 			limited := http.MaxBytesReader(w, req.Body, bodyLimit)
 			body, err := io.ReadAll(limited)
 			if err != nil {
