@@ -184,6 +184,9 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	if err := validateCardRecord(rec); err != nil {
 		return nil, fmt.Errorf("the backup file is malformed: %v", err)
 	}
+	// The card's cursors are hints nobody signed: the import stays bounded
+	// and the rescan finds the usage past the limits.
+	capCardCursors(rec)
 	// In-flight state belongs to the wallet the card was taken from.
 	rec.Proposals, rec.BroadcastHints, rec.HintAdmissions, rec.PendingRescan = nil, nil, nil, nil
 	// Recompute the wallet id rather than trusting the card.
@@ -298,15 +301,28 @@ func ImportBackupCard(ctx context.Context, card *BackupCard, passphrase []byte) 
 	return out, nil
 }
 
-const (
-	// maxRestoreCursor bounds the unauthenticated cursor hints a backup card
-	// may request during initial script import; deeper usage on chain is walked
-	// gap-by-gap by discoverUsage after the restore rescan settles.
-	maxRestoreCursor = 16_384
-	// maxRestoreChangeSlack bounds how far Int.Next may lead Int.LastUsed from
-	// unbroadcast or cancelled spend proposals before restore refuses the card.
-	maxRestoreChangeSlack = 2_048
-)
+// maxRestoreCursor bounds the unauthenticated cursor hints a backup card
+// may request during initial script import; deeper usage on chain is walked
+// gap-by-gap by discoverUsage after the restore rescan settles. A variable
+// so tests can lower it.
+var maxRestoreCursor uint32 = 16_384
+
+// maxRestoreChangeSlack bounds how far Int.Next may lead Int.LastUsed from
+// unbroadcast or cancelled spend proposals on a restored card.
+const maxRestoreChangeSlack = 2_048
+
+// capCardCursors lowers a card's cursors to the restore limits.
+func capCardCursors(rec *WalletRecord) {
+	for _, c := range []*CursorState{rec.Ext, rec.Int} {
+		if c != nil {
+			c.Next = min(c.Next, maxRestoreCursor)
+			c.LastUsed = min(c.LastUsed, maxRestoreCursor)
+		}
+	}
+	if c := rec.Int; c != nil {
+		c.Next = min(c.Next, c.LastUsed+maxRestoreChangeSlack)
+	}
+}
 
 // validateCardRecord checks the parts of a backup card the restore keeps, so a
 // malformed card is refused before anything is written.
@@ -329,23 +345,18 @@ func validateCardRecord(rec *WalletRecord) error {
 	if _, err := rosterMembers(rec); err != nil {
 		return err
 	}
-	// Bound unauthenticated card cursors so a tampered card cannot force
-	// billions of key derivations and importscript RPCs; no member hands out a
-	// receive address past the last used one plus the gap.
+	// dcrwallet derives no index past MaxAddressesPerAccount, and no member
+	// hands out a receive address past the last used one plus the gap.
 	for _, b := range []struct {
 		c   *CursorState
 		gap uint32
 	}{{rec.Ext, GapExt}, {rec.Int, GapInt}} {
-		if b.c != nil && (b.c.Next > maxRestoreCursor || b.c.LastUsed > maxRestoreCursor ||
-			b.c.Next > udb.MaxAddressesPerAccount-b.gap || b.c.LastUsed > udb.MaxAddressesPerAccount-b.gap) {
+		if b.c != nil && (b.c.Next > udb.MaxAddressesPerAccount-b.gap || b.c.LastUsed > udb.MaxAddressesPerAccount-b.gap) {
 			return fmt.Errorf("address cursor out of range")
 		}
 	}
 	if c := rec.Ext; c != nil && c.Next > c.LastUsed+GapExt {
 		return fmt.Errorf("receive cursor is past the gap")
-	}
-	if c := rec.Int; c != nil && c.Next > c.LastUsed+maxRestoreChangeSlack {
-		return fmt.Errorf("change cursor is past the gap")
 	}
 	return nil
 }

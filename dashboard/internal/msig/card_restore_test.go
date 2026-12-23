@@ -216,15 +216,13 @@ func TestWindowEndStopsAtDcrwalletsLastIndex(t *testing.T) {
 	}
 }
 
-func TestRestoreRefusesTamperedCursorsHeightAndClearsPendingRescan(t *testing.T) {
+func TestRestoreRefusesTamperedHeightAndClearsPendingRescan(t *testing.T) {
 	hd, raw := restoreHarness(t)
 
 	for name, spoil := range map[string]func(r *WalletRecord){
 		"min-int64 CreatedHeight underflow": func(r *WalletRecord) { r.CreatedHeight = math.MinInt64 },
 		"negative CreatedHeight":            func(r *WalletRecord) { r.CreatedHeight = -5 },
 		"over-int32 CreatedHeight":          func(r *WalletRecord) { r.CreatedHeight = int64(math.MaxInt32) + 1 },
-		"unbounded receive cursor":          func(r *WalletRecord) { r.Ext = &CursorState{Next: 50_000, LastUsed: 50_000} },
-		"unbounded change cursor":           func(r *WalletRecord) { r.Int = &CursorState{Next: 50_000, LastUsed: 0} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			card := cardFrom(t, raw)
@@ -259,3 +257,56 @@ func TestRestoreRefusesTamperedCursorsHeightAndClearsPendingRescan(t *testing.T)
 	}
 }
 
+// TestRestoreCapsCursorsAboveTheLimit pins that a card with cursors past the
+// restore limits is restored with them lowered, not refused.
+func TestRestoreCapsCursorsAboveTheLimit(t *testing.T) {
+	const over = 1_000
+	// A low limit keeps the import short where the limit itself is not the point.
+	const low = 64
+	orig := maxRestoreCursor
+	t.Cleanup(func() { maxRestoreCursor = orig })
+	for name, tc := range map[string]struct {
+		limit            uint32
+		ext, int         CursorState
+		wantExt, wantInt CursorState
+	}{
+		"receive cursor": {
+			limit:   low,
+			ext:     CursorState{Next: low + over, LastUsed: low + over},
+			wantExt: CursorState{Next: low, LastUsed: low},
+		},
+		"change cursor": {
+			limit:   low,
+			int:     CursorState{Next: low + over, LastUsed: low + over},
+			wantInt: CursorState{Next: low, LastUsed: low},
+		},
+		"change cursor far past the last used one": {
+			limit:   orig,
+			int:     CursorState{Next: maxRestoreChangeSlack + over, LastUsed: 3},
+			wantInt: CursorState{Next: maxRestoreChangeSlack + 3, LastUsed: 3},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			maxRestoreCursor = tc.limit
+			hd, raw := restoreHarness(t)
+			card := cardFrom(t, raw)
+			ext, in := tc.ext, tc.int
+			card.Record.Ext, card.Record.Int = &ext, &in
+			rec, err := ImportBackupCard(hd.ctx, card, nil)
+			if err != nil {
+				t.Fatalf("ImportBackupCard: %v", err)
+			}
+			for _, b := range []struct {
+				got  *CursorState
+				want CursorState
+			}{{rec.Ext, tc.wantExt}, {rec.Int, tc.wantInt}} {
+				if b.got == nil || b.got.Next != b.want.Next || b.got.LastUsed != b.want.LastUsed {
+					t.Fatalf("restored cursor %+v, want next %d and last used %d", b.got, b.want.Next, b.want.LastUsed)
+				}
+			}
+			if rec.PendingRescan == nil {
+				t.Fatal("restore asked for no rescan")
+			}
+		})
+	}
+}
