@@ -50,16 +50,46 @@ func findKnownVSP(ctx context.Context, host string) (*types.VSPInfo, error) {
 	// The used list first: it needs no outbound request, and a VSP this wallet
 	// already pays is the common case. A lookup failure (or a disabled registry
 	// listing, which returns no entries) just leaves that set empty.
-	used, _ := services.GetUsedVSPs(ctx)
+	used, _ := usedVSPs(ctx)
 	found := match(used)
 	if found == nil {
-		registry, _ := services.ListVSPs(ctx)
+		registry, _ := registryVSPs(ctx)
 		found = match(registry)
 	}
 	if found == nil {
 		return nil, fmt.Errorf("vspHost %q is not a VSP this wallet has used or a public registry entry: pick one from staking_used_vsps or staking_vsps", host)
 	}
 	return found, nil
+}
+
+// The two VSP lists an agent-named host is checked against; variables so tests
+// can supply them.
+var (
+	usedVSPs     = services.GetUsedVSPs
+	registryVSPs = services.ListVSPs
+)
+
+// resolveUsedVSP requires an agent-named VSP to be one this wallet already
+// uses, with a matching pubkey. A maintenance run registers every ticket that
+// has no VSP yet, pays that VSP's fee and hands it the vote, outside the grant
+// caps. So an agent may finish payments with the wallet's own VSP, but may not
+// move tickets to a registry VSP of its choosing.
+func resolveUsedVSP(ctx context.Context, host, pubkey string) (*types.VSPInfo, error) {
+	want := normVSPHost(host)
+	if want == "" {
+		return nil, fmt.Errorf("vspHost is required (see staking_used_vsps)")
+	}
+	used, _ := usedVSPs(ctx)
+	for i := range used {
+		if normVSPHost(used[i].Host) != want {
+			continue
+		}
+		if used[i].PubKey != "" && used[i].PubKey != pubkey {
+			return nil, fmt.Errorf("vspPubkey does not match the known key for %q", host)
+		}
+		return &used[i], nil
+	}
+	return nil, fmt.Errorf("vspHost %q is not a VSP this wallet already uses: a maintenance run only works with one from staking_used_vsps", host)
 }
 
 func resolveKnownVSP(ctx context.Context, host, pubkey string) (*types.VSPInfo, error) {
@@ -79,7 +109,7 @@ func resolveKnownVSP(ctx context.Context, host, pubkey string) (*types.VSPInfo, 
 func vspMaintenanceRun(ctx context.Context, a *agent, tool string, allowance middleware.Allowance, in vspTicketMaintenanceInput,
 	work func(context.Context, uint32, []byte) (*types.SyncFailedVSPTicketsResponse, error)) (any, error) {
 	if in.VSPHost == "" || in.VSPPubkey == "" {
-		return nil, fmt.Errorf("vspHost and vspPubkey are required (see staking_vsps)")
+		return nil, fmt.Errorf("vspHost and vspPubkey are required (see staking_used_vsps)")
 	}
 	changeAccount := in.ChangeAccount
 	if changeAccount == 0 {
@@ -103,7 +133,7 @@ func vspMaintenanceRun(ctx context.Context, a *agent, tool string, allowance mid
 	if err := allow(allowance); err != nil {
 		return nil, err
 	}
-	if _, err := resolveKnownVSP(ctx, in.VSPHost, in.VSPPubkey); err != nil {
+	if _, err := resolveUsedVSP(ctx, in.VSPHost, in.VSPPubkey); err != nil {
 		recordSpend(a, tool, in.Account, 0, in.VSPHost, "denied", err.Error())
 		return nil, err
 	}
@@ -151,8 +181,8 @@ type autobuyerSaveSettingsInput struct {
 
 // vspTicketMaintenanceInput parameterizes the VSP ticket-maintenance writes.
 type vspTicketMaintenanceInput struct {
-	VSPHost       string `json:"vspHost" jsonschema:"VSP host URL (from staking_vsps)"`
-	VSPPubkey     string `json:"vspPubkey" jsonschema:"VSP public key (from staking_vsps)"`
+	VSPHost       string `json:"vspHost" jsonschema:"VSP host URL (from staking_used_vsps)"`
+	VSPPubkey     string `json:"vspPubkey" jsonschema:"VSP public key (from staking_used_vsps)"`
 	Account       uint32 `json:"account" jsonschema:"account holding the tickets"`
 	ChangeAccount uint32 `json:"changeAccount,omitempty" jsonschema:"change account number; defaults to the source account"`
 }
@@ -350,7 +380,7 @@ var stakingTools = []toolDef{
 		}),
 	agentToolDesc("staking", "staking_sync_failed_vsp_tickets",
 		func(a *agent) string {
-			return "Retry VSP fee payments for the wallet's failed tickets. Pays real fees: requires a staking grant covering both the fee and change accounts, the VSP must be one this wallet has used or a registry entry, and VSP fees are an operating cost and are not counted against the grant caps. Signs with the held passphrase. One run per 30 seconds, shared with the dashboard." + stakingHint(a)
+			return "Retry VSP fee payments for the wallet's failed tickets. Pays real fees: requires a staking grant covering both the fee and change accounts, the VSP must be one this wallet already uses (staking_used_vsps), and VSP fees are an operating cost and are not counted against the grant caps. Signs with the held passphrase. One run per 30 seconds, shared with the dashboard." + stakingHint(a)
 		},
 		func(ctx context.Context, a *agent, in vspTicketMaintenanceInput) (any, error) {
 			return vspMaintenanceRun(ctx, a, "staking_sync_failed_vsp_tickets", middleware.VSPSync, in,
@@ -360,7 +390,7 @@ var stakingTools = []toolDef{
 		}),
 	agentToolDesc("staking", "staking_process_unmanaged_vsp_tickets",
 		func(a *agent) string {
-			return "Re-associate the wallet's untracked tickets with a VSP. Pays real fees: requires a staking grant covering both the fee and change accounts, the VSP must be one this wallet has used or a registry entry, and VSP fees are an operating cost and are not counted against the grant caps. Signs with the held passphrase. One run per 30 seconds, shared with the dashboard." + stakingHint(a)
+			return "Re-associate the wallet's untracked tickets with a VSP. Pays real fees: requires a staking grant covering both the fee and change accounts, the VSP must be one this wallet already uses (staking_used_vsps), and VSP fees are an operating cost and are not counted against the grant caps. Signs with the held passphrase. One run per 30 seconds, shared with the dashboard." + stakingHint(a)
 		},
 		func(ctx context.Context, a *agent, in vspTicketMaintenanceInput) (any, error) {
 			return vspMaintenanceRun(ctx, a, "staking_process_unmanaged_vsp_tickets", middleware.VSPUnmanaged, in,

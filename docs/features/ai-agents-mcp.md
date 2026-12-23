@@ -137,9 +137,12 @@ Some carry extra risk or move funds and are separate tiers you enable deliberate
   (moves funds).
 - `staking` - ticket purchase and VSP fee maintenance (moves funds, so caps are
   required). The fee tools also need the grant to cover the accounts the fee and its
-  change come from, and the VSP must be one this wallet has already used or a public
-  registry entry: the VSP names the address its fee is paid to, so an agent may not
-  point the wallet at a host of its own choosing.
+  change come from. The VSP names the address its fee is paid to, so an agent may
+  not point the wallet at a host of its own choosing: a ticket purchase takes a VSP
+  this wallet has already used or a public registry entry, and a fee maintenance
+  run takes only a VSP the wallet already uses. A maintenance run registers every
+  ticket that has no VSP yet, so with a registry VSP an agent could move tickets,
+  their fee and their vote to a VSP you never chose.
 - `bisonrelay.admin` - destructive group-chat and room administration.
 - `wallet.broadcast` - publish an already-signed transaction. It needs no spend grant
   or passphrase: a human signs the transaction on a hardware wallet first, so the
