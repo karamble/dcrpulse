@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"dcrpulse/internal/merkle"
+	"dcrpulse/internal/types"
 )
 
 func TestVerifyAuthPathValidBranch(t *testing.T) {
@@ -220,5 +221,50 @@ func TestApplyResultRefusesUnverifiedAnchoredTransition(t *testing.T) {
 	}
 	if rec.Status != StatusAnchored || len(store.PendingDigests()) != 0 {
 		t.Fatalf("valid anchored proof did not promote record: status=%s pending=%v", rec.Status, store.PendingDigests())
+	}
+}
+
+// A root carried by a transaction that is still in the mempool is not anchored
+// on chain, so the record it belongs to may not become anchored either.
+func TestValidateProofNeedsTheAnchorTxInABlock(t *testing.T) {
+	leaf := sha256.Sum256([]byte("anchored"))
+	br := merkle.AuthPath([]*[sha256.Size]byte{&leaf}, &leaf)
+	root, err := merkle.VerifyAuthPath(br)
+	if err != nil {
+		t.Fatalf("upstream: %v", err)
+	}
+	path, err := json.Marshal(br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, rootHex := hex.EncodeToString(leaf[:]), hex.EncodeToString(root[:])
+	txID := strings.Repeat("ab", sha256.Size)
+
+	anchorTx := func(height int64, script string) *types.TransactionDetail {
+		tx := &types.TransactionDetail{Outputs: []types.TxOutput{{ScriptPubKey: types.Script{Type: "nulldata", Hex: script}}}}
+		tx.BlockHeight = height
+		return tx
+	}
+	prev := fetchAnchorTx
+	t.Cleanup(func() { fetchAnchorTx = prev })
+
+	for name, tc := range map[string]struct {
+		tx       *types.TransactionDetail
+		onChain  bool
+		canApply bool
+	}{
+		"in a block":       {anchorTx(1000, "6a20"+rootHex), true, true},
+		"in the mempool":   {anchorTx(0, "6a20"+rootHex), false, false},
+		"other root mined": {anchorTx(1000, "6a20"+strings.Repeat("00", sha256.Size)), false, false},
+	} {
+		fetchAnchorTx = func(context.Context, string) (*types.TransactionDetail, error) { return tc.tx, nil }
+		v := ValidateProof(context.Background(), digest, rootHex, path, txID)
+		if !v.OfflineProofValid() {
+			t.Fatalf("%s: the proof itself did not verify: %+v", name, v)
+		}
+		if v.AnchoredOnChain != tc.onChain || v.CanApplyAnchored() != tc.canApply {
+			t.Errorf("%s: anchored on chain %v, may apply %v; want %v, %v (%s)",
+				name, v.AnchoredOnChain, v.CanApplyAnchored(), tc.onChain, tc.canApply, v.Note)
+		}
 	}
 }

@@ -174,7 +174,7 @@ func ValidateProof(ctx context.Context, digest, merkleRoot string, merklePath js
 	}
 
 	// 4. The root is committed in the anchor tx on this chain (dcrd, no dcrdata).
-	tx, err := services.FetchTransaction(ctx, txID)
+	tx, err := fetchAnchorTx(ctx, txID)
 	if err != nil {
 		v.Note = "Anchor transaction not found on this network: " + err.Error()
 		return v
@@ -185,20 +185,31 @@ func ValidateProof(ctx context.Context, digest, merkleRoot string, merklePath js
 	if tx.BlockHeight > 0 {
 		v.BlockTime = tx.Timestamp.Unix()
 	}
+	committed := false
 	for _, out := range tx.Outputs {
 		if !strings.EqualFold(out.ScriptPubKey.Type, "nulldata") {
 			continue
 		}
 		if extractNullDataMerkleRoot(out.ScriptPubKey.Hex) == v.MerkleRoot {
-			v.AnchoredOnChain = true
+			committed = true
 			break
 		}
 	}
-	if !v.AnchoredOnChain {
+	// A transaction still in the mempool is not on the chain yet.
+	switch {
+	case !committed:
 		v.Note = "Merkle root not found in the anchor transaction's OP_RETURN output."
+	case tx.BlockHeight <= 0:
+		v.Note = "The anchor transaction is not in a block yet."
+	default:
+		v.AnchoredOnChain = true
 	}
 	return v
 }
+
+// fetchAnchorTx looks the anchor transaction up on dcrd; a variable so tests
+// can supply one.
+var fetchAnchorTx = services.FetchTransaction
 
 // extractNullDataMerkleRoot returns the lowercase hex of the 32-byte payload of a
 // dcrtime anchor OP_RETURN output, or "" when the script is not exactly

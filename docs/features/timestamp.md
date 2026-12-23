@@ -177,7 +177,7 @@ The result is a step-by-step trace. For a fully anchored file you will see:
 3. **Merkle proof path is valid** - the proof's authentication path resolves to a root.
 4. **Your file is included in the timestamp** - your digest is one of the leaves in that path.
 5. **Merkle root matches the proof** - the root computed from the path equals the claimed root.
-6. **Committed on the Decred blockchain** - the root is present in the anchor transaction's `OP_RETURN` output, confirmed via dcrd. The block height, anchor date, and confirmation count are shown, with a link to the anchor transaction.
+6. **Committed on the Decred blockchain** - the root is present in the anchor transaction's `OP_RETURN` output and that transaction is in a block, confirmed via dcrd. A transaction still in the mempool does not count. The block height, anchor date, and confirmation count are shown, with a link to the anchor transaction.
 
 If the digest is recognized but not yet anchored, the trace shows it is **awaiting** the next hourly anchor or **pending** confirmations instead. If dcrtime has never seen the digest, verification stops at step 2.
 
