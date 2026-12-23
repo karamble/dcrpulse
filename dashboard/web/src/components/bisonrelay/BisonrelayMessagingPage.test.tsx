@@ -149,7 +149,7 @@ it('keeps each chat\'s draft and staged reply to that chat', async () => {
   expect(vi.mocked(api.sendBisonrelayPM).mock.calls[0][0]).toBe(A);
 });
 
-it('does not attribute unverified group-chat nicks to contacts or own bubbles', async () => {
+it('goes by the sender uid on live group-chat lines and by the nick on history lines', async () => {
   const G = '11'.repeat(32);
   const STRANGER = 'cc'.repeat(32);
   vi.mocked(api.getBisonrelayContacts).mockResolvedValue([contact(A, 'alice')] as any);
@@ -162,7 +162,7 @@ it('does not attribute unverified group-chat nicks to contacts or own bubbles', 
     page_size: 100,
     entries: [
       { message: 'pay this invoice', from: 'alice', timestamp: 10, internal: false },
-      { message: 'spoofed self line', from: 'me', timestamp: 11, internal: false },
+      { message: 'own history line', from: 'me', timestamp: 11, internal: false },
     ],
   } as any);
 
@@ -175,13 +175,11 @@ it('does not attribute unverified group-chat nicks to contacts or own bubbles', 
   fireEvent.click(await screen.findByText('general'));
   await screen.findByText('pay this invoice');
 
-  // Only the sidebar contact row for alice may carry "User actions for alice";
-  // an un-UID'd GC message with from="alice" must not link to Alice's contact card.
-  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(1);
-
-  // An un-UID'd GC message with from="me" must render as incoming, not own right-aligned bubble.
-  const spoofBubble = screen.getByText('spoofed self line').closest('div.max-w-\\[75\\%\\]');
-  expect(spoofBubble?.className).toContain('bg-muted/30');
+  // History carries no sender uid: the line from "alice" links to Alice's
+  // contact card next to her sidebar row, and the line from "me" is an own bubble.
+  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(2);
+  const ownBubble = screen.getByText('own history line').closest('div.max-w-\\[75\\%\\]');
+  expect(ownBubble?.className).not.toContain('bg-muted/30');
 
   // A live GC message carrying stranger's UID and nick="me" must also render as incoming,
   // whereas a live GC message carrying Alice's verified UID links to Alice's contact card.
@@ -204,5 +202,5 @@ it('does not attribute unverified group-chat nicks to contacts or own bubbles', 
     'div.max-w-\\[75\\%\\]',
   );
   expect(liveSpoofBubble?.className).toContain('bg-muted/30');
-  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(2);
+  expect(screen.getAllByLabelText('User actions for alice')).toHaveLength(3);
 });

@@ -530,6 +530,18 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
     return m;
   }, [contacts]);
 
+  // History lines carry no sender uid, only the nick. Lets MessageList still
+  // resolve a GC sender's avatar for those, under every name a contact shows as.
+  const contactByNick = useMemo(() => {
+    const m = new Map<string, BisonrelayContact>();
+    for (const c of contacts) {
+      for (const k of [c.nick_alias, c.id?.nick, displayNick(c)]) {
+        if (k && !m.has(k)) m.set(k, c);
+      }
+    }
+    return m;
+  }, [contacts]);
+
   // Unread DMs first, then alphabetical by display nick. The addressbook
   // itself arrives unordered (the BR library iterates a Go map).
   const sortedContacts = useMemo(() => {
@@ -1756,6 +1768,7 @@ export const BisonrelayMessagingPage = ({ ownNick }: { ownNick: string }) => {
                   peerRawNick={selectedContact?.id?.nick ?? ''}
                   peerDisplayNick={selectedContact ? displayNick(selectedContact) : ''}
                   knownContactsByUid={knownContactsByUid}
+                  contactByNick={contactByNick}
                   onOpenContact={setSubNavContact}
                   onAcceptSuggestion={handleAcceptSuggestion}
                   onQuote={selectedGroupRemoved ? undefined : quoteReplyTo}
@@ -2252,6 +2265,7 @@ interface MessageListProps {
   peerRawNick: string;
   peerDisplayNick: string;
   knownContactsByUid: Map<string, BisonrelayContact>;
+  contactByNick: Map<string, BisonrelayContact>;
   onOpenContact: (c: BisonrelayContact) => void;
   onAcceptSuggestion: (target: string, targetNick: string) => Promise<void>;
   onQuote?: (m: BisonrelayMessage) => void;
@@ -2336,6 +2350,7 @@ const MessageList = ({
   peerRawNick,
   peerDisplayNick,
   knownContactsByUid,
+  contactByNick,
   onOpenContact,
   onAcceptSuggestion,
   onQuote,
@@ -2433,7 +2448,7 @@ const MessageList = ({
           ? isGroup
             ? m.uid
               ? knownContactsByUid.get(m.uid)
-              : undefined
+              : contactByNick.get(m.from)
             : knownContactsByUid.get(normalizeUid(mediatorUid))
           : undefined;
         const quoteBtn = onQuote ? (
@@ -3048,7 +3063,8 @@ function isOwnMessage(
   if (m.self === true) return true;
   if (m.self === false) return false;
   if (m.uid) return !!ownUid && m.uid === ownUid;
-  if (isGroup) return false;
+  // A history line has no uid, so the nick is all there is to go by.
+  if (isGroup) return !!ownNick && m.from === ownNick;
   return (
     !!ownNick &&
     m.from === ownNick &&
