@@ -328,4 +328,3 @@ func TestWalletTransitionDropsPreviousWalletDaemonClients(t *testing.T) {
 		t.Fatalf("CloseActiveWallet left previous wallet's brclientd cert paths intact: %+v", rpc.BrclientdCfg)
 	}
 }
-
