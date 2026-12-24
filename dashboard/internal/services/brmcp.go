@@ -14,6 +14,7 @@ import (
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/types"
+	"dcrpulse/internal/utils"
 )
 
 // Readers for brclientd's BR-MCP client engine (bot tool payments). brclientd
@@ -54,6 +55,12 @@ type BRMCPSettingsWire struct {
 	} `json:"cert,omitempty"`
 }
 
+// BRMCPBridgePort is the port brclientd's bridge listens on, set for both
+// containers by MCP_BRIDGE_PORT.
+func BRMCPBridgePort() string {
+	return utils.EnvOr("MCP_BRIDGE_PORT", "8891")
+}
+
 // BRMCPSettingsToView converts the daemon's settings to the DCR-denominated
 // frontend shape. The list fields are never nil so they marshal as [].
 func BRMCPSettingsToView(w BRMCPSettingsWire) types.BRMCPSettings {
@@ -72,6 +79,7 @@ func BRMCPSettingsToView(w BRMCPSettingsWire) types.BRMCPSettings {
 	}
 	return types.BRMCPSettings{
 		Enabled:             w.Enabled,
+		Port:                BRMCPBridgePort(),
 		Token:               w.Token,
 		TokenSet:            w.TokenSet,
 		Mode:                w.Mode,

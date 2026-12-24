@@ -1978,6 +1978,8 @@ export const deleteBisonrelayLocalPage = async (name: string): Promise<void> => 
 
 export interface BrMcpSettings {
   enabled: boolean;
+  // port is the bridge listener's port, reported on replies only.
+  port: string;
   // token carries the bearer secret only on the reply to a recycle, the one
   // call that mints it; every other reply blanks it and sets tokenSet.
   token: string;

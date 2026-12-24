@@ -20,13 +20,8 @@ interface McpHelpModalProps {
   onClose: () => void;
 }
 
-const portOf = (url: string): string => {
-  try {
-    return new URL(url).port || '';
-  } catch {
-    return '';
-  }
-};
+// The connect URL carries a host placeholder, so it is not a parseable URL.
+const portOf = (url: string): string => /:(\d+)(?:\/|$)/.exec(url)?.[1] ?? '';
 
 export const McpHelpModal = ({
   title,
@@ -41,7 +36,7 @@ export const McpHelpModal = ({
 
   const bearer = token || 'YOUR_TOKEN';
   const command = `claude mcp add --transport http ${agentName} ${connectUrl} --header "Authorization: Bearer ${bearer}"`;
-  const port = portOf(connectUrl) || '8891';
+  const port = portOf(connectUrl);
 
   return (
     <Modal onClose={onClose} className="w-full max-w-lg rounded-xl bg-card border border-border/50 shadow-xl max-h-[90vh] overflow-y-auto">

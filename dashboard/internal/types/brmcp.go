@@ -17,8 +17,8 @@ type BRMCPDenied struct {
 }
 
 // BRMCPSettings is the bridge configuration as the frontend round-trips it.
-// The listener address is not here - it is brclientd startup config
-// (mcplisten), not a runtime setting.
+// The listener address is brclientd startup config (mcplisten), not a runtime
+// setting; Port reports it on replies and is never sent on.
 //
 // Token carries the bearer secret only on the reply to the call that mints it,
 // mirroring an agent token; every other reply blanks it and reports TokenSet
@@ -26,6 +26,7 @@ type BRMCPDenied struct {
 // which is what an empty token used to mean on the wire.
 type BRMCPSettings struct {
 	Enabled             bool         `json:"enabled"`
+	Port                string       `json:"port"`
 	Token               string       `json:"token"`
 	TokenSet            bool         `json:"tokenSet"`
 	RecycleToken        bool         `json:"recycleToken,omitempty"`

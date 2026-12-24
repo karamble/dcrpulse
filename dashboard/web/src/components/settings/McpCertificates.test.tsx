@@ -43,13 +43,23 @@ const confirmIn = async (label: string) => {
 
 beforeEach(() => {
   const on: MCPTLS = { enabled: true, hosts: ['pulse.example'], cert: cert('AA:01') };
-  api.getMCPSettings.mockResolvedValue({ tls: on });
+  api.getMCPSettings.mockResolvedValue({ tls: on, port: '18090' });
   api.setMCPTLS.mockResolvedValue({ ...on, cert: cert('BB:02') });
 });
 
 afterEach(cleanup);
 
 describe('McpCertificates', () => {
+  it('names the port each listener is configured with', async () => {
+    const { unmount } = renderPanel('agents');
+    expect(await screen.findByText(/Agents connect to https:\/\/<address>:18090\./)).toBeTruthy();
+    unmount();
+
+    br.getBrMcpSettings.mockResolvedValue({ port: '18891', tls: false, tlsHosts: [] });
+    renderPanel('bridge');
+    expect(await screen.findByText(/Agents connect to http:\/\/<address>:18891\./)).toBeTruthy();
+  });
+
   it('shows the fingerprint and downloads the served certificate', async () => {
     renderPanel('agents');
     expect(await screen.findByText('AA:01')).toBeTruthy();

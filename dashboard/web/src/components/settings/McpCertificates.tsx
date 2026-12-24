@@ -16,15 +16,18 @@ import { downloadBlob } from '../../utils/files';
 
 export type McpSurface = 'agents' | 'bridge';
 
-const surfaces: Record<McpSurface, { name: string; file: string; port: string }> = {
-  agents: { name: 'the agents MCP server', file: 'dcrpulse-mcp.pem', port: '8090' },
-  bridge: { name: 'the BR-MCP bridge', file: 'dcrpulse-brmcp-bridge.pem', port: '8891' },
+const surfaces: Record<McpSurface, { name: string; file: string }> = {
+  agents: { name: 'the agents MCP server', file: 'dcrpulse-mcp.pem' },
+  bridge: { name: 'the BR-MCP bridge', file: 'dcrpulse-brmcp-bridge.pem' },
 };
 
-const loadTLS = async (surface: McpSurface): Promise<MCPTLS> => {
-  if (surface === 'agents') return (await getMCPSettings()).tls;
+const loadTLS = async (surface: McpSurface): Promise<{ tls: MCPTLS; port: string }> => {
+  if (surface === 'agents') {
+    const s = await getMCPSettings();
+    return { tls: s.tls, port: s.port };
+  }
   const s = await getBrMcpSettings();
-  return { enabled: s.tls, hosts: s.tlsHosts, cert: s.cert };
+  return { tls: { enabled: s.tls, hosts: s.tlsHosts, cert: s.cert }, port: s.port };
 };
 
 const saveTLS = async (surface: McpSurface, enabled: boolean, hosts: string[], renew: boolean): Promise<MCPTLS> => {
@@ -42,8 +45,9 @@ const isLoopback = (h: string) => h === 'localhost' || h === '127.0.0.1' || h ==
 // certificate: names it covers, fingerprint, download, and the client line.
 export const McpCertificates = ({ surface }: { surface: McpSurface }) => {
   const confirm = useConfirm();
-  const { name, file, port } = surfaces[surface];
+  const { name, file } = surfaces[surface];
   const [tls, setTls] = useState<MCPTLS | null>(null);
+  const [port, setPort] = useState('');
   const [hosts, setHosts] = useState<string[]>([]);
   const [newHost, setNewHost] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +61,9 @@ export const McpCertificates = ({ surface }: { surface: McpSurface }) => {
 
   const refresh = useCallback(async () => {
     try {
-      show(await loadTLS(surface));
+      const loaded = await loadTLS(surface);
+      setPort(loaded.port);
+      show(loaded.tls);
       setNeedsAppPassword(false);
     } catch (e) {
       const res = (e as { response?: { status?: number; headers?: Record<string, string> } }).response;

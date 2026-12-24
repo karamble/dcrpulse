@@ -25,8 +25,8 @@ import { Alert } from '../common/Alert';
 
 const UID_RE = /^[0-9a-f]{64}$/i;
 
-// The BR-MCP listener is published on port 8891 (brclientd's mcplisten, fixed
-// for the container). The host cannot be known from the dashboard on a headless
+// The BR-MCP listener's port comes with the settings (brclientd's mcplisten,
+// fixed at container start). The host cannot be known from the dashboard on a headless
 // appliance (behind an app proxy), so the connect command carries a placeholder
 // the user fills in with their box's address (127.0.0.1 on the same machine).
 
@@ -171,7 +171,7 @@ export const BrMcpSection = () => {
     return null;
   }
 
-  const connectUrl = `${settings.tls ? 'https' : 'http'}://<ip address>:8891/mcp/<bot-uid>`;
+  const connectUrl = `${settings.tls ? 'https' : 'http'}://<ip address>:${settings.port}/mcp/<bot-uid>`;
 
   const addBot = () => {
     const uid = newBot.trim().toLowerCase();

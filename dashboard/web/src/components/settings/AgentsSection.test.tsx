@@ -16,7 +16,7 @@ vi.mock('../../services/bisonrelayApi', () => ({ getBisonrelayContacts: vi.fn().
 const settings = (tls: boolean) => ({
   enabled: false,
   bind: '0.0.0.0',
-  port: '8090',
+  port: '18090',
   domains: ['node'],
   writeScopes: [],
   agents: [],
@@ -33,7 +33,7 @@ afterEach(cleanup);
 const renderWith = async (tls: boolean) => {
   api.getMCPSettings.mockResolvedValue(settings(tls));
   api.getAccounts.mockResolvedValue([]);
-  api.setMCPEnabled.mockResolvedValue({ enabled: true, bind: '0.0.0.0', port: '8090' });
+  api.setMCPEnabled.mockResolvedValue({ enabled: true, bind: '0.0.0.0', port: '18090' });
   render(
     <MemoryRouter>
       <AgentsSection />
@@ -45,7 +45,7 @@ const renderWith = async (tls: boolean) => {
 describe('AgentsSection', () => {
   it('warns about the plain token before switching on without TLS', async () => {
     const hint = await renderWith(false);
-    expect(hint.textContent).toContain('http://<ip address>:8090');
+    expect(hint.textContent).toContain('http://<ip address>:18090');
     fireEvent.click(screen.getAllByRole('button', { name: 'Off' })[0]);
     expect(await screen.findByText('Before you turn this on')).toBeTruthy();
     expect(api.setMCPEnabled).not.toHaveBeenCalled();
@@ -53,7 +53,7 @@ describe('AgentsSection', () => {
 
   it('switches on at once when TLS is on', async () => {
     const hint = await renderWith(true);
-    expect(hint.textContent).toContain('https://<ip address>:8090');
+    expect(hint.textContent).toContain('https://<ip address>:18090');
     fireEvent.click(screen.getAllByRole('button', { name: 'Off' })[0]);
     await waitFor(() => expect(api.setMCPEnabled).toHaveBeenCalledWith(true));
     expect(screen.queryByText('Before you turn this on')).toBeNull();

@@ -218,3 +218,15 @@ func TestRequestDisableBRMCPBridgeAndReconnectGate(t *testing.T) {
 	}
 }
 
+
+func TestBRMCPSettingsReportTheBridgePort(t *testing.T) {
+	raw := json.RawMessage(`{"enabled": true}`)
+	t.Setenv("MCP_BRIDGE_PORT", "")
+	if got, err := DecodeBRMCPSettings(raw); err != nil || got.Port != "8891" {
+		t.Errorf("default port = %q, %v; want 8891", got.Port, err)
+	}
+	t.Setenv("MCP_BRIDGE_PORT", "18891")
+	if got, err := DecodeBRMCPSettings(raw); err != nil || got.Port != "18891" {
+		t.Errorf("configured port = %q, %v; want 18891", got.Port, err)
+	}
+}
