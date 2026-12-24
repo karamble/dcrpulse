@@ -125,15 +125,18 @@ start_dcrd() {
     # shellcheck disable=SC2086
     dcrd --appdata=/app-data/dcrd --tlscurve=P-521 "$@" ${DCRD_EXTRA_ARGS} ${TOR_ARGS} &
     CHILD_PID=$!
+    CHILD_STARTED=$(date +%s)
 }
 
 write_state() {
     spv="${1:-false}"
     pid="${CHILD_PID:-0}"
+    started=0
+    [ -n "${CHILD_PID}" ] && started="${CHILD_STARTED:-0}"
     tor_on=false
     [ -n "${CHILD_PID}" ] && [ -n "${TOR_ARGS}" ] && tor_on=true
     cat > "${STATE}.tmp" <<EOF
-{"pid":${pid:-0},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}","spv":${spv}}
+{"pid":${pid:-0},"started":${started},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}","spv":${spv}}
 EOF
     mv "${STATE}.tmp" "${STATE}"
 }

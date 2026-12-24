@@ -128,6 +128,7 @@ start_wallet() {
         --mixing \
         $TOR_ARGS &
     CHILD_PID=$!
+    CHILD_STARTED=$(date +%s)
 }
 
 stop_child() {
@@ -151,10 +152,12 @@ stop_child() {
 
 write_state() {
     pid="${CHILD_PID:-0}"
+    started=0
+    [ -n "${CHILD_PID}" ] && started="${CHILD_STARTED:-0}"
     tor_on=false
     [ -n "${CHILD_PID}" ] && [ -n "${TOR_ARGS}" ] && tor_on=true
     cat > "${STATE}.tmp" <<EOF
-{"running":"${RUNNING_NAME}","appdata":"${RUNNING_APPDATA}","pid":${pid:-0},"epoch":${1:-0},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}","chainRev":"${RUNNING_CHAIN_REV}"}
+{"running":"${RUNNING_NAME}","appdata":"${RUNNING_APPDATA}","pid":${pid:-0},"started":${started},"epoch":${1:-0},"tor":${tor_on},"torRev":"${RUNNING_TOR_REV}","chainRev":"${RUNNING_CHAIN_REV}"}
 EOF
     mv "${STATE}.tmp" "${STATE}"
 }
