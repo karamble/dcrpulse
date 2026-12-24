@@ -46,6 +46,8 @@ COPY --from=builder /go/bin/dcrctl /usr/local/bin/
 # Copy entrypoint script
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck
+ENV HEALTHCHECK_STATE=/app-data/dcrd/control-state.json HEALTHCHECK_PORT=9109 HEALTHCHECK_PROBE=tls
 
 RUN mkdir -p /app-data && chown 1000:1000 /app-data
 

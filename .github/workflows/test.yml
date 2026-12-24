@@ -88,3 +88,6 @@ jobs:
 
       - name: Test how the daemon wrappers stop their daemon
         run: sh tests/wrapper_stop_test.sh
+
+      - name: Test the healthcheck command of the daemon images
+        run: sh tests/healthcheck_test.sh

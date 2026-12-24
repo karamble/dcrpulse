@@ -28,5 +28,7 @@ RUN mkdir -p /dex/.dexc && chown 1000 /dex/.dexc
 COPY --from=gobuilder /root/dex/client/cmd/bisonw/bisonw ./
 COPY --from=gobuilder /root/dex/client/cmd/bwctl/bwctl ./
 COPY supervisor.sh /supervisor.sh
+COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck
+ENV HEALTHCHECK_STATE=/dex/.dexc/control-state.json HEALTHCHECK_PORT=5757 HEALTHCHECK_PROBE=tls
 USER 1000
 ENTRYPOINT ["/bin/sh", "/supervisor.sh"]

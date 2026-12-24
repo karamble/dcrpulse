@@ -33,6 +33,8 @@ COPY --from=builder /go/bin/dcrlncli /usr/local/bin/
 
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck
+ENV HEALTHCHECK_STATE=/app-data/dcrlnd/control-state.json HEALTHCHECK_PORT=10009 HEALTHCHECK_PROBE=tcp
 
 # Match the UID used by dcrwallet so the shared /app-data/dcrlnd directory
 # has consistent ownership across containers.
