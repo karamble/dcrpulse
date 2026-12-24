@@ -268,9 +268,15 @@ backup: ## Backup all app data
 	@echo "Creating backup of all app data..."
 	@mkdir -p backups
 	docker run --rm \
-		-v dcrpulse_app-data:/app-data \
-		-v $(PWD)/backups:/backup \
-		alpine tar czf /backup/app-data-backup-$$(date +%Y%m%d-%H%M%S).tar.gz -C /app-data .
+		-v dcrpulse_app-data:/v/app-data:ro \
+		-v dcrpulse_dcrlnd-data:/v/dcrlnd-data:ro \
+		-v dcrpulse_brclientd-data:/v/brclientd-data:ro \
+		-v dcrpulse_dcrdex-data:/v/dcrdex-data:ro \
+		-v dcrpulse_tor-data:/v/tor-data:ro \
+		-v dcrpulse_dashboard-data:/v/dashboard-data:ro \
+		-v $(CURDIR)/backups:/backup \
+		alpine tar czf /backup/app-data-backup-$$(date +%Y%m%d-%H%M%S).tar.gz -C /v \
+			app-data dcrlnd-data brclientd-data dcrdex-data tor-data dashboard-data
 	@echo "Backup created in backups/"
 
 backup-wallet: ## Backup wallet data only
@@ -313,10 +319,21 @@ restore: ## Restore all app data from backup (usage: make restore BACKUP=backups
 	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
 		docker compose down; \
 		docker run --rm \
-			-v dcrpulse_app-data:/app-data \
+			-v dcrpulse_app-data:/v/app-data \
+			-v dcrpulse_dcrlnd-data:/v/dcrlnd-data \
+			-v dcrpulse_brclientd-data:/v/brclientd-data \
+			-v dcrpulse_dcrdex-data:/v/dcrdex-data \
+			-v dcrpulse_tor-data:/v/tor-data \
+			-v dcrpulse_dashboard-data:/v/dashboard-data \
 			-v "$$(cd "$$(dirname "$$f")" && pwd)":/backup:ro \
 			-e ARCHIVE="/backup/$$(basename "$$f")" \
-			alpine sh -c 'rm -rf /app-data/* && tar xzf "$$ARCHIVE" -C /app-data'; \
+			alpine sh -c 'if tar -tzf "$$ARCHIVE" | grep -Eq "^(\./)?(app-data|dcrlnd-data|brclientd-data|dcrdex-data|tor-data|dashboard-data)(/|$$)"; then \
+				for d in app-data dcrlnd-data brclientd-data dcrdex-data tor-data dashboard-data; do \
+					find "/v/$$d" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; \
+				done && tar xzf "$$ARCHIVE" -C /v; \
+			else \
+				find /v/app-data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar xzf "$$ARCHIVE" -C /v/app-data; \
+			fi'; \
 		docker compose up -d; \
 		echo "Restored!"; \
 	fi

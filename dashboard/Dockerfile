@@ -57,8 +57,8 @@ RUN mkdir -p /app-data/dcrlnd /app-data/brclientd && chown -R 1000:1000 /app-dat
 # Switch to UID 1000 for Umbrel compatibility
 USER 1000
 
-# Expose port
-EXPOSE 8735
+# Default PORT is 8080 (packaging overlays like Umbrel/ZimaOS override PORT)
+EXPOSE 8080
 
 # Run the application
 CMD ["./dcrpulse"]

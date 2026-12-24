@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -830,8 +831,8 @@ func main() {
 	// The listener always binds every interface inside the container; which
 	// interface the port reaches on the host is Docker's decision, so compose
 	// hands the value over rather than the process trying to observe it.
-	if bind := strings.TrimSpace(os.Getenv("DASHBOARD_HOST_BIND")); bind != "" &&
-		bind != "127.0.0.1" && bind != "localhost" && bind != "::1" && !auth.Enabled() && !auth.Locked() {
+	if bind := strings.TrimSpace(os.Getenv("DASHBOARD_HOST_BIND")); isNonLoopbackHostBind(bind) &&
+		!auth.Enabled() && !auth.Locked() {
 		dcrpLog.Warnf("the dashboard is published on %s with no app password set; "+
 			"anyone who can reach this port can use the wallet API", bind)
 	}
@@ -1032,4 +1033,23 @@ func waitForWalletLoaded(ctx context.Context) bool {
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// isNonLoopbackHostBind reports whether any comma-separated bind address in
+// DASHBOARD_HOST_BIND exposes the dashboard outside loopback.
+func isNonLoopbackHostBind(bind string) bool {
+	for _, raw := range strings.Split(bind, ",") {
+		h := strings.TrimSpace(raw)
+		if h == "" {
+			continue
+		}
+		if h == "127.0.0.1" || strings.EqualFold(h, "localhost") || h == "::1" || h == "[::1]" {
+			continue
+		}
+		if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil && ip.IsLoopback() {
+			continue
+		}
+		return true
+	}
+	return false
 }
