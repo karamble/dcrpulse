@@ -96,6 +96,17 @@ build_tor_args() {
     fi
 }
 
+# A changed P2P port needs a listener of its own, and only on clearnet: the
+# proxy keeps listening off, and the onion service has its listener above.
+build_listen_args() {
+    LISTEN_ARGS=""
+    [ -z "${TOR_ARGS}" ] || return
+    case "${DCRD_P2P_PORT:-9108}" in
+        9108 | *[!0-9]*) return ;;
+    esac
+    LISTEN_ARGS="--listen=:${DCRD_P2P_PORT}"
+}
+
 stop_child() {
     [ -z "${CHILD_PID}" ] && return
     # Decrediton's stop: interrupt, interrupt again after two seconds, then wait
@@ -117,13 +128,14 @@ stop_child() {
 
 start_dcrd() {
     build_tor_args
+    build_listen_args
     if [ -n "${TOR_ARGS}" ]; then
         echo "Starting dcrd over Tor (${TOR_ARGS})"
     else
         echo "Starting dcrd on clearnet"
     fi
     # shellcheck disable=SC2086
-    dcrd --appdata=/app-data/dcrd --tlscurve=P-521 "$@" ${DCRD_EXTRA_ARGS} ${TOR_ARGS} &
+    dcrd --appdata=/app-data/dcrd --tlscurve=P-521 "$@" ${DCRD_EXTRA_ARGS} ${TOR_ARGS} ${LISTEN_ARGS} &
     CHILD_PID=$!
     CHILD_STARTED=$(date +%s)
 }

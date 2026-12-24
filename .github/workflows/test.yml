@@ -91,3 +91,6 @@ jobs:
 
       - name: Test the healthcheck command of the daemon images
         run: sh tests/healthcheck_test.sh
+
+      - name: Test the listener the dcrd wrapper asks for
+        run: sh tests/dcrd_listen_test.sh
