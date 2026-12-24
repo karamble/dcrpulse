@@ -21,7 +21,7 @@ services:
       - ${APP_DATA_DIR}/data/control:/host/control
 
   dcrd:
-    image: ghcr.io/karamble/dcrpulse-dcrd:2.1.7@sha256:3367f482ebe08673cb611b499c1c94f75cb1bbedeb335250812ca201429b86d2
+    image: ghcr.io/karamble/dcrpulse-dcrd:2.1.7@sha256:6e214f85157fa777f14d624ca34ccf1b91136893eefe8bb521a4c4f91e758ce9
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 5m
@@ -52,7 +52,7 @@ services:
         condition: service_completed_successfully
 
   dcrwallet:
-    image: ghcr.io/karamble/dcrpulse-dcrwallet:2.1.7@sha256:c0bf19a5ac5a0f278b2691912ff788187ec0dc09891a99a419d651bf243a0c7c
+    image: ghcr.io/karamble/dcrpulse-dcrwallet:2.1.7@sha256:5d2e6abaf492a54858fbc8427151eebcfcc1ff6196650ddc0f79476e86e36b84
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 1m
@@ -80,7 +80,7 @@ services:
       start_period: 120s
 
   dcrlnd:
-    image: ghcr.io/karamble/dcrpulse-dcrlnd:0.8.1@sha256:0398fac1c67c7685c4d9b9c5d0a6e86f347c1738de68ca4e82b9eb093f9287a4
+    image: ghcr.io/karamble/dcrpulse-dcrlnd:0.8.1@sha256:f314f0fd655792f0ba874658be1e7b6f6582b920fbc8cc4a64cf70da27fbd660
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 1m
@@ -108,7 +108,7 @@ services:
       start_period: 120s
 
   brclientd:
-    image: ghcr.io/karamble/dcrpulse-brclientd:0.3.0@sha256:f49687b4fa0137ead8fb40b7d91eba1d1a2392666ebccd059fcd7440b120e961
+    image: ghcr.io/karamble/dcrpulse-brclientd:0.3.0@sha256:9d398fabdc0caafe84d010611598cb516f3cbebb0a43f8f9e1b19a3b4d3500c8
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 1m
@@ -137,7 +137,7 @@ services:
         condition: service_started
 
   dcrdex:
-    image: ghcr.io/karamble/dcrpulse-dcrdex:1.0.6@sha256:0d1adb8ad06a19c336ab3c75e33a15bd7704d10bbcdb7d34de7e0835141803cf
+    image: ghcr.io/karamble/dcrpulse-dcrdex:1.0.6@sha256:52956f3039c575d4e50815440264293a12780b4800a8b0b3f7bfc967496cf997
     hostname: dcrdex
     user: "1000:1000"
     restart: on-failure
@@ -164,7 +164,7 @@ services:
         condition: service_started
 
   dashboard:
-    image: ghcr.io/karamble/dcrpulse-dashboard:2.0.0@sha256:594879a88bba067449e50b5a7142e2853900eeea99abdb14172089f6c0d6fb6a
+    image: ghcr.io/karamble/dcrpulse-dashboard:2.0.1@sha256:72ee79a811bf2ce0403d850d05b5805d772bd377c750c88d3e05a45c831f5cf1
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 90s
@@ -239,7 +239,7 @@ services:
         condition: service_started
 
   tor:
-    image: ghcr.io/karamble/dcrpulse-tor:0.4.9.11@sha256:0f9ac2133ad5b50b467f2a197574ecf5670bbf5deab00431fecce617766edc92
+    image: ghcr.io/karamble/dcrpulse-tor:0.4.9.11@sha256:7210ebbb8ce85db9dc2d2e0e489a66dc17760994148fa6fca8ec8ce161c3ce09
     user: "1000:1000"
     restart: on-failure
     environment:
@@ -261,7 +261,7 @@ services:
         condition: service_started
 
   widget:
-    image: ghcr.io/karamble/dcrpulse-widgetumbrel:2.0.0@sha256:5cb7d093f4cec1bec60fc8fb2f045b1e5b8d56f86b2ffba07362567bfb613652
+    image: ghcr.io/karamble/dcrpulse-widgetumbrel:2.0.1@sha256:b0eeb337a3b0aba36b8d47474879cbbd7c8855534d0d95a9b03493ec17582f61
     user: "1000:1000"
     restart: on-failure
     environment:
