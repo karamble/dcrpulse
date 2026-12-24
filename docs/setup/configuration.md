@@ -134,6 +134,18 @@ See [dcrd documentation](https://github.com/decred/dcrd/tree/master/docs).
 
 ---
 
+### `DCRD_P2P_PORT`
+**Description**: dcrd's P2P port. The node listens on it inside its container and it is published under the same number, because dcrd tells its peers the port it listens on.
+
+**Default**: `9108`
+
+**Example**: `DCRD_P2P_PORT=9208`
+
+**Notes**:
+- Through the Tor proxy dcrd does not listen on this port. The onion service always uses 9108.
+
+---
+
 ### `DCRD_VERSION`
 **Description**: dcrd version or branch to build from source. Used only when building locally (no image tag set).
 
@@ -261,7 +273,7 @@ The `BRCLIENTD_IMAGE_TAG` build/pull tag defaults to `latest`.
 ---
 
 ### `MCP_BRIDGE_HOST` / `MCP_BRIDGE_PORT`
-**Description**: Host interface and port the Bison Relay MCP bridge is published on, as `${MCP_BRIDGE_HOST:-127.0.0.1}:${MCP_BRIDGE_PORT:-8891}:8891`.
+**Description**: Host interface and port the Bison Relay MCP bridge is published on. The bridge listens on `MCP_BRIDGE_PORT` inside its container too.
 
 **Default**: `127.0.0.1` and `8891` - loopback only.
 
@@ -269,7 +281,7 @@ The `BRCLIENTD_IMAGE_TAG` build/pull tag defaults to `latest`.
 
 **Notes**:
 - Set `MCP_BRIDGE_HOST=0.0.0.0` to reach it from another device. Like the agents MCP it is plain HTTP behind a bearer token, so prefer an SSH tunnel or a reverse proxy.
-- This is only the host publish. The listener inside the container stays `0.0.0.0:8891`, set via `--mcp.mcplisten` in the supervisor, which overrides any `brclientd.conf` value.
+- The compose file hands `MCP_BRIDGE_PORT` to brclientd and to the dashboard. The supervisor sets the listener via `--mcp.mcplisten`, which overrides any `brclientd.conf` value, and the dashboard shows the port in its connect URL.
 
 ---
 
@@ -387,7 +399,7 @@ An unknown level or subsystem is reported at startup rather than ignored.
 ---
 
 ### `MCP_AGENTS_HOST` / `MCP_AGENTS_PORT`
-**Description**: Host interface and port the agents MCP server is published on, as `${MCP_AGENTS_HOST:-127.0.0.1}:${MCP_AGENTS_PORT:-8090}:8090`.
+**Description**: Host interface and port the agents MCP server is published on. The server listens on `MCP_AGENTS_PORT` inside the container too.
 
 **Default**: `127.0.0.1` and `8090` - loopback only.
 
@@ -395,7 +407,7 @@ An unknown level or subsystem is reported at startup rather than ignored.
 
 **Notes**:
 - Set `MCP_AGENTS_HOST=0.0.0.0` to let an AI agent on another LAN device reach it. The bearer token is the access gate and it crosses the LAN as plain HTTP, so prefer an SSH tunnel or a reverse proxy.
-- This is only the host publish. Inside the container the listener binds on `MCP_BIND=0.0.0.0`, set in `docker-compose.yml`, and on port 8090, which is the `MCP_PORT` default compiled into the dashboard rather than a value the compose file sets.
+- Inside the container the listener binds on `MCP_BIND=0.0.0.0` and on `MCP_PORT`, which the compose file sets from `MCP_AGENTS_PORT`. The dashboard shows that port in its connect URL.
 
 ---
 

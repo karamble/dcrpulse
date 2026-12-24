@@ -56,12 +56,13 @@ service:
 | `MCP_PORT` | `8090` | Listener port. |
 
 The agent server ships off. The bundled `docker-compose.yml` sets
-`MCP_ENABLE=${MCP_ENABLE:-false}` and `MCP_BIND=0.0.0.0` on the dashboard container,
-and publishes the port to the host loopback only:
+`MCP_ENABLE=${MCP_ENABLE:-false}`, `MCP_BIND=0.0.0.0` and
+`MCP_PORT=${MCP_AGENTS_PORT:-8090}` on the dashboard container, and publishes that
+port to the host loopback only:
 
 ```yaml
 ports:
-  - "${MCP_AGENTS_HOST:-127.0.0.1}:${MCP_AGENTS_PORT:-8090}:8090"
+  - "${MCP_AGENTS_HOST:-127.0.0.1}:${MCP_AGENTS_PORT:-8090}:${MCP_AGENTS_PORT:-8090}"
 ```
 
 Turning it on under Settings -> MCP is the normal path, and that choice is
