@@ -75,7 +75,8 @@ func DcrdexClient() (*bisonw.Client, error) {
 	if dcrdexClient != nil {
 		return dcrdexClient, nil
 	}
-	if DcrdexCfg.Host == "" || DcrdexCfg.Port == "" {
+	// No cert path: no wallet is open, so no bisonw runs.
+	if DcrdexCfg.Host == "" || DcrdexCfg.Port == "" || DcrdexCfg.CertPath == "" {
 		return nil, ErrDcrdexNotConfigured
 	}
 	c, err := bisonw.New(bisonw.Config{

@@ -127,6 +127,9 @@ func TestCountDexOrdersWithoutADex(t *testing.T) {
 	stopped := live
 	stopped.Port = closedPort
 
+	closed := live
+	closed.CertPath = ""
+
 	for _, tc := range []struct {
 		name string
 		cfg  rpc.DcrdexConfig
@@ -134,6 +137,7 @@ func TestCountDexOrdersWithoutADex(t *testing.T) {
 		{"not configured", rpc.DcrdexConfig{}},
 		{"never ran for this wallet", noCert},
 		{"not running", stopped},
+		{"no wallet open", closed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useDcrdex(t, tc.cfg)
