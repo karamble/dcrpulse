@@ -179,12 +179,13 @@ services:
       - dcrpulse
     stop_grace_period: 1m
     environment:
+      MCP_BRIDGE_PORT: "8751"
       TOR_PROXY_IP: tor
       TOR_PROXY_PORT: "9050"
     ports:
       # The Bison Relay MCP bridge. It binds only while the bridge is enabled
       # in Bison Relay > Settings > MCP.
-      - target: 8891
+      - target: 8751
         published: "8751"
         protocol: tcp
     volumes:
@@ -274,7 +275,8 @@ services:
       # No MCP listener binds until it is switched on in Settings > MCP.
       MCP_ENABLE: "false"
       MCP_BIND: 0.0.0.0
-      MCP_PORT: "8090"
+      MCP_PORT: "8750"
+      MCP_BRIDGE_PORT: "8751"
       TOR_PROXY_IP: tor
       TOR_PROXY_PORT: "9050"
       TOR_CONTROL_PORT: "9051"
@@ -298,7 +300,7 @@ services:
       - target: 8735
         published: "8735"
         protocol: tcp
-      - target: 8090
+      - target: 8750
         published: "8750"
         protocol: tcp
     x-casaos:

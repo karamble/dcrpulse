@@ -115,8 +115,9 @@ services:
     ports:
       # The Bison Relay MCP bridge. It binds only while the bridge is
       # enabled in Settings > Bison Relay.
-      - "${APP_DCRPULSE_MCP_BRIDGE_PORT}:8891"
+      - "${APP_DCRPULSE_MCP_BRIDGE_PORT}:${APP_DCRPULSE_MCP_BRIDGE_PORT}"
     environment:
+      MCP_BRIDGE_PORT: ${APP_DCRPULSE_MCP_BRIDGE_PORT}
       TOR_PROXY_IP: tor
       TOR_PROXY_PORT: 9050
     volumes:
@@ -180,14 +181,15 @@ services:
       # The agents MCP server, beside the app proxy: MCP clients present a
       # bearer token, not an Umbrel session. No listener binds until the
       # server is switched on in Settings > MCP.
-      - "${APP_DCRPULSE_MCP_AGENTS_PORT}:8090"
+      - "${APP_DCRPULSE_MCP_AGENTS_PORT}:${APP_DCRPULSE_MCP_AGENTS_PORT}"
     environment:
       PORT: 8735
       DCRPULSE_LOG_LEVEL: ${DCRPULSE_LOG_LEVEL:-info}
       MCP_ENABLE: "false"
       # Reaches the published port above; the dashboard defaults to loopback.
       MCP_BIND: 0.0.0.0
-      MCP_PORT: 8090
+      MCP_PORT: ${APP_DCRPULSE_MCP_AGENTS_PORT}
+      MCP_BRIDGE_PORT: ${APP_DCRPULSE_MCP_BRIDGE_PORT}
       TOR_PROXY_IP: tor
       TOR_PROXY_PORT: 9050
       TOR_CONTROL_PORT: 9051
