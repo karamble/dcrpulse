@@ -81,7 +81,24 @@ describe('DexAccountPanel bond asset switching', () => {
     expect(setDexBondOptions).toHaveBeenCalledWith('dex.example:7232', {
       targetTier: 1,
       bondAssetID: 0,
-      maxBondedDcr: 0,
+      maxBondedDcr: undefined,
+      penaltyComps: undefined,
+    });
+  });
+
+  it('leaves the maximum out when the Max bonded field is emptied', async () => {
+    render(<DexAccountPanel host="dex.example:7232" />);
+
+    const maxInput = (await screen.findByPlaceholderText('default')) as HTMLInputElement;
+    expect(maxInput.value).toBe('10');
+    fireEvent.change(maxInput, { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save bond options' }));
+    await waitFor(() => expect(setDexBondOptions).toHaveBeenCalled());
+    expect(setDexBondOptions).toHaveBeenCalledWith('dex.example:7232', {
+      targetTier: 1,
+      bondAssetID: 42,
+      maxBondedDcr: undefined,
       penaltyComps: undefined,
     });
   });

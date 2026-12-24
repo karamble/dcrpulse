@@ -169,17 +169,12 @@ export const DexAccountPanel = ({ host }: { host: string }) => {
     setBusy(true);
     setActionErr(null);
     try {
-      const switchedAsset = !!acct && bondAssetID !== acct.bondAssetID;
       const trimmedMax = maxBonded.trim();
       await setDexBondOptions(host, {
         targetTier: autoRenew ? Math.max(1, targetTier) : 0,
         bondAssetID,
-        maxBondedDcr:
-          trimmedMax === ''
-            ? switchedAsset || (acct && acct.maxBondedDcr > 0)
-              ? 0
-              : undefined
-            : Math.max(0, parseFloat(trimmedMax) || 0),
+        // Left out, bisonw falls back to its default for the tier and asset.
+        maxBondedDcr: trimmedMax === '' ? undefined : Math.max(0, parseFloat(trimmedMax) || 0),
         penaltyComps: penaltyComps.trim() === '' ? undefined : Math.max(0, parseInt(penaltyComps, 10) || 0),
       });
       refresh();
