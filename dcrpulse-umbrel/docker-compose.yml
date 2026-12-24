@@ -42,10 +42,8 @@ services:
       --rpccert=/app-data/dcrd/rpc.cert
       --rpckey=/app-data/dcrd/rpc.key
     healthcheck:
-      # A bare TLS handshake proves the RPC is serving. It needs no credentials
-      # and, unlike an HTTP or plain-TCP probe, dcrd logs nothing for it.
-      test: ["CMD", "sh", "-c", "grep -q '.spv.:true' /app-data/dcrd/control-state.json 2>/dev/null && exit 0; echo | timeout 5 openssl s_client -connect 127.0.0.1:9109 -quiet -verify_quiet >/dev/null 2>&1 && exit 0; tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters' && exit 0; exit 1"]
-      interval: 30s
+      test: ["CMD", "healthcheck"]
+      interval: 10s
       timeout: 10s
       retries: 5
       start_period: 120s
@@ -75,9 +73,9 @@ services:
       dcrd:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrwallet/control/state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
       start_period: 120s
 
@@ -103,11 +101,9 @@ services:
       dcrwallet:
         condition: service_healthy
     healthcheck:
-      # The supervisor rewrites its state every few seconds, also while no wallet
-      # or Lightning is set up and dcrlnd is deliberately not running.
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrlnd/control-state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
       start_period: 120s
 
@@ -127,6 +123,12 @@ services:
       - ${APP_DATA_DIR}/data/brclientd:/app-data/brclientd
       - ${APP_DATA_DIR}/data/dcrlnd:/app-data/dcrlnd:ro
       - ${APP_DATA_DIR}/data/control:/app-data/control:ro
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -148,6 +150,12 @@ services:
       - ${APP_DATA_DIR}/data/dcrdex:/dex/.dexc
       - ${APP_DATA_DIR}/data/dcrd:/app-data/dcrd:ro
       - ${APP_DATA_DIR}/data/control:/app-data/control:ro
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -206,6 +214,12 @@ services:
       DCRDEX_RPC_USER: ${APP_SEED}
       DCRDEX_RPC_PASS: ${APP_SEED}
       DCRDEX_WS_PORT: 5758
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8735/"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -230,6 +244,12 @@ services:
       HOME: /tmp
     volumes:
       - ${APP_DATA_DIR}/data/tor:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9050"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully

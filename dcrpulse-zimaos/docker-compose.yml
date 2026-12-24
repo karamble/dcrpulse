@@ -79,10 +79,8 @@ services:
         target: /secrets
         read_only: true
     healthcheck:
-      # A bare TLS handshake proves the RPC is serving; in SPV mode dcrd is
-      # deliberately not running, which is healthy too.
-      test: ["CMD", "sh", "-c", "grep -q '.spv.:true' /app-data/dcrd/control-state.json 2>/dev/null && exit 0; echo | timeout 5 openssl s_client -connect 127.0.0.1:9109 -quiet -verify_quiet >/dev/null 2>&1 && exit 0; tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters' && exit 0; exit 1"]
-      interval: 30s
+      test: ["CMD", "healthcheck"]
+      interval: 10s
       timeout: 10s
       retries: 5
       start_period: 120s
@@ -123,10 +121,9 @@ services:
         target: /secrets
         read_only: true
     healthcheck:
-      # The supervisor rewrites its state file every few seconds.
-      test: ["CMD", "sh", "-c", "find /app-data/dcrwallet/control/state.json -mmin -1 | grep -q ."]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
       start_period: 120s
     depends_on:
@@ -163,11 +160,9 @@ services:
         target: /app-data/tor
         read_only: true
     healthcheck:
-      # The supervisor rewrites its state file every few seconds, also while
-      # no wallet or Lightning is set up and dcrlnd is deliberately not running.
-      test: ["CMD", "sh", "-c", "find /app-data/dcrlnd/control-state.json -mmin -1 | grep -q ."]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
       start_period: 120s
     depends_on:
@@ -204,6 +199,12 @@ services:
         source: /DATA/AppData/$AppID/control
         target: /app-data/control
         read_only: true
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -241,6 +242,12 @@ services:
         source: /DATA/AppData/$AppID/secrets
         target: /secrets
         read_only: true
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -332,6 +339,12 @@ services:
         source: /DATA/AppData/$AppID/secrets
         target: /secrets
         read_only: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8735/"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully
@@ -360,6 +373,12 @@ services:
       - type: bind
         source: /DATA/AppData/$AppID/tor
         target: /data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9050"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     depends_on:
       init:
         condition: service_completed_successfully

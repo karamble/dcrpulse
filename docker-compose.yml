@@ -27,16 +27,8 @@ services:
     networks:
       - decred-network
     healthcheck:
-      # Healthy when the RPC answers, OR when the node is busy running a one-time
-      # database upgrade/reindex at startup (RPC is not up yet during that, but the
-      # node is working, not broken). The upgrade markers are read from dcrd's own
-      # log. This lets the stack come up during an upgrade so the dashboard can show
-      # "database upgrade in progress" instead of depends_on aborting it.
-      # In SPV mode dcrd is deliberately not running, which is healthy too.
-      # A bare TLS handshake proves the RPC is serving. It needs no credentials
-      # and, unlike an HTTP or plain-TCP probe, dcrd logs nothing for it.
-      test: ["CMD", "sh", "-c", "grep -q '.spv.:true' /app-data/dcrd/control-state.json 2>/dev/null && exit 0; echo | timeout 5 openssl s_client -connect 127.0.0.1:9109 -quiet -verify_quiet >/dev/null 2>&1 && exit 0; tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters' && exit 0; exit 1"]
-      interval: 30s
+      test: ["CMD", "healthcheck"]
+      interval: 10s
       timeout: 10s
       retries: 5
       start_period: 120s
@@ -78,10 +70,10 @@ services:
     networks:
       - decred-network
     healthcheck:
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrwallet/control/state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
-      retries: 3
+      timeout: 10s
+      retries: 5
       start_period: 30s
     deploy:
       resources:
@@ -116,12 +108,10 @@ services:
     networks:
       - decred-network
     healthcheck:
-      # The supervisor rewrites its state every few seconds, also while no wallet
-      # or Lightning is set up and dcrlnd is deliberately not running.
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrlnd/control-state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
-      retries: 3
+      timeout: 10s
+      retries: 5
       start_period: 30s
     deploy:
       resources:
@@ -148,6 +138,12 @@ services:
       - ${DCRLND_DATA_DIR:-dcrlnd-data}:/app-data/dcrlnd:ro
       - ${BRCLIENTD_DATA_DIR:-brclientd-data}:/app-data/brclientd
       - ./brclientd/supervisor.sh:/supervisor.sh:ro
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     depends_on:
       dcrlnd:
         condition: service_started
@@ -181,6 +177,12 @@ services:
       - ${DCRDEX_DATA_DIR:-dcrdex-data}:/dex/.dexc
       - ${APP_DATA_DIR:-app-data}:/app-data:ro
       - ./dcrdex/supervisor.sh:/supervisor.sh:ro
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     depends_on:
       dcrwallet:
         condition: service_started
@@ -244,6 +246,12 @@ services:
       - MCP_ENABLE=${MCP_ENABLE:-false}
       - MCP_BIND=0.0.0.0
       - MCP_AGENT_OUTBOX_DIR=/agent-outbox
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     depends_on:
       dcrd:
         condition: service_healthy
@@ -280,6 +288,12 @@ services:
     volumes:
       - ${TOR_DATA_DIR:-tor-data}:/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9050"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     depends_on:
       dcrd:
         condition: service_started
