@@ -21,6 +21,7 @@
 {% do dcrd.set_grace_period(60) %}
 {% do dcrd.healthcheck.set_custom_test("healthcheck") %}
 {% do dcrd.environment.add_env("DCRD_EXTRA_ARGS", "--txindex" if values.decred.txindex_enabled else "") %}
+{% do dcrd.environment.add_env("DCRD_P2P_PORT", values.network.p2p_port.port_number) %}
 {% do dcrd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dcrd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {% do dcrd.set_command([
@@ -30,7 +31,7 @@
   "--rpccert=%s" | format(values.consts.dcrd_rpc_cert),
   "--rpckey=%s" | format(values.consts.dcrd_rpc_key),
 ]) %}
-{% do dcrd.add_port(values.network.p2p_port, {"container_port": values.consts.dcrd_p2p_port}) %}
+{% do dcrd.add_port(values.network.p2p_port) %}
 {% do dcrd.add_storage(values.consts.dcrd_dir, values.storage.dcrd) %}
 {% do dcrd.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
 {% do dcrd.add_storage(values.consts.tor_dir, dict(values.storage.tor, read_only=true)) %}
@@ -77,10 +78,11 @@
 {% do brclientd.set_grace_period(60) %}
 {% do brclientd.healthcheck.set_custom_test("healthcheck") %}
 {% do brclientd.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
+{% do brclientd.environment.add_env("MCP_BRIDGE_PORT", values.network.mcp_bridge_port.port_number) %}
 {% do brclientd.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do brclientd.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {# Nothing listens on this port until the bridge is enabled in the dashboard. #}
-{% do brclientd.add_port(values.network.mcp_bridge_port, {"container_port": values.consts.mcp_bridge_port}) %}
+{% do brclientd.add_port(values.network.mcp_bridge_port) %}
 {% do brclientd.add_storage(values.consts.brclientd_dir, values.storage.brclientd) %}
 {% do brclientd.add_storage(values.consts.dcrlnd_dir, dict(values.storage.dcrlnd, read_only=true)) %}
 {% do brclientd.add_storage(values.consts.control_dir, dict(values.storage.control, read_only=true)) %}
@@ -105,13 +107,13 @@
 {% do dashboard.add_network(dcrpulse_net) %}
 {% do dashboard.set_user(values.consts.run_as_user, values.consts.run_as_group) %}
 {% do dashboard.set_grace_period(60) %}
-{% do dashboard.healthcheck.set_test("wget", {"port": values.consts.dashboard_port, "path": "/"}) %}
+{% do dashboard.healthcheck.set_test("wget", {"port": values.network.web_port.port_number, "path": "/"}) %}
 {% do dashboard.depends.add_dependency(values.consts.dcrd_container_name, "service_healthy") %}
 {% do dashboard.depends.add_dependency(values.consts.dcrwallet_container_name, "service_healthy") %}
 {% do dashboard.depends.add_dependency(values.consts.dcrlnd_container_name, "service_started") %}
 {% do dashboard.depends.add_dependency(values.consts.brclientd_container_name, "service_started") %}
 {% do dashboard.depends.add_dependency(values.consts.dcrdex_container_name, "service_started") %}
-{% do dashboard.environment.add_env("PORT", values.consts.dashboard_port) %}
+{% do dashboard.environment.add_env("PORT", values.network.web_port.port_number) %}
 {% if values.network.web_port.bind_mode == "published" %}
   {% do dashboard.environment.add_env("DASHBOARD_HOST_BIND", values.network.web_port.host_ips | join(",") if values.network.web_port.host_ips else "0.0.0.0") %}
 {% endif %}
@@ -120,7 +122,8 @@
 {% endif %}
 {% do dashboard.environment.add_env("MCP_ENABLE", "false") %}
 {% do dashboard.environment.add_env("MCP_BIND", "0.0.0.0") %}
-{% do dashboard.environment.add_env("MCP_PORT", values.consts.mcp_agents_port) %}
+{% do dashboard.environment.add_env("MCP_PORT", values.network.mcp_agents_port.port_number) %}
+{% do dashboard.environment.add_env("MCP_BRIDGE_PORT", values.network.mcp_bridge_port.port_number) %}
 {% do dashboard.environment.add_env("TOR_PROXY_IP", values.consts.tor_container_name) %}
 {% do dashboard.environment.add_env("TOR_PROXY_PORT", values.consts.tor_proxy_port) %}
 {% do dashboard.environment.add_env("TOR_CONTROL_PORT", values.consts.tor_control_port) %}
@@ -147,9 +150,9 @@
 {% do dashboard.environment.add_env("DCRDEX_RPC_PASS", values.decred.rpc_password) %}
 {% do dashboard.environment.add_env("DCRDEX_WS_PORT", values.consts.dcrdex_ws_port) %}
 {% do dashboard.environment.add_user_envs(values.decred.additional_envs) %}
-{% do dashboard.add_port(values.network.web_port, {"container_port": values.consts.dashboard_port}) %}
+{% do dashboard.add_port(values.network.web_port) %}
 {# Nothing listens on this port until MCP is enabled in the dashboard. #}
-{% do dashboard.add_port(values.network.mcp_agents_port, {"container_port": values.consts.mcp_agents_port}) %}
+{% do dashboard.add_port(values.network.mcp_agents_port) %}
 {% do dashboard.add_storage(values.consts.dashboard_data_dir, values.storage.dashboard) %}
 {% do dashboard.add_storage(values.consts.dcrd_dir, dict(values.storage.dcrd, read_only=true)) %}
 {% do dashboard.add_storage(values.consts.dcrwallet_dir, values.storage.dcrwallet) %}

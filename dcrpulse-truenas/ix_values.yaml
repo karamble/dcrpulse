@@ -38,8 +38,6 @@ consts:
   run_as_group: 1000
 
 
-  dashboard_port: 8080
-  dcrd_p2p_port: 9108
   dcrd_rpc_port: 9109
   dcrwallet_rpc_port: 9110
   dcrwallet_grpc_port: 9111
@@ -50,8 +48,6 @@ consts:
   dcrdex_ws_port: 5758
   tor_proxy_port: 9050
   tor_control_port: 9051
-  mcp_agents_port: 8090
-  mcp_bridge_port: 8891
 
   dcrd_dir: /app-data/dcrd
   dcrwallet_dir: /app-data/dcrwallet

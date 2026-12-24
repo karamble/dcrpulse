@@ -67,6 +67,8 @@ The TrueNAS UI exposes:
 - **Agents MCP port** (default `30691`) and **Bison Relay MCP bridge port** (default `30692`).
   Neither is published by default: set the port to published in the app's form and
   switch MCP on in the dashboard.
+- Each of the four services listens inside its container on the port set in the form,
+  so the dashboard shows the ports clients connect to.
 - **Storage** - eight datasets (dcrd, dcrwallet, control, dcrlnd, brclientd, dcrdex,
   dashboard, tor), each selectable as an automatically created ixVolume or an existing
   host path, plus the catalog's additional storage list.

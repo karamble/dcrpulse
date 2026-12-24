@@ -208,7 +208,6 @@ questions:
           description: |
             The port for the dashboard's MCP server for AI agents. Nothing listens on it
             until the server is switched on in the dashboard under Settings > MCP.
-            Clients connect to the port set here, not the internal one the dashboard shows.</br>
             The port is not published by default. Publish it here to use MCP.
           schema:
             type: dict
@@ -260,7 +259,6 @@ questions:
           description: |
             The port for the Bison Relay MCP bridge. Nothing listens on it until the bridge
             is switched on in the dashboard under Bison Relay > Settings > MCP.
-            Clients connect to the port set here, not the internal one the dashboard shows.</br>
             The port is not published by default. Publish it here to use MCP.
           schema:
             type: dict
