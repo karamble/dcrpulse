@@ -133,7 +133,7 @@ questions:
                 label: Port Number
                 schema:
                   type: int
-                  default: 30689
+                  default: 30693
                   min: 1
                   max: 65535
                   required: true
@@ -235,7 +235,7 @@ questions:
                 label: Port Number
                 schema:
                   type: int
-                  default: 30691
+                  default: 30694
                   min: 1
                   max: 65535
                   required: true
@@ -286,7 +286,7 @@ questions:
                 label: Port Number
                 schema:
                   type: int
-                  default: 30692
+                  default: 30696
                   min: 1
                   max: 65535
                   required: true
