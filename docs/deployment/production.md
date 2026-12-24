@@ -220,12 +220,10 @@ services:
     mem_limit: 1g
     cpus: 1.0
     healthcheck:
-      # Healthy while dcrwallet keeps its control state file fresh, the same
-      # probe the standard docker-compose.yml uses.
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrwallet/control/state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
+      test: ["CMD", "healthcheck"]
       interval: 10s
-      timeout: 5s
-      retries: 3
+      timeout: 10s
+      retries: 5
       start_period: 30s
     logging:
       driver: "json-file"

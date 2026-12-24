@@ -795,11 +795,11 @@ dcrd's blockchain is the largest consumer of disk (the mainnet chain is about 30
 ```
 
 **Health Checks**:
-- dcrd: RPC `getinfo` answers, OR the log shows a one-time database
-  upgrade/reindex in progress (so the stack can come up during an upgrade)
-- dcrwallet: a freshly written control state file (supervisor heartbeat)
-- dashboard, dcrlnd, brclientd, dcrdex, tor: no compose-level healthcheck; the
-  dashboard exposes `/api/health` for external probes
+- dcrd, dcrwallet, dcrlnd, dcrdex, brclientd: the `healthcheck` command of the
+  image. It passes while the wrapper keeps its state file fresh and the daemon
+  is not running on purpose, answers on its port, or has been up for 30 seconds
+- tor: a connect to the SOCKS port
+- dashboard: a request to the web port; `/api/health` is there for external probes
 
 ---
 
@@ -985,11 +985,9 @@ their data directories; some are surfaced in the UI (wallet logs, mixer events)
 
 **dashboard**: `/api/health` endpoint
 
-**dcrd**: RPC `getinfo` (also used by the compose healthcheck)
+**Daemons**: the `healthcheck` command of each daemon image (compose healthcheck)
 
-**dcrwallet**: supervisor state-file heartbeat (compose healthcheck)
-
-**Docker**: Built-in healthcheck commands where defined
+**Docker**: every container has a compose healthcheck
 
 ---
 

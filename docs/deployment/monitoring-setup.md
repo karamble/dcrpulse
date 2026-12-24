@@ -44,28 +44,19 @@ Already configured in `docker-compose.yml`:
 services:
   dcrd:
     healthcheck:
-      # A bare TLS handshake proves the RPC is serving. It needs no credentials
-      # and, unlike an HTTP or plain-TCP probe, dcrd logs nothing for it.
-      test: ["CMD", "sh", "-c", "echo | timeout 5 openssl s_client -connect 127.0.0.1:9109 -quiet -verify_quiet >/dev/null 2>&1 && exit 0; tail -n 80 /app-data/dcrd/logs/*/dcrd.log 2>/dev/null | grep -qiE 'upgrading database|upgrading utxo|upgrading spend journal|migrating database|migrating utxo|migrating versioning|reindexing|creating and storing gcs filters' && exit 0; exit 1"]
-      interval: 30s
+      test: ["CMD", "healthcheck"]
+      interval: 10s
       timeout: 10s
       retries: 5
       start_period: 120s
       start_interval: 10s
-
-  dcrwallet:
-    healthcheck:
-      # Healthy while dcrwallet keeps its control state file fresh.
-      test: ["CMD", "sh", "-c", "S=/app-data/dcrwallet/control/state.json; [ -f \"$$S\" ] && [ $$(( $$(date +%s) - $$(stat -c %Y \"$$S\") )) -lt 60 ]"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
 ```
 
-`dcrd` and `dcrwallet` are the only services with a healthcheck. `dcrlnd`,
-`brclientd`, `dcrdex`, `dashboard` and `tor` report a plain `Up` with no health
-state.
+Every service has a healthcheck. The five daemons call the `healthcheck`
+command of their image: it passes while a daemon is not running on purpose
+(SPV mode, no wallet, Lightning not set up), answers on its port or has been up
+for 30 seconds, and fails for a daemon that keeps exiting. Tor is checked by a
+connect to its SOCKS port and the dashboard by a request to its web port.
 
 **Check status**:
 ```bash
