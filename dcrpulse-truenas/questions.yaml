@@ -75,6 +75,7 @@ questions:
                   required: true
         - variable: additional_envs
           label: Additional Environment Variables
+          description: These variables are only set on the dashboard container.
           schema:
             type: list
             default: []
@@ -102,7 +103,10 @@ questions:
       attrs:
         - variable: web_port
           label: WebUI Port
-          description: The port for the Decred Pulse dashboard web interface.
+          description: |
+            The port for the Decred Pulse dashboard web interface.</br>
+            The dashboard asks for an app password when it is first opened. Until one is set,
+            anyone who can reach this port can use it.
           schema:
             type: dict
             attrs:
@@ -204,7 +208,8 @@ questions:
           description: |
             The port for the dashboard's MCP server for AI agents. Nothing listens on it
             until the server is switched on in the dashboard under Settings > MCP.
-            Clients connect to the port set here, not the internal one the dashboard shows.
+            Clients connect to the port set here, not the internal one the dashboard shows.</br>
+            The port is not published by default. Publish it here to use MCP.
           schema:
             type: dict
             attrs:
@@ -255,7 +260,8 @@ questions:
           description: |
             The port for the Bison Relay MCP bridge. Nothing listens on it until the bridge
             is switched on in the dashboard under Bison Relay > Settings > MCP.
-            Clients connect to the port set here, not the internal one the dashboard shows.
+            Clients connect to the port set here, not the internal one the dashboard shows.</br>
+            The port is not published by default. Publish it here to use MCP.
           schema:
             type: dict
             attrs:
@@ -412,7 +418,8 @@ questions:
           label: Node (dcrd) Storage
           description: |
             Stores the dcrd blockchain and the RPC certificates.</br>
-            This is the largest dataset, around 30GB. Use SSDs for reasonable sync performance.
+            This is the largest dataset, around 30GB. Use SSDs for reasonable sync performance.</br>
+            The initial blockchain sync takes several hours. Progress is visible on the dashboard.
           schema:
             type: dict
             attrs:

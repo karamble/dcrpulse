@@ -81,9 +81,10 @@ The TrueNAS UI exposes:
   the `dcrd` dataset for the RPC certificate and the `control` dataset for the settings
   the dashboard writes.
 - Every container has a health check. Tor is checked on its SOCKS port and the dashboard
-  over HTTP. The five daemons are checked through the state file their supervisor
-  rewrites every few seconds, because a daemon may be idle on purpose (no wallet yet,
-  SPV mode) and TrueNAS shows the app as deploying until every container is healthy.
+  over HTTP. The five daemons are checked by the `healthcheck` command of their image.
+  It passes while a daemon is idle on purpose (no wallet yet, SPV mode), answers on
+  its port or has been up for 30 seconds, and fails for a daemon that keeps exiting.
+  TrueNAS shows the app as deploying until every container is healthy.
 - The dashboard web port and the dcrd P2P port are published, the two MCP ports only
   when you publish them; all
   inter-service RPC stays on the app's internal Docker network.

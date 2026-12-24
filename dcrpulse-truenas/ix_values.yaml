@@ -37,8 +37,6 @@ consts:
   run_as_user: 1000
   run_as_group: 1000
 
-  gap_limit: 20
-  ln_testnet: false
 
   dashboard_port: 8080
   dcrd_p2p_port: 9108
@@ -66,11 +64,6 @@ consts:
   tor_dir: /app-data/tor
   tor_data_dir: /data
 
-  dcrd_state_file: /app-data/dcrd/control-state.json
-  dcrwallet_state_file: /app-data/dcrwallet/control/state.json
-  dcrlnd_state_file: /app-data/dcrlnd/control-state.json
-  brclientd_state_file: /app-data/brclientd/control-state.json
-  dcrdex_state_file: /dex/.dexc/control-state.json
 
   dcrd_rpc_cert: /app-data/dcrd/rpc.cert
   dcrd_rpc_key: /app-data/dcrd/rpc.key
