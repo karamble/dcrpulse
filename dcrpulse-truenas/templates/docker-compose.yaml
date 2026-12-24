@@ -154,7 +154,7 @@
 {# Nothing listens on this port until MCP is enabled in the dashboard. #}
 {% do dashboard.add_port(values.network.mcp_agents_port, {"container_port": values.consts.mcp_agents_port}) %}
 {% do dashboard.add_storage(values.consts.dashboard_data_dir, values.storage.dashboard) %}
-{% do dashboard.add_storage(values.consts.dcrd_dir, values.storage.dcrd) %}
+{% do dashboard.add_storage(values.consts.dcrd_dir, dict(values.storage.dcrd, read_only=true)) %}
 {% do dashboard.add_storage(values.consts.dcrwallet_dir, values.storage.dcrwallet) %}
 {% do dashboard.add_storage(values.consts.control_dir, values.storage.control) %}
 {% do dashboard.add_storage(values.consts.dcrlnd_dir, values.storage.dcrlnd) %}
