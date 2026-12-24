@@ -5,7 +5,7 @@ storage:
 name: Decred Pulse
 tagline: Full Decred node and wallet with Lightning, DCRDEX, Bison Relay, and a block explorer
 category: crypto
-version: "2.0.0"
+version: "2.0.1"
 port: 8735
 description: |-
   Decred Pulse is your whole Decred node, in one place.
@@ -53,7 +53,7 @@ backupIgnore:
   - data/dcrd/data
   - data/dcrd/logs
 releaseNotes: |-
-  v2.0.0 upgrades Decred Pulse from a node and block explorer to the full Decred stack, running dcrd and dcrwallet 2.1.7.
+  v2.0.1 upgrades Decred Pulse from a node and block explorer to the full Decred stack, running dcrd and dcrwallet 2.1.7.
 
   Your existing node and wallet data are preserved and adopted automatically - no resync and no re-import. The wallet you set up in v1 is a full seed wallet: with its private passphrase you can now send, stake and mix from it. Accounts you imported from an xpub stay watch-only.
 
