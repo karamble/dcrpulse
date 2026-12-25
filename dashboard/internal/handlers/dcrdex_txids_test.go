@@ -82,7 +82,7 @@ func resetDexTxIDCache(t *testing.T) {
 	clear := func() {
 		dexTxIDMu.Lock()
 		dexTxIDSet, dexUnminedTxs, dexTxIDAt = nil, nil, time.Time{}
-		dexTxIDHeight, dexTxIDClient = 0, nil
+		dexTxIDHeight, dexTxIDClient, dexTxIDGen = 0, nil, 0
 		dexTxIDMu.Unlock()
 	}
 	clear()
@@ -156,6 +156,36 @@ func TestDexTxIDCacheResetsOnClientSwap(t *testing.T) {
 	}
 	if len(set) != 1 {
 		t.Fatalf("swapped client set holds %d txids, want only the new wallet's 1", len(set))
+	}
+}
+
+// The wallet client object stays the same across a wallet switch, so the
+// wallet generation must drop the cache too.
+func TestDexTxIDCacheResetsOnWalletGeneration(t *testing.T) {
+	resetDexTxIDCache(t)
+	gen := uint64(1)
+	prevGen := dexTxIDWalletGen
+	dexTxIDWalletGen = func() uint64 { return gen }
+	t.Cleanup(func() { dexTxIDWalletGen = prevGen })
+
+	fake := &fakeWalletService{tip: 50, mined: map[int32][]*pb.TransactionDetails{5: {dexTx(1)}}}
+	rpc.WalletGrpcClient = fake
+	if _, _, err := dexAccountTxIDs(context.Background(), true); err != nil {
+		t.Fatalf("first wallet: %v", err)
+	}
+
+	gen = 2
+	fake.mined = map[int32][]*pb.TransactionDetails{6: {dexTx(9)}}
+	fake.starts = nil
+	set, _, err := dexAccountTxIDs(context.Background(), false)
+	if err != nil {
+		t.Fatalf("second wallet: %v", err)
+	}
+	if len(fake.starts) != 1 || fake.starts[0] != 0 {
+		t.Fatalf("after a wallet switch the scan started at %v, want a full scan [0]", fake.starts)
+	}
+	if len(set) != 1 {
+		t.Fatalf("set holds %d txids after a wallet switch, want only the new wallet's 1", len(set))
 	}
 }
 

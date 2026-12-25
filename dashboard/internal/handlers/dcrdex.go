@@ -2145,10 +2145,11 @@ var (
 	dexTxIDAt     time.Time
 	// dexTxIDHeight is the wallet tip as of the last scan; the next scan
 	// resumes just below it instead of walking the whole history again.
-	// dexTxIDClient is the client the cache was built against - a wallet
-	// switch swaps it, and the old wallet's txids must not scope the new one.
+	// dexTxIDClient and dexTxIDGen are the client and the wallet generation
+	// the cache was built against; the old wallet's txids must not scope the new one.
 	dexTxIDHeight int32
 	dexTxIDClient pb.WalletServiceClient
+	dexTxIDGen    uint64
 )
 
 const (
@@ -2158,6 +2159,9 @@ const (
 	dexTxIDReorgDepth = 3
 )
 
+// dexTxIDWalletGen is a seam the tests replace.
+var dexTxIDWalletGen = services.WalletGeneration
+
 // dexAccountTxIDs returns the txids in the dcrwallet "dex" account via
 // listtransactions (account-scoped). fresh forces a recompute (used on first-page
 // loads so new deposits appear); otherwise a cached set is reused across "Load
@@ -2165,9 +2169,9 @@ const (
 func dexAccountTxIDs(ctx context.Context, fresh bool) (map[string]struct{}, []DexWalletTx, error) {
 	dexTxIDMu.Lock()
 	defer dexTxIDMu.Unlock()
-	if rpc.WalletGrpcClient != dexTxIDClient {
+	if gen := dexTxIDWalletGen(); rpc.WalletGrpcClient != dexTxIDClient || gen != dexTxIDGen {
 		dexTxIDSet, dexUnminedTxs, dexTxIDAt, dexTxIDHeight = nil, nil, time.Time{}, 0
-		dexTxIDClient = rpc.WalletGrpcClient
+		dexTxIDClient, dexTxIDGen = rpc.WalletGrpcClient, gen
 	}
 	if !fresh && dexTxIDSet != nil && time.Since(dexTxIDAt) < dexTxIDTTL {
 		return dexTxIDSet, dexUnminedTxs, nil
