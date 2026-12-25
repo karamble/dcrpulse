@@ -11,12 +11,59 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/rpcclient/v8"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+)
+
+// swappableGrpcConn lets package-level gRPC service clients stay assigned once
+// while ReconnectWalletGrpc swaps the underlying ClientConn atomically.
+type swappableGrpcConn struct {
+	mu   sync.RWMutex
+	conn *grpc.ClientConn
+}
+
+func (s *swappableGrpcConn) swap(conn *grpc.ClientConn) *grpc.ClientConn {
+	s.mu.Lock()
+	old := s.conn
+	s.conn = conn
+	s.mu.Unlock()
+	return old
+}
+
+func (s *swappableGrpcConn) current() *grpc.ClientConn {
+	s.mu.RLock()
+	c := s.conn
+	s.mu.RUnlock()
+	return c
+}
+
+func (s *swappableGrpcConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	c := s.current()
+	if c == nil {
+		return status.Error(codes.Unavailable, "wallet gRPC client not connected")
+	}
+	return c.Invoke(ctx, method, args, reply, opts...)
+}
+
+func (s *swappableGrpcConn) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+	c := s.current()
+	if c == nil {
+		return nil, status.Error(codes.Unavailable, "wallet gRPC client not connected")
+	}
+	return c.NewStream(ctx, desc, method, opts...)
+}
+
+var (
+	walletGrpcSwap  swappableGrpcConn
+	walletGrpcCfgMu sync.RWMutex
+	walletGrpcWired bool
 )
 
 var (
@@ -112,7 +159,7 @@ func InitDcrdClient(config Config) error {
 		Endpoint:     "ws",
 		User:         config.RPCUser,
 		Pass:         config.RPCPassword,
-		HTTPPostMode: true,
+		HTTPPostMode: false,
 		DisableTLS:   config.RPCCert == "", // Disable TLS only if no cert provided
 		Certificates: certs,
 	}
@@ -122,10 +169,13 @@ func InitDcrdClient(config Config) error {
 		return fmt.Errorf("failed to create RPC client: %v", err)
 	}
 
-	// Test connection
-	ctx := context.Background()
+	// Test connection with a bounded timeout so startup never hangs.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	_, err = DcrdClient.GetBlockCount(ctx)
 	if err != nil {
+		DcrdClient.Shutdown()
+		DcrdClient = nil
 		return fmt.Errorf("failed to connect to dcrd: %v", err)
 	}
 
@@ -160,7 +210,7 @@ func InitWalletClient(config Config) error {
 		Endpoint:     "ws",
 		User:         config.RPCUser,
 		Pass:         config.RPCPassword,
-		HTTPPostMode: true,
+		HTTPPostMode: false,
 		DisableTLS:   config.RPCCert == "", // Disable TLS only if no cert provided
 		Certificates: certs,
 	}
@@ -170,8 +220,9 @@ func InitWalletClient(config Config) error {
 		return fmt.Errorf("failed to create wallet RPC client: %v", err)
 	}
 
-	// Test connection with getinfo
-	ctx := context.Background()
+	// Test connection with getinfo under a bounded timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	_, err = WalletClient.GetInfo(ctx)
 	if err != nil {
 		// Wallet might be locked or not initialized, but connection is OK
@@ -188,22 +239,47 @@ func InitWalletClient(config Config) error {
 
 // InitWalletGrpcClient initializes the dcrwallet gRPC client for streaming with mutual TLS
 func InitWalletGrpcClient(config GrpcConfig) error {
+	conn, err := dialWalletGrpcConn(config)
+	if err != nil {
+		return err
+	}
+
+	walletGrpcCfgMu.Lock()
 	WalletGrpcCfg = config
-	return dialWalletGrpc(config)
+	old := walletGrpcSwap.swap(conn)
+	if !walletGrpcWired {
+		WalletGrpcConn = conn
+		WalletGrpcClient = pb.NewWalletServiceClient(&walletGrpcSwap)
+		WalletLoaderClient = pb.NewWalletLoaderServiceClient(&walletGrpcSwap)
+		SeedServiceClient = pb.NewSeedServiceClient(&walletGrpcSwap)
+		DecodeMessageClient = pb.NewDecodeMessageServiceClient(&walletGrpcSwap)
+		AccountMixerClient = pb.NewAccountMixerServiceClient(&walletGrpcSwap)
+		TicketBuyerClient = pb.NewTicketBuyerServiceClient(&walletGrpcSwap)
+		VotingClient = pb.NewVotingServiceClient(&walletGrpcSwap)
+		MessageVerificationClient = pb.NewMessageVerificationServiceClient(&walletGrpcSwap)
+		walletGrpcWired = true
+	}
+	walletGrpcCfgMu.Unlock()
+
+	if old != nil {
+		_ = old.Close()
+	}
+
+	rpccLog.Info("dcrwallet gRPC clients initialized with mutual TLS authentication")
+	return nil
 }
 
-// dialWalletGrpc dials dcrwallet's gRPC server with mutual TLS and (re)assigns
-// every package-level client. Shared by InitWalletGrpcClient and
-// ReconnectWalletGrpc.
-func dialWalletGrpc(config GrpcConfig) error {
+// dialWalletGrpcConn dials dcrwallet's gRPC server with mutual TLS and returns
+// the new ClientConn without mutating package-level client variables.
+func dialWalletGrpcConn(config GrpcConfig) (*grpc.ClientConn, error) {
 	// Load the certificate as both CA (to verify server) and client cert (to present to server)
 	certPool := x509.NewCertPool()
 	certPEM, err := os.ReadFile(config.GrpcCert)
 	if err != nil {
-		return fmt.Errorf("failed to read certificate: %v", err)
+		return nil, fmt.Errorf("failed to read certificate: %v", err)
 	}
 	if !certPool.AppendCertsFromPEM(certPEM) {
-		return fmt.Errorf("failed to add certificate to pool")
+		return nil, fmt.Errorf("failed to add certificate to pool")
 	}
 
 	// Load the client certificate and key (same files used by dcrwallet)
@@ -212,7 +288,7 @@ func dialWalletGrpc(config GrpcConfig) error {
 	keyPath := strings.Replace(config.GrpcCert, ".cert", ".key", 1)
 	cert, err := tls.LoadX509KeyPair(config.GrpcCert, keyPath)
 	if err != nil {
-		return fmt.Errorf("failed to load client certificate/key pair: %v", err)
+		return nil, fmt.Errorf("failed to load client certificate/key pair: %v", err)
 	}
 
 	// Create TLS config with both client certificate and server CA
@@ -233,36 +309,32 @@ func dialWalletGrpc(config GrpcConfig) error {
 		grpc.WithTransportCredentials(creds),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create wallet gRPC connection: %v", err)
+		return nil, fmt.Errorf("failed to create wallet gRPC connection: %v", err)
 	}
-
-	WalletGrpcConn = conn
-	WalletGrpcClient = pb.NewWalletServiceClient(conn)
-	WalletLoaderClient = pb.NewWalletLoaderServiceClient(conn)
-	SeedServiceClient = pb.NewSeedServiceClient(conn)
-	DecodeMessageClient = pb.NewDecodeMessageServiceClient(conn)
-	AccountMixerClient = pb.NewAccountMixerServiceClient(conn)
-	TicketBuyerClient = pb.NewTicketBuyerServiceClient(conn)
-	VotingClient = pb.NewVotingServiceClient(conn)
-	MessageVerificationClient = pb.NewMessageVerificationServiceClient(conn)
-
-	rpccLog.Info("dcrwallet gRPC clients initialized with mutual TLS authentication")
-	return nil
+	return conn, nil
 }
 
 // ReconnectWalletGrpc tears down the existing gRPC connection and re-dials.
 // Required after dcrwallet is relaunched against a different wallet: the prior
 // ClientConn points at a process that has exited, so its streams are dead and
-// the loader client must be re-pointed. Must only be called while the RpcSync
-// supervisor is paused (no concurrent gRPC calls in flight).
+// the loader client must be re-pointed. Package-level clients delegate through
+// walletGrpcSwap so concurrent readers never race the reconnect.
 func ReconnectWalletGrpc() error {
-	if WalletGrpcCfg.GrpcCert == "" {
+	walletGrpcCfgMu.RLock()
+	cfg := WalletGrpcCfg
+	walletGrpcCfgMu.RUnlock()
+	if cfg.GrpcCert == "" {
 		return fmt.Errorf("wallet gRPC not configured")
 	}
-	if WalletGrpcConn != nil {
-		WalletGrpcConn.Close()
+	conn, err := dialWalletGrpcConn(cfg)
+	if err != nil {
+		return err
 	}
-	return dialWalletGrpc(WalletGrpcCfg)
+	if old := walletGrpcSwap.swap(conn); old != nil {
+		_ = old.Close()
+	}
+	rpccLog.Info("dcrwallet gRPC connection swapped with mutual TLS authentication")
+	return nil
 }
 
 // WaitForWalletDaemon blocks until the dcrwallet daemon answers a WalletExists

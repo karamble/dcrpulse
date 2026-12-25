@@ -23,7 +23,7 @@ func currentWalletLogPath() string {
 	if name == "" {
 		name = config.DefaultWalletName
 	}
-	return filepath.Join(config.ResolveWalletAppdata(name), "logs", "mainnet", "dcrwallet.log")
+	return filepath.Join(config.ResolveWalletAppdata(name), "logs", cachedNetworkName(), "dcrwallet.log")
 }
 
 // walletLogFilter selects mixer-relevant log entries we want surfaced to the
@@ -39,7 +39,24 @@ var walletLogFilter = regexp.MustCompile(
 // the mixer event ring buffer. Idempotent — safe to call once at process
 // start. Survives wallet container restarts and log rotation.
 func StartWalletLogTail() {
-	go tailWalletLog()
+	go func() {
+		for {
+			panicked := false
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						panicked = true
+						wlltLog.Errorf("Wallet log tailer panicked: %v", r)
+					}
+				}()
+				tailWalletLog()
+			}()
+			if !panicked {
+				return
+			}
+			time.Sleep(5 * time.Second)
+		}
+	}()
 }
 
 func tailWalletLog() {
@@ -66,7 +83,13 @@ func tailWalletLog() {
 				continue
 			}
 			// Skip historical content on first open — we only want NEW lines.
-			info, _ := f.Stat()
+			info, err := f.Stat()
+			if err != nil {
+				_ = f.Close()
+				f = nil
+				time.Sleep(2 * time.Second)
+				continue
+			}
 			lastSize = info.Size()
 			_, _ = f.Seek(0, io.SeekEnd)
 			wlltLog.Infof("Tailing dcrwallet log %s (starting at offset %d)", openPath, lastSize)

@@ -26,8 +26,8 @@ var (
 // in-flight sync stream so the supervisor parks promptly. Reference-counted so
 // nested or overlapping pause holders do not release the gate early.
 func PauseSync() {
-	switchInProgress.Add(1)
 	syncCancelMu.Lock()
+	switchInProgress.Add(1)
 	if syncCancelFn != nil {
 		syncCancelFn()
 	}
@@ -52,9 +52,15 @@ func ResumeSync() {
 func SyncPaused() bool { return switchInProgress.Load() > 0 }
 
 // RegisterSyncCancel stores the cancel for the current RpcSync attempt so a
-// switch can interrupt the otherwise-blocking stream.
+// switch can interrupt the otherwise-blocking stream. If a pause is already in
+// effect when the attempt registers, cancel is invoked immediately so a racing
+// PauseSync cannot be missed.
 func RegisterSyncCancel(cancel context.CancelFunc) {
 	syncCancelMu.Lock()
 	syncCancelFn = cancel
+	paused := switchInProgress.Load() > 0
 	syncCancelMu.Unlock()
+	if paused && cancel != nil {
+		cancel()
+	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"dcrpulse/internal/dexassets"
 	"dcrpulse/internal/rpc"
+	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
 	"dcrpulse/pkg/bisonw"
 )
@@ -63,7 +64,7 @@ func (s bisonwSwapSource) TxHistory(ctx context.Context, assetID uint32, num int
 // Seams the tests replace.
 var (
 	dexSwapUnlocked  = rpc.DcrdexUnlocked
-	dexSwapProfile   = func() any { return rpc.WalletGrpcClient }
+	dexSwapProfile   = func() any { return services.WalletGeneration() }
 	dexSwapNewSource = func() (dexSwapSource, error) {
 		web, err := rpc.DcrdexWebClient()
 		if err != nil {
@@ -171,24 +172,33 @@ func (c *dexSwapCache) index(ctx context.Context) map[string]*types.TxDexSwap {
 // refresh reads bisonw and rebuilds the labels. A failed read clears them, so
 // rows show plain until bisonw answers again.
 func (c *dexSwapCache) refresh(st *dexSwapState, src dexSwapSource, done chan struct{}) {
+	var (
+		idx map[string]*types.TxDexSwap
+		err error
+	)
+	defer func() {
+		if r := recover(); r != nil {
+			dexcLog.Errorf("Wallet history DEX label refresh panicked: %v", r)
+			idx = nil
+		}
+		c.mu.Lock()
+		if c.state == st {
+			c.idx, c.builtAt = idx, time.Now()
+		}
+		c.refreshing = nil
+		c.mu.Unlock()
+		close(done)
+	}()
+
 	ctx, cancel := context.WithTimeout(context.Background(), dexSwapBuildLimit)
 	defer cancel()
-	err := st.fetchOrders(ctx, src)
+	err = st.fetchOrders(ctx, src)
 	if err == nil {
 		err = st.fetchTxs(ctx, src)
 	}
-	var idx map[string]*types.TxDexSwap
 	if err == nil {
 		idx = buildDexSwapIndex(st.orders, st.txs)
-	}
-	c.mu.Lock()
-	if c.state == st {
-		c.idx, c.builtAt = idx, time.Now()
-	}
-	c.refreshing = nil
-	c.mu.Unlock()
-	close(done)
-	if err != nil {
+	} else {
 		dexcLog.Debugf("Wallet history DEX labels unavailable: %v", err)
 	}
 }
@@ -216,9 +226,13 @@ func (st *dexSwapState) fetchOrders(ctx context.Context, src dexSwapSource) erro
 			}
 		}
 		stop := len(page) < dexSwapOrderPage
+		lastID := ""
 		for _, o := range page {
 			if o == nil {
 				continue
+			}
+			if o.ID != "" {
+				lastID = o.ID
 			}
 			if st.ordersDone && st.final[o.ID] {
 				stop = true
@@ -229,10 +243,10 @@ func (st *dexSwapState) fetchOrders(ctx context.Context, src dexSwapSource) erro
 			seen[o.ID] = true
 		}
 		fetched += len(page)
-		if stop {
+		if stop || lastID == "" {
 			break
 		}
-		offset = page[len(page)-1].ID
+		offset = lastID
 	}
 	st.ordersDone = true
 
