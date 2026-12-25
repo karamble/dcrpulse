@@ -137,47 +137,72 @@ func scanMempoolForTSpends(ctx context.Context) ([]types.TSpend, error) {
 // month and cached. Month starts never change once found, so only new months
 // and the tip are fetched on refresh.
 var (
-	balanceHistMu     sync.Mutex
-	balanceHistMonths []types.BalanceSample
-	balanceHistData   []types.BalanceSample
-	balanceHistAt     time.Time
+	balanceHistMu      sync.RWMutex
+	balanceHistBuildMu sync.Mutex
+	balanceHistMonths  []types.BalanceSample
+	balanceHistData    []types.BalanceSample
+	balanceHistAt      time.Time
 )
 
 const balanceHistTTL = 1 * time.Hour
 
 // TreasuryBalanceHistory returns the treasury balance at activation, at the
 // first block of every UTC month since, and at the tip. Cached in-process for
-// balanceHistTTL.
+// balanceHistTTL without holding the read lock across RPCs; partial month
+// progress is retained if a refresh times out midway.
 func TreasuryBalanceHistory(ctx context.Context) ([]types.BalanceSample, error) {
 	if rpc.DcrdClient == nil {
 		return nil, fmt.Errorf("dcrd client not available")
 	}
 
-	balanceHistMu.Lock()
-	defer balanceHistMu.Unlock()
+	balanceHistMu.RLock()
 	if balanceHistData != nil && time.Since(balanceHistAt) < balanceHistTTL {
-		return balanceHistData, nil
+		out := append([]types.BalanceSample(nil), balanceHistData...)
+		balanceHistMu.RUnlock()
+		return out, nil
 	}
+	balanceHistMu.RUnlock()
+
+	balanceHistBuildMu.Lock()
+	defer balanceHistBuildMu.Unlock()
+
+	balanceHistMu.RLock()
+	if balanceHistData != nil && time.Since(balanceHistAt) < balanceHistTTL {
+		out := append([]types.BalanceSample(nil), balanceHistData...)
+		balanceHistMu.RUnlock()
+		return out, nil
+	}
+	have := append([]types.BalanceSample(nil), balanceHistMonths...)
+	balanceHistMu.RUnlock()
 
 	tip, err := rpc.DcrdClient.GetBlockCount(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get block count: %w", err)
 	}
-	months, err := extendMonthStarts(ctx, balanceHistMonths, tip, balanceSampleAt, blockTimeAt)
+	months, err := extendMonthStartsPartial(ctx, have, tip, balanceSampleAt, blockTimeAt)
+	if len(months) > len(have) {
+		balanceHistMu.Lock()
+		if len(months) > len(balanceHistMonths) {
+			balanceHistMonths = months
+		}
+		balanceHistMu.Unlock()
+	}
 	if err != nil {
 		return nil, err
 	}
-	balanceHistMonths = months
 
 	out := append([]types.BalanceSample(nil), months...)
-	if out[len(out)-1].Height != tip {
+	if len(out) > 0 && out[len(out)-1].Height != tip {
 		if s, err := balanceSampleAt(ctx, tip); err == nil {
 			out = append(out, *s)
 		}
 	}
+	balanceHistMu.Lock()
+	balanceHistMonths = months
 	balanceHistData = out
 	balanceHistAt = time.Now()
-	return out, nil
+	balanceHistMu.Unlock()
+	return append([]types.BalanceSample(nil), out...), nil
 }
 
 // extendMonthStarts appends a sample at the first block of every UTC month
@@ -185,18 +210,30 @@ func TreasuryBalanceHistory(ctx context.Context) ([]types.BalanceSample, error) 
 func extendMonthStarts(ctx context.Context, have []types.BalanceSample, tip int64,
 	sampleAt func(context.Context, int64) (*types.BalanceSample, error),
 	timeAt func(context.Context, int64) (int64, error)) ([]types.BalanceSample, error) {
+	out, err := extendMonthStartsPartial(ctx, have, tip, sampleAt, timeAt)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// extendMonthStartsPartial behaves like extendMonthStarts but returns any
+// newly computed month samples alongside err so callers can retain progress.
+func extendMonthStartsPartial(ctx context.Context, have []types.BalanceSample, tip int64,
+	sampleAt func(context.Context, int64) (*types.BalanceSample, error),
+	timeAt func(context.Context, int64) (int64, error)) ([]types.BalanceSample, error) {
 
 	out := append([]types.BalanceSample(nil), have...)
 	if len(out) == 0 {
 		s, err := sampleAt(ctx, TreasuryActivationHeight)
 		if err != nil {
-			return nil, fmt.Errorf("treasury balance at activation: %w", err)
+			return out, fmt.Errorf("treasury balance at activation: %w", err)
 		}
 		out = append(out, *s)
 	}
 	tipTime, err := timeAt(ctx, tip)
 	if err != nil {
-		return nil, fmt.Errorf("tip time: %w", err)
+		return out, fmt.Errorf("tip time: %w", err)
 	}
 	for {
 		last := out[len(out)-1]
@@ -206,11 +243,11 @@ func extendMonthStarts(ctx context.Context, have []types.BalanceSample, tip int6
 		}
 		h, err := firstBlockAtOrAfter(ctx, last.Height+1, tip, next, timeAt)
 		if err != nil {
-			return nil, fmt.Errorf("first block of %s: %w", time.Unix(next, 0).UTC().Format("2006-01"), err)
+			return out, fmt.Errorf("first block of %s: %w", time.Unix(next, 0).UTC().Format("2006-01"), err)
 		}
 		s, err := sampleAt(ctx, h)
 		if err != nil {
-			return nil, fmt.Errorf("treasury balance at %d: %w", h, err)
+			return out, fmt.Errorf("treasury balance at %d: %w", h, err)
 		}
 		out = append(out, *s)
 	}

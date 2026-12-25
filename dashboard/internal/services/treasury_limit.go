@@ -7,12 +7,22 @@ package services
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/types"
 
 	"github.com/decred/dcrd/chaincfg/v3"
+	"github.com/decred/dcrd/rpcclient/v8"
 )
+
+var treasuryLimitCache struct {
+	mu     sync.Mutex
+	client *rpcclient.Client
+	net    string
+	height int64
+	limit  *types.TreasurySpendLimit
+}
 
 // The treasury spend limit mirrors dcrd's internal/blockchain
 // maxTreasuryExpenditureDCP0013, calculateTreasuryBalance and
@@ -119,24 +129,47 @@ func TreasurySpendLimit(ctx context.Context) (*types.TreasurySpendLimit, error) 
 	if info.Deployments[chaincfg.VoteIDMaxTreasurySpend].Status != "active" {
 		return &types.TreasurySpendLimit{}, nil
 	}
-	tipHash, err := rpc.DcrdClient.GetBlockHash(ctx, info.Blocks)
+	client := rpc.DcrdClient
+	treasuryLimitCache.mu.Lock()
+	if treasuryLimitCache.limit != nil &&
+		treasuryLimitCache.client == client &&
+		treasuryLimitCache.net == p.Name &&
+		treasuryLimitCache.height == info.Blocks {
+		cp := *treasuryLimitCache.limit
+		treasuryLimitCache.mu.Unlock()
+		return &cp, nil
+	}
+	treasuryLimitCache.mu.Unlock()
+
+	tipHash, err := client.GetBlockHash(ctx, info.Blocks)
 	if err != nil {
 		return nil, fmt.Errorf("get block hash: %w", err)
 	}
-	bal, err := rpc.DcrdClient.GetTreasuryBalance(ctx, tipHash, false)
+	bal, err := client.GetTreasuryBalance(ctx, tipHash, false)
 	if err != nil {
 		return nil, fmt.Errorf("gettreasurybalance: %w", err)
 	}
-	return treasurySpendLimitAt(ctx, p, info.Blocks, int64(bal.Balance),
+	res, err := treasurySpendLimitAt(ctx, p, info.Blocks, int64(bal.Balance),
 		func(ctx context.Context, h int64) ([]int64, error) {
-			hash, err := rpc.DcrdClient.GetBlockHash(ctx, h)
+			hash, err := client.GetBlockHash(ctx, h)
 			if err != nil {
 				return nil, fmt.Errorf("get block hash: %w", err)
 			}
-			b, err := rpc.DcrdClient.GetTreasuryBalance(ctx, hash, true)
+			b, err := client.GetTreasuryBalance(ctx, hash, true)
 			if err != nil {
 				return nil, fmt.Errorf("gettreasurybalance: %w", err)
 			}
 			return b.Updates, nil
 		})
+	if err != nil {
+		return nil, err
+	}
+	cp := *res
+	treasuryLimitCache.mu.Lock()
+	treasuryLimitCache.client = client
+	treasuryLimitCache.net = p.Name
+	treasuryLimitCache.height = info.Blocks
+	treasuryLimitCache.limit = &cp
+	treasuryLimitCache.mu.Unlock()
+	return res, nil
 }

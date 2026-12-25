@@ -41,8 +41,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await getAuthStatus());
+      const next = await getAuthStatus();
+      setStatus(next);
       setUnreadable(false);
+      if (!next.locked && (!next.enabled || next.authenticated)) {
+        window.dispatchEvent(new Event('dcrpulse:auth-authenticated'));
+      }
     } catch {
       setUnreadable(true);
     } finally {
