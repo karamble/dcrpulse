@@ -1719,11 +1719,14 @@ func ConstructTransaction(ctx context.Context, sourceAccount uint32, outputs []t
 		}
 		// When spending the mixed account with privacy enabled, route change to
 		// the unmixed account so mixed coins' change never pollutes the mixed
-		// set. Mirrors Decrediton; otherwise dcrwallet defaults change to the
-		// source account, which for a mixed-account send would land back in
-		// mixed. For any other source (or privacy off) we leave it to dcrwallet.
-		if mixing, ok := TicketMixingParams(ctx); ok && sourceAccount == mixing.Mixed {
-			changeAddr, err := GetNextAddress(ctx, mixing.Change)
+		// set. Fail closed on lookup errors so a transient RPC failure cannot
+		// route mixed-account change back into the mixed account.
+		mixed, changeAcct, configured, err := FindPrivacyAccounts(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check privacy accounts: %w", err)
+		}
+		if configured && sourceAccount == mixed {
+			changeAddr, err := GetNextAddress(ctx, changeAcct)
 			if err != nil {
 				return nil, fmt.Errorf("derive unmixed change address: %w", err)
 			}
@@ -1815,9 +1818,14 @@ var ErrSwitchWhilePurchasing = fmt.Errorf("wait for the ticket purchase to finis
 
 var ErrSwitchWhileRescanning = fmt.Errorf("wait for the address discovery or blockchain rescan to finish before switching wallets")
 
+var ErrSwitchWhileVoting = fmt.Errorf("wait for the active vote trickle to finish before switching wallets")
+
+var ErrSwitchWhileBusy = fmt.Errorf("wait for the active wallet signing or spend operation to finish before switching wallets")
+
 // walletSwitchGuard reports why the active wallet must not change right now, or
-// nil. Same workers and precedence as spendGuard, plus detached xpub-import,
-// address-discovery, and blockchain rescan jobs bound to the active wallet.
+// nil. Same workers and precedence as spendGuard, plus active unlocked signing
+// operations, vote trickles, restore discovery, and detached maintenance/rescan
+// jobs bound to the active wallet.
 func walletSwitchGuard() error {
 	if IsMixerRunning() || IsAutobuyerRunning() {
 		return ErrSwitchWhileMixing
@@ -1825,7 +1833,13 @@ func walletSwitchGuard() error {
 	if IsTicketPurchaseInProgress() {
 		return ErrSwitchWhilePurchasing
 	}
-	if IsWalletMaintenanceInProgress() || RescanBusy() {
+	if unlockedOps.Load() > 0 {
+		return ErrSwitchWhileBusy
+	}
+	if voteTricklesRunning() {
+		return ErrSwitchWhileVoting
+	}
+	if IsWalletMaintenanceInProgress() || RescanBusy() || RestoreDiscoveryActive() {
 		return ErrSwitchWhileRescanning
 	}
 	return nil

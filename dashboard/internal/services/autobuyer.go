@@ -112,16 +112,6 @@ func StartAutobuyer(settings *types.AutobuyerSettings, passphrase []byte) error 
 	autobuyerMu.Unlock()
 	mixedSpendGuardMu.Unlock()
 
-	// When privacy is configured, the autobuyer buys mixed tickets: fund + split
-	// + mix from the "mixed" account, change to the "unmixed" account, mixing on.
-	// Otherwise buy plainly from the configured account. Mirrors Decrediton's
-	// startTicketAutoBuyer branch.
-	sourceAccount := sCopy.Account
-	mixing, mixed := TicketMixingParams(ctx)
-	if mixed {
-		sourceAccount = mixing.Mixed
-	}
-
 	// Unlock before the goroutine starts so a wrong passphrase reaches the
 	// caller instead of surfacing later as an autobuyer event. The accounts stay
 	// unlocked for the buyer's lifetime and are re-locked when it stops.
@@ -132,6 +122,23 @@ func StartAutobuyer(settings *types.AutobuyerSettings, passphrase []byte) error 
 		autobuyerLastErr = err.Error()
 		autobuyerMu.Unlock()
 		return fmt.Errorf("%s: %w", what, err)
+	}
+
+	// When privacy is configured, the autobuyer buys mixed tickets: fund + split
+	// + mix from the "mixed" account, change to the "unmixed" account, mixing on.
+	// Fail closed on account-lookup errors rather than falling back to unmixed
+	// ticket buying on a privacy wallet.
+	resolveCtx, resolveCancel := context.WithTimeout(ctx, 10*time.Second)
+	accts, err := ResolveTicketAccounts(resolveCtx, sCopy.Account, sCopy.Account)
+	resolveCancel()
+	if err != nil {
+		return abort(err, "resolve ticket accounts")
+	}
+	sourceAccount := accts.Source
+	mixed := accts.Mixed
+	var mixing TicketMixing
+	if mixed {
+		mixing = TicketMixing{Mixed: accts.Source, Change: accts.Change}
 	}
 	unlockCtx, unlockCancel := context.WithTimeout(ctx, 10*time.Second)
 	didUnlockSource, err := unlockAccountForSpend(unlockCtx, sourceAccount, passphrase)

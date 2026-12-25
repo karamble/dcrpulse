@@ -73,6 +73,27 @@ func CurrentNetwork(ctx context.Context) (string, error) {
 	return networkVal, nil
 }
 
+// cachedNetworkName returns the resolved network name without blocking on an
+// RPC: cached process value, then daemon selection pointer, then persisted
+// SPV network file, falling back to "mainnet".
+func cachedNetworkName() string {
+	networkMu.Lock()
+	val := networkVal
+	networkMu.Unlock()
+	if val != "" {
+		return val
+	}
+	if _, net := DaemonWalletSelection(); net != "" {
+		return strings.ToLower(strings.TrimSpace(net))
+	}
+	if data, err := os.ReadFile(networkPath()); err == nil {
+		if net := strings.ToLower(strings.TrimSpace(string(data))); net != "" {
+			return net
+		}
+	}
+	return "mainnet"
+}
+
 // chainParams returns dcrd's consensus parameters for the connected network, so
 // callers read protocol constants from chaincfg rather than hardcoding mainnet
 // values.
