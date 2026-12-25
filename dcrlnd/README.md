@@ -39,6 +39,10 @@ Writes to `/app-data/dcrlnd/`:
   The bolt databases under `data/` are compacted on startup at most
   once a week (`--db.bolt.auto-compact`): that start takes longer and
   needs free space for a temporary copy, later starts open faster.
+  Canceled invoices (expired unpaid ones included) are deleted at
+  startup and as each one is canceled
+  (`--gc-canceled-invoices-on-startup`,
+  `--gc-canceled-invoices-on-the-fly`); settled invoices are kept.
 
 ## Environment variables
 

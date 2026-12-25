@@ -124,11 +124,14 @@ launch() {
     build_tor_args
     # --db.bolt.auto-compact compacts the bolt databases on startup at most
     # once a week (dcrlnd's default min age), so later starts open them faster.
+    # The gc flags delete canceled invoices; settled invoices are kept.
     # shellcheck disable=SC2086
     dcrlnd \
         ${LISTEN_ARGS} \
         --norest \
         --db.bolt.auto-compact \
+        --gc-canceled-invoices-on-startup \
+        --gc-canceled-invoices-on-the-fly \
         --logdir="${dir}/logs" \
         --datadir="${dir}/data" \
         --tlscertpath="${dir}/tls.cert" \
