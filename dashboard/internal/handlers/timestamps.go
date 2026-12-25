@@ -112,7 +112,7 @@ func CreateTimestampHandler(w http.ResponseWriter, r *http.Request) {
 		// that was anchored earlier (by anyone) reflects its real anchor now.
 		if vr, verr := timestamp.Verify(ctx, id, []string{digest}); verr == nil {
 			if res, ok := vr[digest]; ok {
-				timestamp.ApplyResult(store, digest, res)
+				timestamp.ApplyResultVerified(ctx, store, digest, res)
 			}
 		}
 	}
@@ -243,7 +243,7 @@ func RetryTimestampHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		if vr, verr := timestamp.Verify(ctx, id, []string{rec.Digest}); verr == nil {
 			if res, ok := vr[rec.Digest]; ok {
-				timestamp.ApplyResult(store, digest, res)
+				timestamp.ApplyResultVerified(ctx, store, digest, res)
 			}
 		}
 	}
@@ -381,8 +381,9 @@ func TimestampStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"host":    timestamp.APIHost(ctx),
 	}
 	if store, err := timestamp.Archive(); err == nil {
-		resp["pending"] = len(store.PendingDigests())
-		resp["total"] = len(store.All())
+		total, byStatus := store.Counts()
+		resp["pending"] = byStatus[timestamp.StatusSubmitted] + byStatus[timestamp.StatusAwaiting] + byStatus[timestamp.StatusPending]
+		resp["total"] = total
 	}
 	if r.URL.Query().Get("ping") == "1" && timestamp.Enabled() {
 		if err := timestamp.Reachable(ctx); err != nil {

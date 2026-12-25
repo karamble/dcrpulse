@@ -45,15 +45,17 @@ func (v *Validation) OfflineProofValid() bool {
 
 // CanApplyAnchored reports whether an anchored dcrtime result may promote a
 // stored record to terminal StatusAnchored: offline Merkle verification must
-// pass, and if dcrd fetched the anchor transaction, its OP_RETURN must match.
+// pass, and when full-node dcrd is active (!services.DcrdOff()) on-chain
+// OP_RETURN confirmation must succeed rather than falling back to offline-only
+// promotion while dcrd is unreachable.
 func (v *Validation) CanApplyAnchored() bool {
 	if !v.OfflineProofValid() {
 		return false
 	}
-	if v.chainChecked && !v.AnchoredOnChain {
-		return false
+	if v.chainChecked {
+		return v.AnchoredOnChain
 	}
-	return true
+	return services.DcrdOff()
 }
 
 // verifyAnchoredResult checks that a StateAnchored dcrtime response carries a

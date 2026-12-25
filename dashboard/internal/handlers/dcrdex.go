@@ -2627,6 +2627,7 @@ func ExportDcrdexSeedHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "appPass is required", http.StatusBadRequest)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	dexCall(w, r, dexClient, 15*time.Second, func(ctx context.Context, client *bisonw.Client) (any, error) {
 		seed, err := client.AppSeed(ctx, req.AppPass)
 		if err != nil {

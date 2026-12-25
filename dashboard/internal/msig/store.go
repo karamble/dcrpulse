@@ -796,17 +796,23 @@ func (s *Store) MarkOutboxSent(mid, toUID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cutoff := time.Now().Add(-seenTTL).Unix()
+	changed := false
 	kept := s.data.Outbox[:0]
 	for _, it := range s.data.Outbox {
-		if it.MID == mid && it.ToUID == toUID {
+		if it.MID == mid && it.ToUID == toUID && it.State != OutboxSent {
 			it.State = OutboxSent
+			changed = true
 		}
 		if it.State == OutboxSent && it.Ts < cutoff {
+			changed = true
 			continue
 		}
 		kept = append(kept, it)
 	}
 	s.data.Outbox = kept
+	if !changed {
+		return nil
+	}
 	return s.saveLocked()
 }
 
@@ -824,10 +830,15 @@ func (s *Store) SeenMid(mid string) bool {
 func (s *Store) UpdateOutboxBody(mid, toUID, newBody string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	changed := false
 	for _, it := range s.data.Outbox {
-		if it.MID == mid && it.ToUID == toUID {
+		if it.MID == mid && it.ToUID == toUID && it.Body != newBody {
 			it.Body = newBody
+			changed = true
 		}
+	}
+	if !changed {
+		return nil
 	}
 	return s.saveLocked()
 }

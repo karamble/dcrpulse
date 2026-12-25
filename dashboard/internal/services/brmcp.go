@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"sync/atomic"
 
 	"github.com/decred/dcrd/dcrutil/v4"
@@ -193,6 +194,8 @@ var (
 	brmcpGetSettings   = rpc.BrclientdMCPSettings
 	brmcpApplySettings = rpc.BrclientdMCPApplySettings
 
+	brMCPDisableMu       sync.Mutex
+	brMCPDisableGen      atomic.Uint64
 	brMCPDisablePending  atomic.Bool
 	brmcpPasswordAllowed atomic.Pointer[func() bool]
 )
@@ -213,6 +216,9 @@ func SetBRMCPPasswordAllowed(fn func() bool) {
 // settings. When forceRotate is false and the bridge is already disabled, no
 // write is made.
 func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
+	brMCPDisableMu.Lock()
+	defer brMCPDisableMu.Unlock()
+	gen := brMCPDisableGen.Load()
 	current, err := brmcpGetSettings(ctx)
 	if err != nil {
 		return err
@@ -222,7 +228,9 @@ func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
 		return fmt.Errorf("parse settings: %w", err)
 	}
 	if !wire.Enabled && (!forceRotate || (!wire.TokenSet && wire.Token == "")) {
-		brMCPDisablePending.Store(false)
+		if brMCPDisableGen.Load() == gen {
+			brMCPDisablePending.Store(false)
+		}
 		return nil
 	}
 	merged := make(map[string]json.RawMessage)
@@ -237,7 +245,9 @@ func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
 	if _, err := brmcpApplySettings(ctx, merged); err != nil {
 		return err
 	}
-	brMCPDisablePending.Store(false)
+	if brMCPDisableGen.Load() == gen {
+		brMCPDisablePending.Store(false)
+	}
 	brelLog.Warnf("BR-MCP bridge: no app password is set, bridge switched off (was enabled: %t) and its token replaced", wire.Enabled)
 	return nil
 }
@@ -247,6 +257,7 @@ func DisableBRMCPBridge(ctx context.Context, forceRotate bool) error {
 // brclientd is temporarily unreachable, the pending marker remains set so
 // EnforceBRMCPPasswordGate completes the rotation on reconnect.
 func RequestDisableBRMCPBridge(ctx context.Context) error {
+	brMCPDisableGen.Add(1)
 	brMCPDisablePending.Store(true)
 	return DisableBRMCPBridge(ctx, true)
 }

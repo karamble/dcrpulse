@@ -145,6 +145,9 @@ func StatusChangesVerify(r Record) ([]StatusChange, error) {
 			if err := d.Decode(&sc); err != nil {
 				return nil, fmt.Errorf("status change: %w", err)
 			}
+			if sc.Token != r.CensorshipRecord.Token {
+				return nil, fmt.Errorf("status change token %q does not match proposal %q", sc.Token, r.CensorshipRecord.Token)
+			}
 			msg := sc.Token + strconv.FormatUint(uint64(sc.Version), 10) +
 				strconv.FormatUint(uint64(sc.Status), 10) + sc.Reason
 			if err := VerifySignature(sc.Signature, sc.PublicKey, msg); err != nil {

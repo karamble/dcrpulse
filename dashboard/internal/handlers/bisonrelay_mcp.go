@@ -10,6 +10,7 @@ import (
 
 	"github.com/decred/dcrd/dcrutil/v4"
 
+	"dcrpulse/internal/auth"
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
@@ -84,6 +85,15 @@ func BisonrelayMCPSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		perDay, err := dcrutil.NewAmount(view.PerDayCapDcr)
 		if err != nil || perDay < 0 {
 			http.Error(w, "invalid per-day cap", http.StatusBadRequest)
+			return
+		}
+		// Serialize against AuthDisableHandler and re-check auth.Enabled() so
+		// an in-flight POST cannot re-enable the BR-MCP bridge after the app
+		// password has been disabled.
+		agentSurfaceMu.Lock()
+		defer agentSurfaceMu.Unlock()
+		if !auth.Enabled() {
+			http.Error(w, auth.ErrAppPasswordRequired, http.StatusConflict)
 			return
 		}
 		// Read the daemon's settings first, failing closed: the merge below

@@ -11,10 +11,12 @@
 package auth
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,6 +42,7 @@ var (
 	secret    []byte // HMAC key for signed session cookies
 	dismissed bool   // user declined the first-run setup prompt
 	loadErr   error  // why the persisted state could not be read; locks the gate
+	authGen   uint64 // monotonic generation for serializing Change/Disable/Setup
 
 	// Consecutive failed password checks, and when the next one is allowed.
 	// Deliberately in memory only, like loadErr and unlike the four persisted
@@ -112,6 +115,14 @@ func Init() error {
 		secStr  string
 		dis     bool
 	)
+	for _, k := range []string{config.KeyAuthEnabled, config.KeyAuthPasswordHash, config.KeyAuthSessionSecret, config.KeyAuthSetupDismissed} {
+		var raw json.RawMessage
+		if ok, err := cfg.Get(k, &raw); err != nil {
+			return lock(err)
+		} else if ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return lock(fmt.Errorf("%s must not be null", k))
+		}
+	}
 	if _, err := cfg.Get(config.KeyAuthEnabled, &en); err != nil {
 		return lock(err)
 	}
@@ -131,16 +142,18 @@ func Init() error {
 	if hashStr != "" && len(sec) == 0 {
 		return lock(fmt.Errorf("%s is set but %s is missing", config.KeyAuthPasswordHash, config.KeyAuthSessionSecret))
 	}
+	if en && (hashStr == "" || len(sec) == 0) {
+		return lock(fmt.Errorf("%s is true but password credentials are missing", config.KeyAuthEnabled))
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
 	loadErr = nil
 	hash = []byte(hashStr)
 	secret = sec
-	// Only treat auth as enabled when a hash and secret actually exist, so a
-	// stray enabled flag can never lock the user out.
 	enabled = en && len(hash) > 0 && len(secret) > 0
 	dismissed = dis
+	authGen++
 	return nil
 }
 
@@ -218,6 +231,7 @@ func Setup(password string) error {
 		return err
 	}
 	hash, secret, enabled, dismissed = h, sec, true, true
+	authGen++
 	return nil
 }
 
@@ -230,22 +244,24 @@ func Setup(password string) error {
 // for ~100ms: holding it would serialize every caller and hand out a cheaper
 // denial of service than the one being closed.
 func Verify(password string) (bool, time.Duration) {
-	return verifyWith(&loginBackoff, password)
+	ok, wait, _ := verifyWith(&loginBackoff, password)
+	return ok, wait
 }
 
 // verifyWith checks password against b. The attempt is counted as a failure
 // before the compare, so callers arriving while it runs already see the block
 // it would earn; a match then clears the count.
-func verifyWith(b *backoff, password string) (bool, time.Duration) {
+func verifyWith(b *backoff, password string) (bool, time.Duration, uint64) {
 	mu.Lock()
 	if wait := time.Until(b.blockedUntil); wait > 0 {
 		mu.Unlock()
-		return false, wait
+		return false, wait, 0
 	}
 	h := append([]byte(nil), hash...)
+	gen := authGen
 	if len(h) == 0 {
 		mu.Unlock()
-		return false, 0
+		return false, 0, gen
 	}
 	b.failures++
 	b.blockedUntil = time.Now().Add(backoffDelay(b.failures))
@@ -255,9 +271,9 @@ func verifyWith(b *backoff, password string) (bool, time.Duration) {
 		mu.Lock()
 		b.failures, b.blockedUntil = 0, time.Time{}
 		mu.Unlock()
-		return true, 0
+		return true, 0, gen
 	}
-	return false, 0
+	return false, 0, gen
 }
 
 // Change replaces the password after verifying the current one. A fresh session
@@ -267,7 +283,8 @@ func Change(current, next string) error {
 	if next == "" {
 		return errors.New("new password must not be empty")
 	}
-	if ok, wait := verifyWith(&sessionBackoff, current); !ok {
+	ok, wait, startGen := verifyWith(&sessionBackoff, current)
+	if !ok {
 		if wait > 0 {
 			return fmt.Errorf("%w: retry in %s", ErrTooManyAttempts, wait.Round(time.Second))
 		}
@@ -283,17 +300,22 @@ func Change(current, next string) error {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if !enabled || len(hash) == 0 || authGen != startGen {
+		return errors.New("app password state changed concurrently; retry")
+	}
 	if err := persistLocked(enabled, h, sec, dismissed); err != nil {
 		return err
 	}
 	hash, secret = h, sec
+	authGen++
 	return nil
 }
 
 // Disable turns the gate off after verifying the current password. The hash
 // and secret are cleared so all sessions become invalid.
 func Disable(current string) error {
-	if ok, wait := verifyWith(&sessionBackoff, current); !ok {
+	ok, wait, startGen := verifyWith(&sessionBackoff, current)
+	if !ok {
 		if wait > 0 {
 			return fmt.Errorf("%w: retry in %s", ErrTooManyAttempts, wait.Round(time.Second))
 		}
@@ -301,10 +323,14 @@ func Disable(current string) error {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if !enabled || len(hash) == 0 || authGen != startGen {
+		return errors.New("app password state changed concurrently; retry")
+	}
 	if err := persistLocked(false, nil, nil, dismissed); err != nil {
 		return err
 	}
 	enabled, hash, secret = false, nil, nil
+	authGen++
 	return nil
 }
 

@@ -26,6 +26,13 @@ const (
 	// maxRecordedRefusals caps how many individual refusal reasons ImportResult
 	// retains in memory on a malformed or wrong-key import.
 	maxRecordedRefusals = 1_000
+	// Per-proposal slice caps bound worst-case in-memory amplification inside a
+	// single 128 MiB Politeia archive import stream.
+	maxImportProposalFiles    = 64
+	maxImportProposalMetadata = 64
+	maxImportProposalComments = 10_000
+	maxImportProposalAuths    = 128
+	maxImportProposalBilling  = 128
 )
 
 // ErrArchiveTooLarge reports an archive stream exceeding MaxImportBytes.
@@ -80,6 +87,8 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 		return res, wrapErr(err)
 	}
 	format := ""
+	seenProposals := 0
+	seenProposalsKey := false
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
@@ -98,6 +107,9 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 			if err := dec.Decode(&sv); err != nil {
 				return res, wrapErr(err)
 			}
+			if sv != 0 && sv != SchemaVersion {
+				return res, fmt.Errorf("unsupported Politeia archive schema version %d", sv)
+			}
 		case "serverKey":
 			var sk string
 			if err := dec.Decode(&sk); err != nil {
@@ -107,10 +119,13 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 			if format == "" {
 				return res, errors.New("not a dcrpulse Politeia archive")
 			}
+			if seenProposalsKey {
+				return res, errors.New("duplicate proposals key in Politeia archive")
+			}
+			seenProposalsKey = true
 			if err := expectDelim(dec, '['); err != nil {
 				return res, wrapErr(err)
 			}
-			seenProposals := 0
 			for dec.More() {
 				seenProposals++
 				if seenProposals > MaxImportProposals {
@@ -123,11 +138,19 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 				if lr.N <= 0 {
 					return res, ErrArchiveTooLarge
 				}
-				// The file's vote check and date are claims, not signatures.
+				// The file's vote check, dropped-comment list, and date are
+				// unsigned claims, not signatures.
 				p.Source = SourceImport
 				p.VoteCheck = nil
+				p.DroppedComments = nil
 				if now := time.Now().Unix(); p.ArchivedAt > now {
 					p.ArchivedAt = now
+				}
+				if err := checkImportProposalBounds(&p); err != nil {
+					if len(res.Refused) < maxRecordedRefusals {
+						res.Refused = append(res.Refused, Refusal{Token: p.Token(), Reason: err.Error()})
+					}
+					continue
 				}
 				switch _, stored, err := s.put(&p, true); {
 				case err != nil:
@@ -160,10 +183,29 @@ func (s *Store) Import(r io.Reader) (ImportResult, error) {
 	if lr.N <= 0 {
 		return res, ErrArchiveTooLarge
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return res, errors.New("unexpected trailing data in Politeia archive")
+	}
 	if format == "" {
 		return res, errors.New("not a dcrpulse Politeia archive")
 	}
 	return res, nil
+}
+
+func checkImportProposalBounds(p *Proposal) error {
+	switch {
+	case len(p.Record.Files) > maxImportProposalFiles:
+		return fmt.Errorf("proposal has %d files (max %d)", len(p.Record.Files), maxImportProposalFiles)
+	case len(p.Record.Metadata) > maxImportProposalMetadata:
+		return fmt.Errorf("proposal has %d metadata streams (max %d)", len(p.Record.Metadata), maxImportProposalMetadata)
+	case len(p.Comments) > maxImportProposalComments:
+		return fmt.Errorf("proposal has %d comments (max %d)", len(p.Comments), maxImportProposalComments)
+	case len(p.Auths) > maxImportProposalAuths:
+		return fmt.Errorf("proposal has %d vote authorizations (max %d)", len(p.Auths), maxImportProposalAuths)
+	case len(p.Billing) > maxImportProposalBilling:
+		return fmt.Errorf("proposal has %d billing changes (max %d)", len(p.Billing), maxImportProposalBilling)
+	}
+	return nil
 }
 
 // skipValue reads past one JSON value without holding it whole.

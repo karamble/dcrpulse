@@ -108,7 +108,11 @@ func OpenStore(path string) (*Store, error) {
 		}
 		s.clientID = af.ClientID
 		if af.Records != nil {
-			s.records = af.Records
+			for k, v := range af.Records {
+				if v != nil {
+					s.records[k] = v
+				}
+			}
 		}
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("read timestamp archive %s: %w", path, err)
@@ -136,7 +140,8 @@ func (s *Store) ClientID() string {
 }
 
 // Create inserts r, returning ErrDuplicate if the digest already exists. The
-// store keeps its own copy; the caller's pointer is not retained.
+// store keeps its own copy; the caller's pointer is not retained. In-memory
+// state is rolled back if persisting to disk fails.
 func (s *Store) Create(r *Record) error {
 	now := nowRFC3339()
 	s.mu.Lock()
@@ -150,34 +155,67 @@ func (s *Store) Create(r *Record) error {
 		cp.SubmittedAt = now
 	}
 	s.records[cp.Digest] = cp
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		delete(s.records, cp.Digest)
+		return err
+	}
+	return nil
 }
 
-// Update applies fn to the stored record under one transaction-equivalent lock,
-// so the worker and API edits never lose each other's writes.
+// Update applies fn to a cloned copy of the stored record under one lock and
+// commits it to memory only if persisting to disk succeeds, preventing
+// in-memory/disk divergence on write failure.
 func (s *Store) Update(digest string, fn func(*Record) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.records[digest]
+	prev, ok := s.records[digest]
 	if !ok {
 		return ErrNotFound
 	}
-	if err := fn(r); err != nil {
+	next := cloneRecord(prev)
+	if err := fn(next); err != nil {
 		return err
 	}
-	r.UpdatedAt = nowRFC3339()
-	return s.saveLocked()
+	next.UpdatedAt = nowRFC3339()
+	s.records[digest] = next
+	if err := s.saveLocked(); err != nil {
+		s.records[digest] = prev
+		return err
+	}
+	return nil
 }
 
-// Delete removes a record, returning ErrNotFound if absent.
+// Delete removes a record, returning ErrNotFound if absent. Restores memory if
+// saving to disk fails.
 func (s *Store) Delete(digest string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.records[digest]; !ok {
+	prev, ok := s.records[digest]
+	if !ok {
 		return ErrNotFound
 	}
 	delete(s.records, digest)
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.records[digest] = prev
+		return err
+	}
+	return nil
+}
+
+// Counts returns the total number of archived records and the breakdown by
+// status without cloning or sorting the archive.
+func (s *Store) Counts() (total int, byStatus map[Status]int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byStatus = make(map[Status]int, 5)
+	for _, r := range s.records {
+		if r == nil {
+			continue
+		}
+		total++
+		byStatus[r.Status]++
+	}
+	return total, byStatus
 }
 
 // Get returns a copy of one record.

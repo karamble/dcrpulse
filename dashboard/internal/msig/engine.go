@@ -444,27 +444,83 @@ func CatchUpAllContacts(ctx context.Context) {
 	}
 }
 
+const (
+	replayPageSize = 500
+	maxReplayPages = 20
+)
+
 func replayPeer(ctx context.Context, uid string, since int64) {
-	raw, err := msigHistorySeam(ctx, uid, 500, since)
+	cursor := since
+	for page := 0; page < maxReplayPages; page++ {
+		raw, err := msigHistorySeam(ctx, uid, replayPageSize, cursor)
+		if err != nil {
+			return
+		}
+		var resp struct {
+			LocalNick string `json:"local_nick"`
+			Entries   []struct {
+				Message   string `json:"message"`
+				From      string `json:"from"`
+				Timestamp int64  `json:"timestamp"`
+			} `json:"entries"`
+		}
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return
+		}
+		if len(resp.Entries) == 0 {
+			return
+		}
+		now := time.Now()
+		var maxTs int64
+		for _, e := range resp.Entries {
+			if e.Timestamp > maxTs {
+				maxTs = e.Timestamp
+			}
+			if resp.LocalNick != "" && e.From == resp.LocalNick {
+				continue
+			}
+			handleInbound(uid, e.From, e.Message, now)
+		}
+		if maxTs > 0 {
+			updatePeerLastSeen(ctx, uid, maxTs)
+		}
+		if len(resp.Entries) < replayPageSize || maxTs <= cursor {
+			return
+		}
+		cursor = maxTs
+	}
+}
+
+func updatePeerLastSeen(ctx context.Context, uid string, ts int64) {
+	network, err := networkSeam(ctx)
 	if err != nil {
 		return
 	}
-	var resp struct {
-		LocalNick string `json:"local_nick"`
-		Entries   []struct {
-			Message   string `json:"message"`
-			From      string `json:"from"`
-			Timestamp int64  `json:"timestamp"`
-		} `json:"entries"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	s, err := manager(network).StoreFor(activeWalletSeam())
+	if err != nil {
 		return
 	}
-	now := time.Now()
-	for _, e := range resp.Entries {
-		if resp.LocalNick != "" && e.From == resp.LocalNick {
+	for _, rec := range s.Wallets() {
+		if rec.Terminal() || rec.ManualTransport() {
 			continue
 		}
-		handleInbound(uid, e.From, e.Message, now)
+		needsUpdate := false
+		for _, p := range rec.Peers {
+			if p.UID == uid && ts > p.LastSeenTs {
+				needsUpdate = true
+				break
+			}
+		}
+		if !needsUpdate {
+			continue
+		}
+		_ = s.UpdateWallet(rec.TempID, func(w *WalletRecord) error {
+			for i := range w.Peers {
+				if w.Peers[i].UID == uid && ts > w.Peers[i].LastSeenTs {
+					w.Peers[i].LastSeenTs = ts
+				}
+			}
+			return nil
+		})
 	}
 }
