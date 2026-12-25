@@ -105,6 +105,9 @@ func (c *WalletCfg) setMapEntry(key, member string, value any) error {
 		if err := json.Unmarshal(cur, &obj); err != nil {
 			return fmt.Errorf("decode %q: %w", key, err)
 		}
+		if obj == nil {
+			obj = map[string]json.RawMessage{}
+		}
 	}
 	obj[member] = enc
 	merged, err := json.Marshal(obj)

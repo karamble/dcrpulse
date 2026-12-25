@@ -39,6 +39,9 @@ func readRawJSON(path string) (map[string]json.RawMessage, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
+	if raw == nil {
+		return nil, fmt.Errorf("config %s must be a JSON object", path)
+	}
 	return raw, nil
 }
 
@@ -72,6 +75,9 @@ func mergeSave(path string, raw map[string]json.RawMessage, dirty map[string]boo
 		if cur, ok := merged[key]; ok {
 			if err := json.Unmarshal(cur, &obj); err != nil {
 				return nil, fmt.Errorf("decode %q in %s: %w", key, path, err)
+			}
+			if obj == nil {
+				obj = map[string]json.RawMessage{}
 			}
 		}
 		for name, v := range members {

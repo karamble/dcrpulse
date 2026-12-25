@@ -8,6 +8,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"dcrpulse/internal/services"
 )
 
 const (
@@ -62,9 +64,24 @@ func RefreshAnchors(ctx context.Context) {
 			continue
 		}
 		for digest, res := range results {
-			ApplyResult(store, digest, res)
+			ApplyResultVerified(ctx, store, digest, res)
 		}
 	}
+}
+
+// ApplyResultVerified validates on-chain OP_RETURN inclusion when full-node
+// dcrd is active before allowing a StateAnchored dcrtime reply to promote a
+// record to terminal StatusAnchored. When dcrd is unreachable or the anchor tx
+// is still unconfirmed, proof fields are stored under StatusPending so future
+// refreshes retry until confirmed on chain.
+func ApplyResultVerified(ctx context.Context, store *Store, digest string, res DigestResult) {
+	if res.State == StateAnchored && !services.DcrdOff() {
+		val := ValidateProof(ctx, digest, res.MerkleRoot, res.MerklePath, res.TxID)
+		if !val.CanApplyAnchored() {
+			res.State = StatePending
+		}
+	}
+	ApplyResult(store, digest, res)
 }
 
 // ApplyResult advances a record's status/proof from a dcrtime verify result. It

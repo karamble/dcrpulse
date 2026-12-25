@@ -166,6 +166,11 @@ func AuthDisableHandler(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &req) {
 		return
 	}
+	// Serialize against SetMCPEnabledHandler, SetMCPGrantHandler, and
+	// BisonrelayMCPSettingsHandler so no concurrent request can enable an agent
+	// surface or install a spend passphrase after the app password is disabled.
+	agentSurfaceMu.Lock()
+	defer agentSurfaceMu.Unlock()
 	if err := auth.Disable(req.Current); err != nil {
 		if errors.Is(err, auth.ErrTooManyAttempts) {
 			http.Error(w, err.Error(), http.StatusTooManyRequests)

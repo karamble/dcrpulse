@@ -265,8 +265,13 @@ func signOwnAttest(ctx context.Context, rec *WalletRecord, own *OwnHDKey, messag
 	if err != nil {
 		return "", err
 	}
-	// The wallet signs only for an address it has already derived.
-	name := sanitizeAccountName(rec.Label, rec.TempID)
+	// The wallet signs only for an address it has already derived. Look up the
+	// live account name by number so a renamed account still resolves; fall
+	// back to the initial label-derived name if the RPC seam is unavailable.
+	name, err := accountNameByNumber(ctx, own.Account)
+	if err != nil || name == "" {
+		name = sanitizeAccountName(rec.Label, rec.TempID)
+	}
 	if err := syncBranchSeam(ctx, name, attestBranch, attestIndex); err != nil {
 		return "", fmt.Errorf("prepare the signing address: %v", err)
 	}

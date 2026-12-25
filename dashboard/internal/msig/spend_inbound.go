@@ -557,6 +557,16 @@ func timeoutHops(store *Store) {
 			if prop.Role != RoleInitiator || prop.Status != ProposalCollecting {
 				continue
 			}
+			hasExpired := false
+			for _, h := range prop.Queue {
+				if h.State == HopSent && h.Deadline > 0 && h.Deadline < now {
+					hasExpired = true
+					break
+				}
+			}
+			if !hasExpired {
+				continue
+			}
 			timedOut := false
 			if err := store.UpdateProposal(rec.TempID, txid, false, func(_ *WalletRecord, p *Proposal) error {
 				for _, h := range p.Queue {

@@ -43,7 +43,13 @@ func loadEntries(path string) ([]*Entry, error) {
 	if err := json.Unmarshal(data, &af); err != nil {
 		return nil, fmt.Errorf("parse alerts file %s: %w", path, err)
 	}
-	return af.Entries, nil
+	entries := af.Entries[:0]
+	for _, entry := range af.Entries {
+		if entry != nil {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, nil
 }
 
 // saveLocked rewrites the whole file atomically. Caller holds e.mu. Save

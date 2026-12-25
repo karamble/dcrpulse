@@ -290,7 +290,9 @@ func main() {
 		middleware.Unlock.Middleware()(
 			http.HandlerFunc(handlers.UnlockDcrdexHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/lock", handlers.LockDcrdexHandler).Methods("POST")
-	api.HandleFunc("/dcrdex/wallet", handlers.CreateDcrdexWalletHandler).Methods("POST")
+	api.Handle("/dcrdex/wallet",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.CreateDcrdexWalletHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/wallet", handlers.GetDcrdexWalletHandler).Methods("GET")
 	api.HandleFunc("/dcrdex/exchanges", handlers.GetDcrdexExchangesHandler).Methods("GET")
 	api.HandleFunc("/dcrdex/wallets", handlers.GetDcrdexWalletsHandler).Methods("GET")
@@ -308,7 +310,9 @@ func main() {
 	api.HandleFunc("/dcrdex/cancel", handlers.CancelDcrdexOrderHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/order/preaccelerate", handlers.PreDcrdexAccelerateHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/order/acceleration-estimate", handlers.DcrdexAccelerationEstimateHandler).Methods("POST")
-	api.HandleFunc("/dcrdex/order/accelerate", handlers.AccelerateDcrdexOrderHandler).Methods("POST")
+	api.Handle("/dcrdex/order/accelerate",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.AccelerateDcrdexOrderHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/actions", handlers.GetDcrdexActionsHandler).Methods("GET")
 	api.HandleFunc("/dcrdex/actions/take", handlers.TakeDcrdexActionHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/trade", handlers.PlaceDcrdexOrderHandler).Methods("POST")
@@ -316,9 +320,13 @@ func main() {
 	api.HandleFunc("/dcrdex/maxbuy", handlers.MaxDcrdexBuyHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/maxsell", handlers.MaxDcrdexSellHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/assets", handlers.GetDcrdexAssetsHandler).Methods("GET")
-	api.HandleFunc("/dcrdex/wallet/create", handlers.CreateDcrdexAssetWalletHandler).Methods("POST")
+	api.Handle("/dcrdex/wallet/create",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.CreateDcrdexAssetWalletHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/wallet/txs", handlers.GetDcrdexWalletTxsHandler).Methods("GET")
-	api.HandleFunc("/dcrdex/wallet/send", handlers.SendDcrdexWalletHandler).Methods("POST")
+	api.Handle("/dcrdex/wallet/send",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.SendDcrdexWalletHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/wallet/txfee", handlers.EstimateDcrdexSendFeeHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/wallet/open", handlers.OpenDcrdexWalletHandler).Methods("POST")
 	api.HandleFunc("/dcrdex/wallet/close", handlers.CloseDcrdexWalletHandler).Methods("POST")
@@ -335,7 +343,9 @@ func main() {
 	api.HandleFunc("/dcrdex/rates", handlers.GetDcrdexRatesHandler).Methods("GET")
 	api.HandleFunc("/dcrdex/rate-sources", handlers.GetDcrdexRateSourcesHandler).Methods("GET")
 	api.HandleFunc("/dcrdex/rate-sources", handlers.SaveDcrdexRateSourcesHandler).Methods("POST")
-	api.HandleFunc("/dcrdex/seed", handlers.ExportDcrdexSeedHandler).Methods("POST")
+	api.Handle("/dcrdex/seed",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.ExportDcrdexSeedHandler))).Methods("POST")
 	api.HandleFunc("/dcrdex/seed/backed-up", handlers.MarkDcrdexSeedBackedUpHandler).Methods("POST")
 	api.Handle("/dcrdex/discover-account",
 		middleware.DexDiscover.Middleware()(
@@ -395,8 +405,12 @@ func main() {
 	api.HandleFunc("/wallet/claimable-account-names", handlers.ClaimableAccountNamesHandler).Methods("GET")
 	api.HandleFunc("/wallet/account-extended-pubkey", handlers.GetAccountExtendedPubKeyHandler).Methods("GET")
 	api.HandleFunc("/wallet/privacy/status", handlers.PrivacyStatusHandler).Methods("GET")
-	api.HandleFunc("/wallet/privacy/setup", handlers.PrivacySetupHandler).Methods("POST")
-	api.HandleFunc("/wallet/privacy/start", handlers.PrivacyStartHandler).Methods("POST")
+	api.Handle("/wallet/privacy/setup",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.PrivacySetupHandler))).Methods("POST")
+	api.Handle("/wallet/privacy/start",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.PrivacyStartHandler))).Methods("POST")
 	api.HandleFunc("/wallet/privacy/stop", handlers.PrivacyStopHandler).Methods("POST")
 	api.HandleFunc("/wallet/privacy/events", handlers.StreamMixerEventsHandler).Methods("GET")
 	api.HandleFunc("/wallet/privacy/mixpool", handlers.MixpoolHandler).Methods("GET")
@@ -404,7 +418,9 @@ func main() {
 	api.HandleFunc("/wallet/mixer/debug", handlers.MixerDebugHandler).Methods("GET", "POST")
 	api.HandleFunc("/wallet/staking/vsps", handlers.ListVSPsHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/vsp-info", handlers.VSPInfoHandler).Methods("GET")
-	api.HandleFunc("/wallet/staking/purchase", handlers.PurchaseTicketsHandler).Methods("POST")
+	api.Handle("/wallet/staking/purchase",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.PurchaseTicketsHandler))).Methods("POST")
 	api.HandleFunc("/wallet/staking/purchase/status", handlers.PurchaseStatusHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/purchase/events", handlers.StreamPurchaseEventsHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/tickets", handlers.ListTicketsHandler).Methods("GET")
@@ -417,12 +433,16 @@ func main() {
 	api.HandleFunc("/wallet/staking/autobuyer/status", handlers.AutobuyerStatusHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/autobuyer/settings", handlers.GetAutobuyerSettingsHandler).Methods("GET")
 	api.HandleFunc("/wallet/staking/autobuyer/settings", handlers.SaveAutobuyerSettingsHandler).Methods("POST")
-	api.HandleFunc("/wallet/staking/autobuyer/start", handlers.StartAutobuyerHandler).Methods("POST")
+	api.Handle("/wallet/staking/autobuyer/start",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.StartAutobuyerHandler))).Methods("POST")
 	api.HandleFunc("/wallet/staking/autobuyer/stop", handlers.StopAutobuyerHandler).Methods("POST")
 	api.HandleFunc("/wallet/staking/autobuyer/events", handlers.StreamAutobuyerEventsHandler).Methods("GET")
 	api.HandleFunc("/wallet/settings", handlers.GetSettingsHandler).Methods("GET")
 	api.HandleFunc("/wallet/settings", handlers.SaveSettingsHandler).Methods("POST")
-	api.HandleFunc("/wallet/settings/change-passphrase", handlers.ChangePassphraseHandler).Methods("POST")
+	api.Handle("/wallet/settings/change-passphrase",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.ChangePassphraseHandler))).Methods("POST")
 	api.Handle("/wallet/settings/discover-addresses",
 		middleware.RateLimit("discover-addresses", 30*time.Second, 1)(
 			http.HandlerFunc(handlers.DiscoverAddressesHandler))).Methods("POST")
@@ -483,7 +503,9 @@ func main() {
 	api.HandleFunc("/wallet/governance/archive", handlers.GetPoliteiaArchiveHandler).Methods("GET")
 	api.HandleFunc("/wallet/governance/archive/export", handlers.ExportPoliteiaArchiveHandler).Methods("GET")
 	api.HandleFunc("/wallet/governance/archive/import", handlers.ImportPoliteiaArchiveHandler).Methods("POST")
-	api.HandleFunc("/wallet/governance/votetrickle/start", handlers.StartVoteTrickleHandler).Methods("POST")
+	api.Handle("/wallet/governance/votetrickle/start",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.StartVoteTrickleHandler))).Methods("POST")
 	api.HandleFunc("/wallet/governance/votetrickle/stop", handlers.StopVoteTrickleHandler).Methods("POST")
 	api.HandleFunc("/wallet/governance/votetrickle/status", handlers.VoteTrickleStatusHandler).Methods("GET")
 	api.HandleFunc("/wallet/governance/votetrickle/events", handlers.StreamVoteTrickleEventsHandler).Methods("GET")
@@ -647,7 +669,9 @@ func main() {
 	api.Handle("/br/mcp/pending/resolve", auth.RequireAppPassword(http.HandlerFunc(handlers.BisonrelayMCPResolvePendingHandler))).Methods("POST")
 	api.Handle("/br/mcp/spend", auth.RequireAppPassword(http.HandlerFunc(handlers.BisonrelayMCPSpendHandler))).Methods("GET")
 	api.HandleFunc("/wallet/ln/status", handlers.LightningStatusHandler).Methods("GET")
-	api.HandleFunc("/wallet/ln/setup", handlers.LightningSetupHandler).Methods("POST")
+	api.Handle("/wallet/ln/setup",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.LightningSetupHandler))).Methods("POST")
 	api.Handle("/wallet/ln/unlock",
 		middleware.Unlock.Middleware()(
 			http.HandlerFunc(handlers.LightningUnlockHandler))).Methods("POST")
@@ -690,10 +714,14 @@ func main() {
 	api.HandleFunc("/wallet/validate-address", handlers.ValidateAddressHandler).Methods("GET")
 	api.HandleFunc("/wallet/chain-mode", handlers.GetChainModeHandler).Methods("GET")
 	api.HandleFunc("/wallet/chain-mode", handlers.SetChainModeHandler).Methods("POST")
-	api.HandleFunc("/wallet/sign-message", handlers.SignMessageHandler).Methods("POST")
+	api.Handle("/wallet/sign-message",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.SignMessageHandler))).Methods("POST")
 	api.HandleFunc("/wallet/verify-message", handlers.VerifyMessageHandler).Methods("POST")
 	api.HandleFunc("/wallet/construct-transaction", handlers.ConstructTransactionHandler).Methods("POST")
-	api.HandleFunc("/wallet/sign-publish-transaction", handlers.SignPublishTransactionHandler).Methods("POST")
+	api.Handle("/wallet/sign-publish-transaction",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.SignPublishTransactionHandler))).Methods("POST")
 	api.HandleFunc("/wallet/decode-signed-transaction", handlers.DecodeSignedTransactionHandler).Methods("POST")
 	api.HandleFunc("/wallet/broadcast-signed-transaction", handlers.BroadcastSignedTransactionHandler).Methods("POST")
 	api.HandleFunc("/wallet/build-sign-request", handlers.BuildSignRequestHandler).Methods("POST")
@@ -702,20 +730,34 @@ func main() {
 
 	// Shared wallets: multisig coordinated over Bison Relay.
 	api.HandleFunc("/msig/wallets", handlers.MsigWalletsHandler).Methods("GET")
-	api.HandleFunc("/msig/wallets/invite", handlers.MsigInviteHandler).Methods("POST")
-	api.HandleFunc("/msig/wallets/accept", handlers.MsigAcceptHandler).Methods("POST")
-	api.HandleFunc("/msig/wallets/activate", handlers.MsigActivateHandler).Methods("POST")
-	api.HandleFunc("/msig/wallets/confirm", handlers.MsigConfirmHandler).Methods("POST")
+	api.Handle("/msig/wallets/invite",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigInviteHandler))).Methods("POST")
+	api.Handle("/msig/wallets/accept",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigAcceptHandler))).Methods("POST")
+	api.Handle("/msig/wallets/activate",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigActivateHandler))).Methods("POST")
+	api.Handle("/msig/wallets/confirm",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigConfirmHandler))).Methods("POST")
 	api.HandleFunc("/msig/wallets/decline", handlers.MsigDeclineHandler).Methods("POST")
 	api.HandleFunc("/msig/wallets/cancel", handlers.MsigCancelHandler).Methods("POST")
 	api.HandleFunc("/msig/wallets/detail", handlers.MsigDetailHandler).Methods("GET")
 	api.HandleFunc("/msig/wallets/backup", handlers.MsigBackupHandler).Methods("GET")
 	api.HandleFunc("/msig/wallets/history", handlers.MsigHistoryHandler).Methods("GET")
-	api.HandleFunc("/msig/wallets/restore", handlers.MsigRestoreHandler).Methods("POST")
+	api.Handle("/msig/wallets/restore",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigRestoreHandler))).Methods("POST")
 	api.HandleFunc("/msig/hide", handlers.MsigHideHandler).Methods("POST")
-	api.HandleFunc("/msig/proposals/propose", handlers.MsigProposeHandler).Methods("POST")
+	api.Handle("/msig/proposals/propose",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigProposeHandler))).Methods("POST")
 	api.HandleFunc("/msig/proposals/preview", handlers.MsigPreviewHandler).Methods("POST")
-	api.HandleFunc("/msig/proposals/sign", handlers.MsigSignHandler).Methods("POST")
+	api.Handle("/msig/proposals/sign",
+		middleware.Unlock.Middleware()(
+			http.HandlerFunc(handlers.MsigSignHandler))).Methods("POST")
 	api.HandleFunc("/msig/proposals/reject", handlers.MsigRejectHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/abort", handlers.MsigAbortHandler).Methods("POST")
 	api.HandleFunc("/msig/proposals/rebroadcast", handlers.MsigRebroadcastHandler).Methods("POST")
