@@ -18,7 +18,7 @@ var nodeTools = []toolDef{
 		func(ctx context.Context, _ emptyInput) (any, error) { return services.FetchNodeStatus(ctx) }),
 	readTool("node", "node_dashboard",
 		"Get the node dashboard summary: chain, circulating supply, staking and treasury overview.",
-		func(_ context.Context, _ emptyInput) (any, error) { return services.FetchDashboardData() }),
+		func(ctx context.Context, _ emptyInput) (any, error) { return services.FetchDashboardDataContext(ctx) }),
 	readTool("node", "node_blockchain_info",
 		"Get detailed blockchain info from dcrd (best block, difficulty, chainwork, etc.).",
 		func(ctx context.Context, _ emptyInput) (any, error) { return services.FetchBlockchainInfo(ctx) }),

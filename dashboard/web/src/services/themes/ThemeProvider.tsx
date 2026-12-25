@@ -160,35 +160,44 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     cacheActiveTheme(active);
   }, [active]);
 
-  // Load the persisted store from the server once.
+  // Load the persisted store from the server on mount, and reload once the
+  // user signs in (when ThemeProvider mounted outside AuthGate while locked).
   useEffect(() => {
     let cancelled = false;
-    getThemeStore()
-      .then((store) => {
-        if (cancelled) return;
-        if (!store || typeof store !== 'object' || store.schema !== THEME_SCHEMA_VERSION) {
-          return;
-        }
-        setCustoms(
-          Array.isArray(store.customThemes)
-            ? store.customThemes
-                .map((t) => sanitizeStoredTheme(t))
-                .filter((t): t is Theme => t !== null)
-                .map((t) => ({ ...t, builtin: false }))
-            : [],
-        );
-        if (typeof store.activeThemeId === 'string' && store.activeThemeId) {
-          setActiveThemeId(store.activeThemeId);
-        }
-      })
-      .catch(() => {
-        /* keep the cached/default theme when the server is unreachable */
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    let seq = 0;
+    const loadStore = () => {
+      const reqId = ++seq;
+      getThemeStore()
+        .then((store) => {
+          if (cancelled || reqId !== seq) return;
+          if (!store || typeof store !== 'object' || store.schema !== THEME_SCHEMA_VERSION) {
+            return;
+          }
+          setCustoms(
+            Array.isArray(store.customThemes)
+              ? store.customThemes
+                  .map((t) => sanitizeStoredTheme(t))
+                  .filter((t): t is Theme => t !== null)
+                  .map((t) => ({ ...t, builtin: false }))
+              : [],
+          );
+          if (typeof store.activeThemeId === 'string' && store.activeThemeId) {
+            setActiveThemeId(store.activeThemeId);
+          }
+        })
+        .catch(() => {
+          /* keep the cached/default theme when locked or unreachable */
+        })
+        .finally(() => {
+          if (!cancelled && reqId === seq) setLoading(false);
+        });
+    };
+    loadStore();
+    const onAuthReady = () => loadStore();
+    window.addEventListener('dcrpulse:auth-authenticated', onAuthReady);
     return () => {
       cancelled = true;
+      window.removeEventListener('dcrpulse:auth-authenticated', onAuthReady);
     };
   }, []);
 

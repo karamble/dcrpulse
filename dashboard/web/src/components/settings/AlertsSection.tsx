@@ -31,16 +31,44 @@ const CATEGORIES: { key: string; label: string; description: string }[] = [
 // recorded entries stay until read.
 export const AlertsSection = () => {
   const [disabled, setDisabled] = useState<Set<string>>(new Set());
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const loadSettings = async () => {
+    setLoadError('');
+    try {
+      const s = await getAlertsSettings();
+      setDisabled(new Set(s.disabled ?? []));
+      setLoaded(true);
+    } catch {
+      setLoaded(false);
+      setLoadError('Failed to load alert settings. Retry before changing toggles.');
+    }
+  };
+
   useEffect(() => {
+    let cancelled = false;
     getAlertsSettings()
-      .then((s) => setDisabled(new Set(s.disabled ?? [])))
-      .catch(() => {});
+      .then((s) => {
+        if (cancelled) return;
+        setDisabled(new Set(s.disabled ?? []));
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoaded(false);
+        setLoadError('Failed to load alert settings. Retry before changing toggles.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggle = async (key: string, enabled: boolean) => {
+    if (!loaded || busy) return;
+    const prev = disabled;
     const next = new Set(disabled);
     if (enabled) {
       next.delete(key);
@@ -55,7 +83,7 @@ export const AlertsSection = () => {
       refreshAlertsSummary();
     } catch {
       setError('Failed to save alert settings.');
-      setDisabled(disabled);
+      setDisabled(prev);
     } finally {
       setBusy(false);
     }
@@ -73,6 +101,18 @@ export const AlertsSection = () => {
           </>
         }
       />
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 text-sm text-destructive">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadSettings}
+            className="px-2.5 py-1 rounded border border-border text-foreground hover:bg-muted/50 text-xs"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="space-y-3">
         {CATEGORIES.map((c) => (
@@ -81,7 +121,7 @@ export const AlertsSection = () => {
             label={c.label}
             description={c.description}
             checked={!disabled.has(c.key)}
-            disabled={busy}
+            disabled={!loaded || busy}
             onChange={(next) => toggle(c.key, next)}
           />
         ))}

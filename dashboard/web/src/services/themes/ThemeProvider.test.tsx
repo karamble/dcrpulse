@@ -82,4 +82,30 @@ describe('ThemeProvider malformed persisted theme resilience', () => {
       expect(screen.getByTestId('probe').textContent).toBe(PULSE_THEME_ID);
     });
   });
+
+  it('reloads server themes when auth transitions to authenticated after an initial 401', async () => {
+    vi.mocked(getThemeStore)
+      .mockRejectedValueOnce(new Error('401 Unauthorized'))
+      .mockResolvedValueOnce({
+        schema: 1,
+        activeThemeId: 'daybreak',
+        customThemes: [],
+      });
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('probe').textContent).toBe(PULSE_THEME_ID);
+    });
+
+    window.dispatchEvent(new Event('dcrpulse:auth-authenticated'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('probe').textContent).toBe('daybreak');
+    });
+  });
 });

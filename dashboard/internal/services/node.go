@@ -122,14 +122,26 @@ func (s *chainSnapshot) bestHeader(ctx context.Context) (*chainjson.GetBlockHead
 	return s.bestHdr, s.headerErr
 }
 
-// FetchDashboardData assembles the dashboard payload. The sections are
-// independent, so they run concurrently; one that fails is named in Degraded
-// and left zeroed. Only a total failure returns an error.
+const dashboardFetchTimeout = 10 * time.Second
+
+// FetchDashboardData assembles the dashboard payload under a bounded timeout.
 func FetchDashboardData() (*types.DashboardData, error) {
+	return FetchDashboardDataContext(context.Background())
+}
+
+// FetchDashboardDataContext assembles the dashboard payload using ctx (capped
+// at dashboardFetchTimeout). The sections are independent, so they run
+// concurrently; one that fails is named in Degraded and left zeroed. Only a
+// total failure returns an error.
+func FetchDashboardDataContext(ctx context.Context) (*types.DashboardData, error) {
 	if rpc.DcrdClient == nil {
 		return nil, fmt.Errorf("dcrd client not available")
 	}
-	ctx := context.Background()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, dashboardFetchTimeout)
+	defer cancel()
 	snap := &chainSnapshot{}
 
 	var (

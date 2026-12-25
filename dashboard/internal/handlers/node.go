@@ -25,7 +25,7 @@ func GetDashboardDataHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := services.FetchDashboardData()
+	data, err := services.FetchDashboardDataContext(r.Context())
 	if err != nil {
 		nodeLog.Errorf("Error fetching dashboard data: %v", err)
 		respondDaemonError(w, r, services.LogComponentDcrd, err)
