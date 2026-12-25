@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/decred/dcrd/dcrutil/v4"
@@ -133,6 +135,25 @@ func SetMCPTLSHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, mcp.TLSStatus())
 }
 
+// maxMCPGrantExpiryHours caps a spend grant's lifetime at 1 year to avoid
+// time.Duration overflow and accidental never-expiring grants.
+const maxMCPGrantExpiryHours = 24 * 365
+
+func parseGrantExpiry(hours float64, now time.Time) (time.Time, error) {
+	if math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 || hours > maxMCPGrantExpiryHours {
+		return time.Time{}, fmt.Errorf("expiryHours must be between 0 and %d", maxMCPGrantExpiryHours)
+	}
+	if hours == 0 {
+		return time.Time{}, nil
+	}
+	return now.Add(time.Duration(hours * float64(time.Hour))), nil
+}
+
+// agentSurfaceMu serializes AuthDisableHandler's teardown of agent surfaces
+// (MCP listener, spend grants, BR-MCP bridge) against handlers that enable
+// those surfaces or install grants/passphrases while checking auth.Enabled().
+var agentSurfaceMu sync.Mutex
+
 // SetMCPEnabledHandler starts or stops the MCP listener and persists the new
 // on/off state. It returns the resulting live status.
 func SetMCPEnabledHandler(w http.ResponseWriter, r *http.Request) {
@@ -142,6 +163,8 @@ func SetMCPEnabledHandler(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &req) {
 		return
 	}
+	agentSurfaceMu.Lock()
+	defer agentSurfaceMu.Unlock()
 	// The agent surface can move funds, so it must not run on an install whose
 	// dashboard has no password: the settings that widen an agent's authority
 	// would be reachable by anything that can talk to the port.
@@ -348,12 +371,19 @@ func SetMCPGrantHandler(w http.ResponseWriter, r *http.Request) {
 			allow = append(allow, s)
 		}
 	}
-	var expiry time.Time
-	if req.ExpiryHours > 0 {
-		expiry = time.Now().Add(time.Duration(req.ExpiryHours * float64(time.Hour)))
+	expiry, err := parseGrantExpiry(req.ExpiryHours, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
-	mcp.SetSpendGrant(id, mcp.GrantSpec{
+	agentSurfaceMu.Lock()
+	defer agentSurfaceMu.Unlock()
+	if !auth.Enabled() {
+		http.Error(w, auth.ErrAppPasswordRequired, http.StatusConflict)
+		return
+	}
+	if err := mcp.SetSpendGrantActive(id, mcp.GrantSpec{
 		Accounts:    req.Accounts,
 		PerTxAtoms:  int64(perTx),
 		DailyAtoms:  int64(daily),
@@ -361,7 +391,17 @@ func SetMCPGrantHandler(w http.ResponseWriter, r *http.Request) {
 		Expiry:      expiry,
 		Passphrase:  pass, // copied by the store; our slice is wiped on return
 		WriteScopes: scopes,
-	})
+	}); err != nil {
+		switch {
+		case errors.Is(err, mcp.ErrAgentNotFound):
+			http.Error(w, "agent not found", http.StatusNotFound)
+		case errors.Is(err, mcp.ErrAgentBlocked):
+			http.Error(w, err.Error(), http.StatusConflict)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

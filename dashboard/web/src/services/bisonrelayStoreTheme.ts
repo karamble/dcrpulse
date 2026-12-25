@@ -29,13 +29,16 @@ const altText = (s: string): string => encodeURIComponent(s);
 
 // tmplText neutralizes markdown/template/embed metacharacters in product strings
 // that are placed RAW into generated template source (section headings, static
-// category cards). Defense in depth: the backend also validates title/tags.
+// category cards). Defense in depth: the backend also validates sku/title/tags.
 const tmplText = (s: string): string =>
   s
-    .replace(/--embed/gi, '')
-    .replace(/--form/gi, '')
-    .replace(/[{}[\]`]/g, '')
+    .replace(/--\/?[a-z0-9]+(?:\[|--)/gi, '')
+    .replace(/[{}[\]`"\\]/g, '')
     .trim();
+
+// safeSku keeps only characters valid in a store SKU so legacy or untrusted
+// SKUs cannot break out of Go template strings, cover paths, or markdown links.
+const safeSku = (sku: string): string => sku.replace(/[^A-Za-z0-9._-]/g, '').replace(/^\.+|\.\.+/g, '');
 
 export const categorySlug = (tag: string): string =>
   tag.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'category';
@@ -55,13 +58,14 @@ const distinctTags = (products: BisonrelayStoreProduct[]): string[] => {
 };
 
 const coverEmbed = (p: BisonrelayStoreProduct): string =>
-  `--embed[alt=${altText(p.title)},type=image/jpeg,localfilename=covers/${p.sku}.jpg]--`;
+  `--embed[alt=${altText(p.title)},type=image/jpeg,localfilename=covers/${safeSku(p.sku)}.jpg]--`;
 
 // _cover.tmpl: a {{define "cover"}} that emits the matching product's cover embed.
 // Used by index.tmpl (per ranged product) and product.tmpl (the page's product).
 const buildCoverTmpl = (products: BisonrelayStoreProduct[]): string => {
   const arms = products
-    .map((p) => `{{ if eq .SKU "${p.sku}" }}${coverEmbed(p)}{{ end }}`)
+    .filter((p) => safeSku(p.sku) !== '')
+    .map((p) => `{{ if eq .SKU ${JSON.stringify(p.sku)} }}${coverEmbed(p)}{{ end }}`)
     .join('');
   return `${GEN}\n{{ define "cover" }}${arms}{{ end }}\n`;
 };
@@ -94,7 +98,7 @@ const buildCategoryTmpl = (tag: string, products: BisonrelayStoreProduct[]): str
     .filter((p) => (p.tags ?? []).includes(tag))
     .map(
       (p) =>
-        `${coverEmbed(p)}\n**[${tmplText(p.title)}](product/${p.sku})**\n$${(p.price || 0).toFixed(2)} USD\n`,
+        `${coverEmbed(p)}\n**[${tmplText(p.title)}](product/${encodeURIComponent(p.sku)})**\n$${(p.price || 0).toFixed(2)} USD\n`,
     )
     .join('\n');
   return (

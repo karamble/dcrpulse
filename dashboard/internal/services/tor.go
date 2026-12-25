@@ -48,7 +48,18 @@ func ReadTorSettings() types.TorSettings {
 // torSettingsPath is a var so tests can point the toggle at a temp file.
 var torSettingsPath = config.TorPointerPath
 
-var torUnreadableOnce sync.Once
+var (
+	torUnreadableOnce sync.Once
+	torSettingsMu     sync.Mutex
+)
+
+// ClampTorCircuitLimit normalizes an out-of-range circuit limit to the default.
+func ClampTorCircuitLimit(limit int) int {
+	if limit < 1 || limit > 1000 {
+		return torDefaultCircuitLimit
+	}
+	return limit
+}
 
 // readTorSettings reads the pointer at path. A pointer that exists but cannot
 // be read or parsed reads as Tor on: the setting is unknown, and guessing off
@@ -74,26 +85,51 @@ func readTorSettings(path string) types.TorSettings {
 // WriteTorSettings persists the Tor toggle state, bumping Rev so every
 // supervisor relaunches its daemon with the new flags.
 func WriteTorSettings(in types.TorSettings) (types.TorSettings, error) {
-	cur := ReadTorSettings()
+	torSettingsMu.Lock()
+	defer torSettingsMu.Unlock()
+	path := torSettingsPath()
+	cur := readTorSettings(path)
+	return writeTorSettingsLocked(path, cur, in)
+}
+
+// UpdateTorSettings performs an atomic read-modify-write under torSettingsMu.
+// The candidate returned by fn has its CircuitLimit clamped before comparing
+// against cur; when nothing changes, no file is written and Rev is not bumped.
+func UpdateTorSettings(fn func(cur types.TorSettings) types.TorSettings) (prev, out types.TorSettings, changed bool, err error) {
+	torSettingsMu.Lock()
+	defer torSettingsMu.Unlock()
+	path := torSettingsPath()
+	cur := readTorSettings(path)
+	next := fn(cur)
+	next.CircuitLimit = ClampTorCircuitLimit(next.CircuitLimit)
+	next.Rev = cur.Rev
+	if next == cur {
+		return cur, cur, false, nil
+	}
+	out, err = writeTorSettingsLocked(path, cur, next)
+	if err != nil {
+		return cur, out, false, err
+	}
+	return cur, out, true, nil
+}
+
+func writeTorSettingsLocked(path string, cur, in types.TorSettings) (types.TorSettings, error) {
 	out := types.TorSettings{
 		Enabled:      in.Enabled,
 		Isolation:    in.Isolation,
 		DcrdOnion:    in.DcrdOnion,
 		LnOnion:      in.LnOnion,
-		CircuitLimit: in.CircuitLimit,
+		CircuitLimit: ClampTorCircuitLimit(in.CircuitLimit),
 		Rev:          cur.Rev + 1,
 	}
-	if out.CircuitLimit < 1 || out.CircuitLimit > 1000 {
-		out.CircuitLimit = torDefaultCircuitLimit
-	}
-	if err := os.MkdirAll(config.StackControlDir(), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return out, err
 	}
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return out, err
 	}
-	if err := fsutil.WriteFileAtomic(config.TorPointerPath(), data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(path, data, 0o644); err != nil {
 		return out, err
 	}
 	return out, nil

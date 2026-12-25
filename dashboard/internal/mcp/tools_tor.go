@@ -89,24 +89,27 @@ var torTools = []toolDef{
 				recordSpend(a, "tor_set_settings", 0, 0, "", "denied", err.Error())
 				return nil, err
 			}
-			cur := services.ReadTorSettings()
-			next, named := applyTorSettings(cur, in)
+			var named string
+			prev, out, changed, err := services.UpdateTorSettings(func(cur types.TorSettings) types.TorSettings {
+				var next types.TorSettings
+				next, named = applyTorSettings(cur, in)
+				return next
+			})
+			if err != nil {
+				recordSpend(a, "tor_set_settings", 0, 0, "", "error", err.Error())
+				return nil, err
+			}
 			// A write bumps Rev and relaunches every daemon, so a call that
-			// changes nothing does nothing.
-			if next == cur {
+			// changes nothing (including after clamping circuitLimit) skips the write.
+			if !changed {
 				detail := "no fields given"
 				if named != "" {
 					detail = named + " already set"
 				}
 				recordSpend(a, "tor_set_settings", 0, 0, "", "unchanged", detail)
-				return cur, nil
+				return prev, nil
 			}
-			out, err := services.WriteTorSettings(next)
-			if err != nil {
-				recordSpend(a, "tor_set_settings", 0, 0, "", "error", err.Error())
-				return nil, err
-			}
-			recordSpend(a, "tor_set_settings", 0, 0, "", "ok", torSettingsChanges(cur, out))
+			recordSpend(a, "tor_set_settings", 0, 0, "", "ok", torSettingsChanges(prev, out))
 			return out, nil
 		}),
 	agentTool("tor", "tor_new_identity",

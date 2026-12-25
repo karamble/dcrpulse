@@ -58,6 +58,21 @@ type webAck struct {
 	Msg string `json:"msg"`
 }
 
+// IsAppRejection reports whether err is a definitive refusal from bisonw before
+// a fund move started (locked session or an explicit ok:false application
+// reply), as opposed to a transport timeout, EOF, or 5xx where bisonw may still
+// have accepted and broadcast the operation.
+func IsAppRejection(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrDexLocked) || errors.Is(err, errUnauthed) {
+		return true
+	}
+	var wm *webMsgError
+	return errors.As(err, &wm)
+}
+
 // NewWebClient constructs a WebClient for bisonw's webserver, trusting cfg's
 // pinned TLS cert (web.cert). User/Pass are unused (the webserver authenticates
 // by session cookie, not HTTP Basic).

@@ -650,14 +650,23 @@ var dexTools = []toolDef{
 			if err != nil {
 				return nil, err
 			}
-			has, err := c.HasWallet(ctx, in.AssetID)
+			raw, err := c.Wallets(ctx)
 			if err != nil {
 				return nil, err
 			}
-			if !has {
-				return nil, fmt.Errorf("no DEX wallet configured for asset %d", in.AssetID)
+			var wallets []json.RawMessage
+			if err := json.Unmarshal(raw, &wallets); err != nil {
+				return nil, fmt.Errorf("decode DEX wallets: %w", err)
 			}
-			return c.Wallets(ctx)
+			for _, w := range wallets {
+				var hdr struct {
+					AssetID uint32 `json:"assetID"`
+				}
+				if json.Unmarshal(w, &hdr) == nil && hdr.AssetID == in.AssetID {
+					return w, nil
+				}
+			}
+			return nil, fmt.Errorf("no DEX wallet configured for asset %d", in.AssetID)
 		}),
 	readTool("dex", "dex_orders",
 		"List the user's active and recent DEX orders. Optional 'host' to filter by DEX server.",
@@ -700,11 +709,18 @@ var dexTools = []toolDef{
 	readTool("dex", "dex_account",
 		"Get the per-server account state (tier, reputation, bonds) for a registered DEX host.",
 		func(ctx context.Context, in dexHostInput) (any, error) {
+			if strings.TrimSpace(in.Host) == "" {
+				return nil, fmt.Errorf("host is required (see dex_exchanges)")
+			}
 			c, err := rpc.DcrdexClient()
 			if err != nil {
 				return nil, err
 			}
-			return c.Exchanges(ctx)
+			raw, err := c.Exchanges(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return lookupConfiguredExchange(raw, in.Host)
 		}),
 	readTool("dex", "dex_preorder",
 		"Get the pre-order estimate (swap/redeem fee estimates and order options) for a prospective order. Requires the DEX unlocked.",
@@ -786,7 +802,7 @@ var dexTools = []toolDef{
 	readTool("dex", "dex_assets",
 		"Get the DCRDEX supported-asset catalog (wallet definitions and config-option schemas).",
 		func(ctx context.Context, _ emptyInput) (any, error) {
-			return dexassets.Raw(), nil
+			return json.RawMessage(dexassets.Raw()), nil
 		}),
 	readTool("dex", "dex_rates",
 		"Get current USD prices for DEX assets, from Kraken with a Bison Relay fallback for DCR and BTC.",
@@ -1011,8 +1027,15 @@ var dexTools = []toolDef{
 			}
 			raw, err := client.Trade(ctx, in.Host, in.IsLimit, in.Sell, in.Base, in.Quote, in.Qty, in.Rate, in.TifNow, nil)
 			if err != nil {
-				h.refund(outlay)
-				recordSpend(a, "dex_place_order", 0, amountDCR, in.Host, "error", err.Error())
+				if bisonw.IsAppRejection(err) {
+					h.refund(outlay)
+					recordSpend(a, "dex_place_order", 0, amountDCR, in.Host, "error", err.Error())
+				} else {
+					// Keep the reservation on ambiguous/timeout/5xx errors:
+					// bisonw may still have accepted and submitted the order.
+					recordSpend(a, "dex_place_order", 0, amountDCR, in.Host, "error",
+						"reservation kept, the order may still have been placed: "+err.Error())
+				}
 				return nil, err
 			}
 			recordSpend(a, "dex_place_order", 0, amountDCR, in.Host, "ok", detail)
@@ -1341,9 +1364,16 @@ var dexTools = []toolDef{
 				return nil, err
 			}
 			if err := client.PostBond(ctx, in.Host, "", in.Bond, bisonw.AssetDCR, in.MaintainTier); err != nil {
-				h.refund(capAtoms)
+				if bisonw.IsAppRejection(err) {
+					h.refund(capAtoms)
+					recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "error", err.Error())
+				} else {
+					// Keep the reservation on ambiguous/timeout/5xx errors:
+					// bisonw continues broadcasting a bond after client timeout.
+					recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "error",
+						"reservation kept, the bond may still have been broadcast: "+err.Error())
+				}
 				services.EndDexBondPost(in.Host, err)
-				recordSpend(a, "dex_post_bond", 0, amountDCR, in.Host, "error", err.Error())
 				return nil, err
 			}
 			services.EndDexBondPost(in.Host, nil)

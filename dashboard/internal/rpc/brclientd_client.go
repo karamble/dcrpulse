@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -1374,6 +1375,25 @@ func brclientdOpenGET(ctx context.Context, cli *http.Client, path brPath, query 
 // brclientdPostJSON issues a POST with a JSON body to brclientd's status
 // server and expects a 204 No Content reply. Used by per-contact action
 // endpoints that share the same fire-and-forget shape.
+// BRStatusError records a non-success HTTP status returned by brclientd.
+type BRStatusError struct {
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *BRStatusError) Error() string {
+	return fmt.Sprintf("brclientd %s: HTTP %d: %s", e.Path, e.StatusCode, e.Body)
+}
+
+// IsBRClientError reports whether err is an explicit HTTP 4xx rejection from
+// brclientd (the daemon refused the request before starting work), as opposed
+// to a timeout, EOF, or 5xx where an operation may already be in flight.
+func IsBRClientError(err error) bool {
+	var se *BRStatusError
+	return errors.As(err, &se) && se.StatusCode >= 400 && se.StatusCode < 500
+}
+
 func brclientdPostJSON(ctx context.Context, path brPath, body any) error {
 	return brclientdPostJSONOn(ctx, statusPort, path, body)
 }
@@ -1404,7 +1424,7 @@ func brclientdPostJSONOn(ctx context.Context, port brclientdPort, path brPath, b
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return fmt.Errorf("brclientd %s: HTTP %d: %s", path, resp.StatusCode, buf)
+		return &BRStatusError{Path: string(path), StatusCode: resp.StatusCode, Body: string(buf)}
 	}
 	return nil
 }

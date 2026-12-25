@@ -28,6 +28,7 @@ var resourceURIs = []string{
 	"dcrpulse://staking/activity",
 	"dcrpulse://privacy/mixer",
 	"dcrpulse://mcp/audit",
+	"dcrpulse://bisonrelay/mcp",
 }
 
 const auditResourceURI = "dcrpulse://mcp/audit"

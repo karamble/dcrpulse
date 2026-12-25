@@ -5,6 +5,7 @@
 package mcp
 
 import (
+	"dcrpulse/internal/services"
 	"dcrpulse/internal/utils"
 
 	"context"
@@ -73,11 +74,16 @@ type spendGrant struct {
 	spentAtoms  int64 // spent in the current rolling window (all DCR fund moves)
 	windowStart time.Time
 
-	// gen identifies this grant instance. A reservation carries the gen it was
-	// charged against so a refund cannot land on a different instance: revoking
-	// and re-issuing starts a fresh window, and crediting an old hold into it
-	// would hand back headroom the new grant never spent.
+	// gen identifies this spend window. A reservation carries the gen it was
+	// charged against so a refund cannot land on a different window.
 	gen uint64
+
+	// docGen bumps on every set() call (including edits that preserve the 24h
+	// window), and walletGen captures services.WalletGeneration() at grant time.
+	// Both are re-verified after operator approval so a concurrent grant edit,
+	// revoke, or wallet switch cannot slip past gateApproval.
+	docGen    uint64
+	walletGen uint64
 }
 
 // hold is the receipt for a reservation, and the only way to refund one. It
@@ -125,9 +131,10 @@ type GrantInfo struct {
 }
 
 type grantStore struct {
-	mu      sync.Mutex
-	byAgent map[string]*spendGrant
-	nextGen uint64 // monotonic; every grant instance gets its own
+	mu         sync.Mutex
+	byAgent    map[string]*spendGrant
+	nextGen    uint64 // monotonic; every spend window gets its own
+	nextDocGen uint64 // monotonic; every set() call gets its own
 }
 
 func newGrantStore() *grantStore { return &grantStore{byAgent: map[string]*spendGrant{}} }
@@ -147,7 +154,10 @@ func (s *grantStore) set(agentID string, spec GrantSpec, now time.Time) {
 	// refundable; a fresh window gets a fresh generation, so a hold charged to
 	// the old one cannot credit it.
 	s.nextGen++
+	s.nextDocGen++
 	spent, windowStart, gen := int64(0), now, s.nextGen
+	docGen := s.nextDocGen
+	walletGen := services.WalletGeneration()
 	if old := s.byAgent[agentID]; old != nil {
 		utils.Zero(old.passphrase)
 		if now.Sub(old.windowStart) < grantWindow {
@@ -172,6 +182,8 @@ func (s *grantStore) set(agentID string, spec GrantSpec, now time.Time) {
 	}
 	s.byAgent[agentID] = &spendGrant{
 		gen:         gen,
+		docGen:      docGen,
+		walletGen:   walletGen,
 		accounts:    accounts,
 		perTxAtoms:  spec.PerTxAtoms,
 		dailyAtoms:  spec.DailyAtoms,
@@ -286,17 +298,36 @@ func (s *grantStore) reserveLocked(g *spendGrant, amountAtoms, feeAtoms int64, n
 	return nil
 }
 
+// verifyStillAuthorized checks that the exact grant document and wallet
+// generation validated before gateApproval are still live and that the agent
+// has not been blocked in the meantime.
+func (s *grantStore) verifyStillAuthorized(agentID string, docGen, walletGen uint64, now time.Time) error {
+	if a := reg.agent(agentID); a != nil && a.blocked.Load() {
+		return errApprovalRevoked
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.currentLocked(agentID, now)
+	if err != nil {
+		return err
+	}
+	if g.docGen != docGen || services.WalletGeneration() != walletGen {
+		return errApprovalRevoked
+	}
+	return nil
+}
+
 // authorize validates a proposed wallet send against the agent's grant, reserves
 // the amount, and (when BR oversight is on) blocks for the operator's approval
 // of action.
 // On success it returns a private copy of the passphrase for immediate use and
 // the hold to refund with if the spend subsequently fails.
 func (s *grantStore) authorize(ctx context.Context, agentID string, account uint32, amountAtoms int64, toAddr, action string, now time.Time) ([]byte, hold, error) {
-	pass, gen, err := s.reserveForSend(agentID, account, amountAtoms, toAddr, now)
+	pass, gen, docGen, walletGen, err := s.reserveForSend(agentID, account, amountAtoms, toAddr, now)
 	if err != nil {
 		return nil, hold{}, err
 	}
-	h, err := s.approveHold(ctx, agentID, gen, amountAtoms, action)
+	h, err := s.approveHold(ctx, agentID, gen, docGen, walletGen, amountAtoms, action)
 	if err != nil {
 		utils.Zero(pass)
 		return nil, hold{}, err
@@ -305,10 +336,14 @@ func (s *grantStore) authorize(ctx context.Context, agentID string, account uint
 }
 
 // approveHold returns the hold for a reservation once the operator approves action,
-// refunding the reservation when the approval is refused.
-func (s *grantStore) approveHold(ctx context.Context, agentID string, gen uint64, reserved int64, action string) (hold, error) {
+// refunding the reservation when the approval is refused or the grant changes
+// before or during approval.
+func (s *grantStore) approveHold(ctx context.Context, agentID string, gen, docGen, walletGen uint64, reserved int64, action string) (hold, error) {
 	h := hold{store: s, agentID: agentID, gen: gen}
-	if err := gateApproval(ctx, agentID, action); err != nil {
+	recheck := func() error {
+		return s.verifyStillAuthorized(agentID, docGen, walletGen, time.Now())
+	}
+	if err := gateApprovalChecked(ctx, agentID, action, recheck); err != nil {
 		h.refund(reserved)
 		return hold{}, err
 	}
@@ -317,25 +352,25 @@ func (s *grantStore) approveHold(ctx context.Context, agentID string, gen uint64
 
 // reserveForSend performs the locked grant validation and reservation for a
 // wallet send, returning a private copy of the passphrase.
-func (s *grantStore) reserveForSend(agentID string, account uint32, amountAtoms int64, toAddr string, now time.Time) ([]byte, uint64, error) {
+func (s *grantStore) reserveForSend(agentID string, account uint32, amountAtoms int64, toAddr string, now time.Time) ([]byte, uint64, uint64, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, err := s.currentLocked(agentID, now)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, 0, err
 	}
 	if !g.accounts[account] {
-		return nil, 0, errAccountNotGranted
+		return nil, 0, 0, 0, errAccountNotGranted
 	}
 	// The allowlist constrains address sends only; non-send spends (e.g. ticket
 	// purchases) pass an empty address and are not allowlist-checked.
 	if toAddr != "" && len(g.allowlist) > 0 && !g.allowlist[toAddr] {
-		return nil, 0, errAddrNotAllowed
+		return nil, 0, 0, 0, errAddrNotAllowed
 	}
 	if err := s.reserveLocked(g, amountAtoms, 0, now); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, 0, err
 	}
-	return append([]byte(nil), g.passphrase...), g.gen, nil
+	return append([]byte(nil), g.passphrase...), g.gen, g.docGen, g.walletGen, nil
 }
 
 // precheckAccount verifies a grant exists and covers the account, without
@@ -423,12 +458,25 @@ func (s *grantStore) authorizeActionPass(agentID, scope string, now time.Time) (
 // approval is the last human checkpoint before the armed component starts
 // moving funds on its own.
 func (s *grantStore) authorizeActionGated(ctx context.Context, agentID, scope, action string, now time.Time) error {
-	// authorizeAction releases s.mu before returning; gateApproval must not be
-	// reached holding it (a "freeze" reply revokes the grant, which takes s.mu).
-	if err := s.authorizeAction(agentID, scope, now); err != nil {
+	s.mu.Lock()
+	g, err := s.currentLocked(agentID, now)
+	if err != nil {
+		s.mu.Unlock()
+		if errors.Is(err, errNoGrant) {
+			return noScopeGrant(scope)
+		}
 		return err
 	}
-	return gateApproval(ctx, agentID, action)
+	if !g.writeScopes[scope] {
+		s.mu.Unlock()
+		return scopeDenied(scope)
+	}
+	docGen, walletGen := g.docGen, g.walletGen
+	s.mu.Unlock()
+	recheck := func() error {
+		return s.verifyStillAuthorized(agentID, docGen, walletGen, time.Now())
+	}
+	return gateApprovalChecked(ctx, agentID, action, recheck)
 }
 
 // authorizeLightning checks the lightning scope, reserves amountAtoms plus its
@@ -437,27 +485,27 @@ func (s *grantStore) authorizeActionGated(ctx context.Context, agentID, scope, a
 // unlocked separately. It returns the hold to refund with if the payment then
 // fails.
 func (s *grantStore) authorizeLightning(ctx context.Context, agentID string, amountAtoms, feeAtoms int64, action string, now time.Time) (hold, error) {
-	gen, err := s.reserveLightning(agentID, amountAtoms, feeAtoms, now)
+	gen, docGen, walletGen, err := s.reserveLightning(agentID, amountAtoms, feeAtoms, now)
 	if err != nil {
 		return hold{}, err
 	}
-	return s.approveHold(ctx, agentID, gen, amountAtoms+feeAtoms, action)
+	return s.approveHold(ctx, agentID, gen, docGen, walletGen, amountAtoms+feeAtoms, action)
 }
 
-func (s *grantStore) reserveLightning(agentID string, amountAtoms, feeAtoms int64, now time.Time) (uint64, error) {
+func (s *grantStore) reserveLightning(agentID string, amountAtoms, feeAtoms int64, now time.Time) (uint64, uint64, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, err := s.currentLocked(agentID, now)
 	if err != nil {
-		return 0, err
+		return 0, 0, 0, err
 	}
 	if !g.writeScopes[scopeLightning] {
-		return 0, scopeDenied(scopeLightning)
+		return 0, 0, 0, scopeDenied(scopeLightning)
 	}
 	if err := s.reserveLocked(g, amountAtoms, feeAtoms, now); err != nil {
-		return 0, err
+		return 0, 0, 0, err
 	}
-	return g.gen, nil
+	return g.gen, g.docGen, g.walletGen, nil
 }
 
 // authorizeVSPRun checks the staking scope and both accounts a VSP maintenance
@@ -492,38 +540,38 @@ func (s *grantStore) authorizeVSPRun(agentID string, account, changeAccount uint
 // hold to refund with if a reserved spend then fails; a scope-only call reserves
 // nothing, and refunding its hold is a no-op.
 func (s *grantStore) authorizeSpendScoped(ctx context.Context, agentID, scope string, amountAtoms, feeAtoms int64, action string, now time.Time) (hold, error) {
-	gen, err := s.reserveSpendScoped(agentID, scope, amountAtoms, feeAtoms, now)
+	gen, docGen, walletGen, err := s.reserveSpendScoped(agentID, scope, amountAtoms, feeAtoms, now)
 	if err != nil {
 		return hold{}, err
 	}
-	return s.approveHold(ctx, agentID, gen, amountAtoms+feeAtoms, action)
+	return s.approveHold(ctx, agentID, gen, docGen, walletGen, amountAtoms+feeAtoms, action)
 }
 
-func (s *grantStore) reserveSpendScoped(agentID, scope string, amountAtoms, feeAtoms int64, now time.Time) (uint64, error) {
+func (s *grantStore) reserveSpendScoped(agentID, scope string, amountAtoms, feeAtoms int64, now time.Time) (uint64, uint64, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, err := s.currentLocked(agentID, now)
 	if err != nil {
 		if errors.Is(err, errNoGrant) {
-			return 0, noScopeGrant(scope)
+			return 0, 0, 0, noScopeGrant(scope)
 		}
-		return 0, err
+		return 0, 0, 0, err
 	}
 	if !g.writeScopes[scope] {
-		return 0, scopeDenied(scope)
+		return 0, 0, 0, scopeDenied(scope)
 	}
 	// Only a zero amount means "not DCR-denominated". A negative one is a
 	// caller bug (an unsigned amount that overflowed int64) and must not slip
 	// past the caps the way a zero legitimately does.
 	if amountAtoms < 0 {
-		return 0, errBadAmount
+		return 0, 0, 0, errBadAmount
 	}
 	if amountAtoms > 0 {
 		if err := s.reserveLocked(g, amountAtoms, feeAtoms, now); err != nil {
-			return 0, err
+			return 0, 0, 0, err
 		}
 	}
-	return g.gen, nil
+	return g.gen, g.docGen, g.walletGen, nil
 }
 
 // refund returns reserved spend headroom after a failed transaction. Only a
@@ -574,6 +622,32 @@ func sortedStrings(m map[string]bool) []string {
 
 // grants is the process-wide in-memory grant store.
 var grants = newGrantStore()
+
+// ErrAgentNotFound is returned when setting a grant for a revoked/missing agent.
+var ErrAgentNotFound = errors.New("agent not found")
+
+// ErrAgentBlocked is returned when setting a grant for a frozen/blocked agent.
+var ErrAgentBlocked = errors.New("agent is blocked; unblock it before granting spend access")
+
+// SetSpendGrantActive installs a spend grant only if the agent still exists and
+// is not blocked, serialized against RevokeAgent and FreezeAllAgents under
+// reg.mu so a grant cannot be orphaned across passphrase verification.
+func SetSpendGrantActive(agentID string, spec GrantSpec) error {
+	reg.mu.Lock()
+	a := reg.agents[agentID]
+	if a == nil {
+		reg.mu.Unlock()
+		return ErrAgentNotFound
+	}
+	if a.blocked.Load() {
+		reg.mu.Unlock()
+		return ErrAgentBlocked
+	}
+	grants.set(agentID, spec, time.Now())
+	reg.mu.Unlock()
+	invalidateAgentServer(agentID)
+	return nil
+}
 
 // SetSpendGrant installs (or replaces) the spend grant for an agent. The
 // passphrase is copied into memory and never persisted.

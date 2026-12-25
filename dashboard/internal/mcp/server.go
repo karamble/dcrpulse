@@ -590,9 +590,18 @@ func boundBodyRead(r *registry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Body != nil && req.Body != http.NoBody &&
 			(req.Method == http.MethodPost || req.Method == http.MethodPut || req.Method == http.MethodPatch || req.ContentLength != 0) {
+			a, hasAgent := agentFromContext(req.Context())
+			if hasAgent {
+				if !a.tryAcquireBodySlot() {
+					w.Header().Set("Connection", "close")
+					http.Error(w, errTooManyConcurrentCalls.Error(), http.StatusTooManyRequests)
+					return
+				}
+				defer a.releaseBodySlot()
+			}
 			rc := http.NewResponseController(w)
 			bodyLimit := int64(defaultMCPRequestBodyBytes)
-			if a, ok := agentFromContext(req.Context()); ok &&
+			if hasAgent &&
 				a.allows("bisonrelay") &&
 				grants.precheckScope(a.id, scopeBR, time.Now()) == nil {
 				bodyLimit = maxMCPRequestBodyBytes
