@@ -43,6 +43,7 @@ var (
 	dismissed bool   // user declined the first-run setup prompt
 	loadErr   error  // why the persisted state could not be read; locks the gate
 	authGen   uint64 // monotonic generation for serializing Change/Disable/Setup
+	strayFlag bool   // the enabled flag was stored without a password
 
 	// Consecutive failed password checks, and when the next one is allowed.
 	// Deliberately in memory only, like loadErr and unlike the four persisted
@@ -142,16 +143,16 @@ func Init() error {
 	if hashStr != "" && len(sec) == 0 {
 		return lock(fmt.Errorf("%s is set but %s is missing", config.KeyAuthPasswordHash, config.KeyAuthSessionSecret))
 	}
-	if en && (hashStr == "" || len(sec) == 0) {
-		return lock(fmt.Errorf("%s is true but password credentials are missing", config.KeyAuthEnabled))
-	}
 
 	mu.Lock()
 	defer mu.Unlock()
 	loadErr = nil
 	hash = []byte(hashStr)
 	secret = sec
-	enabled = en && len(hash) > 0 && len(secret) > 0
+	// The stored password decides, not the flag: a hash with its secret is in
+	// effect whatever the flag says, and a flag alone enables nothing.
+	enabled = len(hash) > 0 && len(secret) > 0
+	strayFlag = en && !enabled
 	dismissed = dis
 	authGen++
 	return nil
@@ -163,7 +164,7 @@ func lock(err error) error {
 	mu.Lock()
 	defer mu.Unlock()
 	loadErr = err
-	enabled, hash, secret = false, nil, nil
+	enabled, hash, secret, strayFlag = false, nil, nil, false
 	return err
 }
 
@@ -189,6 +190,14 @@ func Enabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return enabled
+}
+
+// EnabledFlagWithoutPassword reports whether the loaded config had the enabled
+// flag set while no password was stored. The gate is off in that state.
+func EnabledFlagWithoutPassword() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return strayFlag
 }
 
 // Configured reports whether a password has been set (regardless of enabled).
