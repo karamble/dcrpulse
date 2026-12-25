@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"dcrpulse/internal/config"
 	"dcrpulse/internal/rpc"
@@ -142,13 +141,6 @@ func SaveAutobuyerSettings(ctx context.Context, s *types.AutobuyerSettings) erro
 		return err
 	}
 	if err := wc.SetRememberedVSPHost(s.VspHost); err != nil {
-		return err
-	}
-	if err := wc.UpsertUsedVSP(config.VSPMetadata{
-		Host:     s.VspHost,
-		Pubkey:   s.VspPubkey,
-		LastUsed: time.Now().Unix(),
-	}); err != nil {
 		return err
 	}
 	if err := wc.Save(); err != nil {

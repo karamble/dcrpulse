@@ -34,16 +34,18 @@ const defaultDomain = "node"
 // fields are atomic: both are read on every request (and the domain set on
 // every tool call) while the settings API mutates them.
 type agent struct {
-	id         string
-	name       string
-	hash       [32]byte
-	domains    atomic.Pointer[map[string]bool] // granted domains; defaults to {node}
-	createdAt  time.Time
-	blocked    atomic.Bool                   // tripwire: set when the agent attempts to exceed its grant
+	id          string
+	name        string
+	hash        [32]byte
+	domains     atomic.Pointer[map[string]bool] // granted domains; defaults to {node}
+	createdAt   time.Time
+	blocked     atomic.Bool                   // tripwire: set when the agent attempts to exceed its grant
 	allowedIPs  atomic.Pointer[ipAllowlist]   // source-IP restriction; nil = any address
 	lastDenied  atomic.Pointer[DeniedAttempt] // latest allowed-IP denial; cleared on success
 	callSemOnce sync.Once
 	callSem     chan struct{} // per-agent cap on concurrent non-listen calls
+	bodySemOnce sync.Once
+	bodySem     chan struct{} // per-agent cap on concurrent HTTP request body reads
 }
 
 func (a *agent) tryAcquireCallSlot() bool {
@@ -66,6 +68,28 @@ func (a *agent) releaseCallSlot() {
 		return
 	}
 	<-a.callSem
+}
+
+func (a *agent) tryAcquireBodySlot() bool {
+	if a == nil {
+		return true
+	}
+	a.bodySemOnce.Do(func() {
+		a.bodySem = make(chan struct{}, maxConcurrentCallsPerAgent)
+	})
+	select {
+	case a.bodySem <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *agent) releaseBodySlot() {
+	if a == nil {
+		return
+	}
+	<-a.bodySem
 }
 
 func (a *agent) allows(domain string) bool {

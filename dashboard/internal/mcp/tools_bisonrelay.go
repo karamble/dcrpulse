@@ -730,6 +730,9 @@ var bisonrelayTools = []toolDef{
 		"Create or update a product in the Bison Relay storefront. Requires a grant with Bison Relay write enabled. Price is in DCR.",
 		func(ctx context.Context, a *agent, in brSaveProductInput) (any, error) {
 			return gatedWrite(a, "br_store_save_product", scopeBR, &in.SKU, func() (any, string, error) {
+				if !utils.SafeStoreSKU(in.SKU) {
+					return nil, "", fmt.Errorf("invalid sku")
+				}
 				// The store delivers this file to a buyer on purchase, so a path
 				// escaping the store dir would exfiltrate any file the daemon reads.
 				if in.SendFilename != "" && !utils.SafeStoreMediaPath(in.SendFilename) {
@@ -906,8 +909,11 @@ var bisonrelayTools = []toolDef{
 			// and the reservation covers that same curve instead.
 			feeCeiling := services.RoutingFeeCeilingAtoms(atoms)
 			reserved := atoms + feeCeiling
-			h, err := grants.authorizeLightning(ctx, a.id, atoms, feeCeiling,
-				fmt.Sprintf("tip %s %s over Lightning", in.UID, dcrAmountStr(atoms)), time.Now())
+			// Reserve against the grant caps first (enforcing scope/caps/tripwire
+			// before contacting brclientd), then validate the recipient before
+			// sending an operator approval DM so invalid or oversight UIDs never
+			// wake the operator.
+			gen, docGen, walletGen, err := grants.reserveLightning(a.id, atoms, feeCeiling, time.Now())
 			if err != nil {
 				if tripwire(a.id, err) {
 					recordSpend(a, "br_tip_user", 0, in.AmountDCR, in.UID, "blocked", "spend-limit violation: grant revoked and token blocked")
@@ -916,15 +922,19 @@ var bisonrelayTools = []toolDef{
 				}
 				return nil, err
 			}
+			h := hold{store: grants, agentID: a.id, gen: gen}
 			uid, err := agentRecipient(ctx, in.UID)
 			if err != nil {
-				// Nothing has been handed to brclientd yet, so this refusal
-				// provably spends nothing and the whole reservation comes back.
 				h.refund(reserved)
 				recordSpend(a, "br_tip_user", 0, 0, in.UID, "denied", err.Error())
-				return nil, err
+				return nil, denial{err}
 			}
 			in.UID = uid
+			if _, err := grants.approveHold(ctx, a.id, gen, docGen, walletGen, reserved,
+				fmt.Sprintf("tip %s %s over Lightning", in.UID, dcrAmountStr(atoms))); err != nil {
+				recordSpend(a, "br_tip_user", 0, in.AmountDCR, in.UID, "denied", err.Error())
+				return nil, err
+			}
 			// One attempt, as upstream's own clients do. The tip flow is
 			// asynchronous, so retrying is not the caller's decision to make.
 			const tipAttempts = 1
@@ -993,7 +1003,15 @@ var bisonrelayTools = []toolDef{
 		"Relay a Bison Relay post to one contact, or to all post subscribers when 'toUid' is empty. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brPostRelayInput) (any, error) {
 			return gatedWrite(a, "br_post_relay", scopeBR, &in.PID, func() (any, string, error) {
-				if err := rpc.BrclientdRelayPost(ctx, in.UID, in.PID, in.ToUID); err != nil {
+				toUID := strings.TrimSpace(in.ToUID)
+				if toUID != "" {
+					resolved, err := agentRecipient(ctx, toUID)
+					if err != nil {
+						return nil, "", denial{err}
+					}
+					toUID = resolved
+				}
+				if err := rpc.BrclientdRelayPost(ctx, in.UID, in.PID, toUID); err != nil {
 					return nil, "", err
 				}
 				return map[string]any{"pid": in.PID, "relayed": true}, "", nil
@@ -1125,6 +1143,14 @@ var bisonrelayTools = []toolDef{
 		"Append a merchant comment to a Bison Relay storefront order; brclientd DMs the buyer. Requires a grant with Bison Relay write enabled.",
 		func(ctx context.Context, a *agent, in brStoreOrderCommentInput) (any, error) {
 			return gatedWrite(a, "br_store_order_comment", scopeBR, &in.UID, func() (any, string, error) {
+				uid, err := agentRecipient(ctx, in.UID)
+				if err != nil {
+					return nil, "", denial{err}
+				}
+				in.UID = uid
+				if err := checkAgentChatText(in.Comment); err != nil {
+					return nil, "", err
+				}
 				if err := rpc.BrclientdAddStoreOrderComment(ctx, in.UID, in.ID, in.Comment); err != nil {
 					return nil, "", err
 				}
@@ -1633,8 +1659,15 @@ var bisonrelayTools = []toolDef{
 				}
 			}
 			if err := rpc.BrclientdContentGet(ctx, in.UID, in.FID, in.MaxCostAtoms); err != nil {
-				h.refund(reserved)
-				recordSpend(a, "br_content_get", 0, capDCR, in.UID, "error", err.Error())
+				if rpc.IsBRClientError(err) {
+					h.refund(reserved)
+					recordSpend(a, "br_content_get", 0, capDCR, in.UID, "error", err.Error())
+				} else {
+					// Keep the reservation on ambiguous/timeout/5xx errors:
+					// brclientd may have already started the paid download.
+					recordSpend(a, "br_content_get", 0, capDCR, in.UID, "error",
+						"reservation kept, the download may still be paid: "+err.Error())
+				}
 				return nil, err
 			}
 			recordSpend(a, "br_content_get", 0, capDCR, in.UID, "ok", in.FID)
@@ -2000,6 +2033,7 @@ func filteredPMHistory(ctx context.Context, in brPmHistoryInput) (any, error) {
 			break
 		}
 		olderSeen := false
+		approver := isApprover(in.UID)
 		for _, e := range h.Entries {
 			ts, _ := e["timestamp"].(float64)
 			if in.Since > 0 && int64(ts) < in.Since {
@@ -2012,7 +2046,7 @@ func filteredPMHistory(ctx context.Context, in brPmHistoryInput) (any, error) {
 					continue
 				}
 			}
-			if isApprover(in.UID) && isApprovalTraffic(fmt.Sprint(e["message"])) {
+			if approver && isApprovalTraffic(fmt.Sprint(e["message"])) {
 				continue
 			}
 			out = append(out, e)
@@ -2075,11 +2109,11 @@ func brPageFetch(ctx context.Context, uid string, path []string, sessionID, pare
 		"session_id":  sessionID,
 		"parent_page": parentPage,
 	}
+	if len(fieldTypes) > 0 && len(fieldTypes[0]) > 0 {
+		data = utils.SanitizeBRFormData(data, fieldTypes[0])
+	}
 	if len(data) > 0 {
 		body["data"] = data
-	}
-	if len(fieldTypes) > 0 && len(fieldTypes[0]) > 0 {
-		body["field_types"] = fieldTypes[0]
 	}
 	raw, err := rpc.BrclientdPagesFetch(ctx, body)
 	if err != nil {

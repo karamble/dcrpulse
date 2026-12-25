@@ -4,7 +4,12 @@
 
 package utils
 
-import "strings"
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // SafeBRPath reports whether p is a safe relative name to hand to brclientd.
 // Rejects an empty or over-long name, NUL and backslash, an absolute path, and
@@ -41,4 +46,79 @@ func SafeStoreMediaPath(p string) bool {
 		}
 	}
 	return true
+}
+
+// SafeStoreSKU reports whether sku is safe for storefront product routes,
+// cover filenames (covers/<sku>.jpg), and generated Go templates. It restricts
+// SKUs to 1-128 ASCII letters, digits, '.', '_', and '-', forbidding leading
+// dots, "..", and template extensions.
+func SafeStoreSKU(sku string) bool {
+	if sku == "" || len(sku) > 128 || sku[0] == '.' || strings.Contains(sku, "..") {
+		return false
+	}
+	for i := 0; i < len(sku); i++ {
+		c := sku[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+		if !ok {
+			return false
+		}
+	}
+	lower := strings.ToLower(strings.TrimRight(sku, "."))
+	if lower == "" || strings.HasSuffix(lower, ".tmpl") || strings.HasSuffix(lower, ".tmp") {
+		return false
+	}
+	return true
+}
+
+// SanitizeBRFormData coerces submitted Bison Relay page form values to the JSON
+// types declared in fieldTypes: intinput -> integer number, anything else ->
+// string. Data that is not a JSON object or that has no field types is returned
+// unchanged.
+func SanitizeBRFormData(data json.RawMessage, fieldTypes map[string]string) json.RawMessage {
+	if len(data) == 0 || len(fieldTypes) == 0 {
+		return data
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+		return data
+	}
+	for k, v := range obj {
+		if fieldTypes[k] == "intinput" {
+			obj[k] = brFormInt(v)
+		} else {
+			obj[k] = brFormString(v)
+		}
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return data
+	}
+	return b
+}
+
+func brFormInt(v any) int64 {
+	switch t := v.(type) {
+	case float64:
+		return int64(t)
+	case json.Number:
+		n, _ := t.Int64()
+		return n
+	case string:
+		n, _ := strconv.ParseInt(strings.TrimSpace(t), 10, 64)
+		return n
+	default:
+		return 0
+	}
+}
+
+func brFormString(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case nil:
+		return ""
+	default:
+		return fmt.Sprintf("%v", t)
+	}
 }

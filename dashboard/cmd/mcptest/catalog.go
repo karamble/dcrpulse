@@ -176,6 +176,9 @@ var catalog = []spec{
 	rd("treasury", "treasury_balance_history"),
 	rd("treasury", "treasury_scan_progress"),
 	rd("treasury", "treasury_scan_results"),
+	rdArgs("treasury", "treasury_scan_start", func(*discovered) (map[string]any, bool) {
+		return nil, false
+	}),
 
 	// lightning
 	rd("lightning", "lightning_info"),
@@ -184,6 +187,7 @@ var catalog = []spec{
 	rd("lightning", "lightning_activity"),
 	rd("lightning", "lightning_payments"),
 	rd("lightning", "lightning_invoices"),
+	rd("lightning", "ln_peers"),
 	rd("lightning", "ln_peer_presets"),
 	rd("lightning", "ln_liquidity_defaults"),
 	rd("lightning", "ln_autopilot_status"),
@@ -379,6 +383,13 @@ var catalog = []spec{
 	rd("bisonrelay", "br_contacts"),
 	rd("bisonrelay", "br_blocked_contacts"),
 	rd("bisonrelay", "br_contact_groups"),
+	rd("bisonrelay", "br_kx_list"),
+	rd("bisonrelay", "br_kx_searches"),
+	rd("bisonrelay", "br_kx_mediateids"),
+	rd("bisonrelay", "br_tips"),
+	rd("bisonrelay", "br_tips_running"),
+	rd("bisonrelay", "br_gc_invites"),
+	rdArgs("bisonrelay", "br_rtdt_messages", func(*discovered) (map[string]any, bool) { return nil, false }),
 	rd("bisonrelay", "br_notifications"),
 	rd("bisonrelay", "br_posts"),
 	rd("bisonrelay", "br_groupchats"),
@@ -525,8 +536,23 @@ var catalog = []spec{
 	sp("bisonrelay", "br_send_message", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
 		return map[string]any{"uid": phHex, "message": "mcptest"}
 	}),
+	sp("bisonrelay", "br_send_message_image", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
+		return map[string]any{"uid": phHex, "path": "mcptest.png"}
+	}),
+	sp("bisonrelay", "br_send_message_file_offer", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
+		return map[string]any{"uid": phHex, "fid": phHex}
+	}),
 	sp("bisonrelay", "br_send_groupchat_message", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
 		return map[string]any{"gcid": phHex, "message": "mcptest"}
+	}),
+	sp("bisonrelay", "br_send_groupchat_image", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
+		return map[string]any{"gcid": phHex, "path": "mcptest.png"}
+	}),
+	sp("bisonrelay", "br_send_groupchat_file_offer", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
+		return map[string]any{"gcid": phHex, "fid": phHex}
+	}),
+	sp("bisonrelay", "br_file_send_path", "does not allow Bison Relay write actions", "", func(*discovered) map[string]any {
+		return map[string]any{"uid": phHex, "path": "mcptest.bin"}
 	}),
 	sp("bisonrelay", "br_tip_user", "does not allow Lightning payments", "", func(*discovered) map[string]any {
 		return map[string]any{"uid": phHex, "amountDcr": 0.0001}

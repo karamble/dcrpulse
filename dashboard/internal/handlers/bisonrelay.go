@@ -1497,7 +1497,7 @@ func BisonrelayPagesFetchHandler(w http.ResponseWriter, r *http.Request) {
 	// owner: an intinput becomes a JSON number, every other field a string. This
 	// backstops the client (e.g. a quoted number would make the host reject the
 	// form). field_types is the dashboard's own hint and is not forwarded.
-	req.Data = sanitizeBRFormData(req.Data, req.FieldTypes)
+	req.Data = utils.SanitizeBRFormData(req.Data, req.FieldTypes)
 	req.FieldTypes = nil
 	body, err := rpc.BrclientdPagesFetch(r.Context(), req)
 	if err != nil {
@@ -1532,57 +1532,6 @@ func BisonrelayPagesFetchHandler(w http.ResponseWriter, r *http.Request) {
 
 // sanitizeBRFormData coerces a page form's submitted values to the JSON types
 // the resource handler expects, keyed by the field types the dashboard sent:
-// intinput -> integer number, anything else -> string. Data that is not a JSON
-// object (e.g. a bare-value form like order add-comment) or that has no field
-// types is returned unchanged.
-func sanitizeBRFormData(data json.RawMessage, fieldTypes map[string]string) json.RawMessage {
-	if len(data) == 0 || len(fieldTypes) == 0 {
-		return data
-	}
-	var obj map[string]any
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return data
-	}
-	for k, v := range obj {
-		if fieldTypes[k] == "intinput" {
-			obj[k] = brFormInt(v)
-		} else {
-			obj[k] = brFormString(v)
-		}
-	}
-	b, err := json.Marshal(obj)
-	if err != nil {
-		return data
-	}
-	return b
-}
-
-func brFormInt(v any) int64 {
-	switch t := v.(type) {
-	case float64:
-		return int64(t)
-	case json.Number:
-		n, _ := t.Int64()
-		return n
-	case string:
-		n, _ := strconv.ParseInt(strings.TrimSpace(t), 10, 64)
-		return n
-	default:
-		return 0
-	}
-}
-
-func brFormString(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case nil:
-		return ""
-	default:
-		return fmt.Sprintf("%v", t)
-	}
-}
-
 // BisonrelayPagesLocalListHandler proxies the list of markdown pages this
 // node hosts.
 func BisonrelayPagesLocalListHandler(w http.ResponseWriter, r *http.Request) {
@@ -2031,6 +1980,34 @@ func BisonrelayStoreProductsHandler(w http.ResponseWriter, r *http.Request) {
 	var req map[string]any
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	// Validate SKU identically across case-folded keys: SKUs appear in cover
+	// paths and generated Go store templates.
+	var skuKey string
+	var skuVal any
+	skuSeen := false
+	for k, v := range req {
+		if !strings.EqualFold(k, "sku") {
+			continue
+		}
+		if skuSeen {
+			http.Error(w, "invalid sku", http.StatusBadRequest)
+			return
+		}
+		skuSeen = true
+		skuKey = k
+		skuVal = v
+	}
+	if skuSeen {
+		sku, isStr := skuVal.(string)
+		if !isStr || !utils.SafeStoreSKU(sku) {
+			http.Error(w, "invalid sku", http.StatusBadRequest)
+			return
+		}
+		if skuKey != "sku" {
+			delete(req, skuKey)
+			req["sku"] = sku
+		}
 	}
 	// The store delivers sendfilename to a buyer on purchase, so a path escaping
 	// the store dir would exfiltrate any file the daemon can read. Go's JSON

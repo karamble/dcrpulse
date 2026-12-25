@@ -97,7 +97,7 @@ func resolveKnownVSP(ctx context.Context, host, pubkey string) (*types.VSPInfo, 
 	if err != nil {
 		return nil, err
 	}
-	if found.PubKey != "" && found.PubKey != pubkey {
+	if found.PubKey == "" || found.PubKey != pubkey {
 		return nil, fmt.Errorf("vspPubkey does not match the known key for %q", host)
 	}
 	return found, nil
@@ -353,7 +353,7 @@ var stakingTools = []toolDef{
 			s := types.AutobuyerSettings{
 				Account:           in.Account,
 				VspHost:           vsp.Host,
-				VspPubkey:         in.VSPPubkey,
+				VspPubkey:         vsp.PubKey,
 				BalanceToMaintain: in.BalanceToMaintain,
 			}
 			if err := services.SaveAutobuyerSettings(ctx, &s); err != nil {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -72,11 +73,15 @@ var cfgPath = config.GlobalCfgPath
 // as a success and means "not configured", which readRawJSON already reports
 // separately from a file it cannot use.
 var oversightState struct {
-	mu       sync.RWMutex
-	enabled  bool
-	contact  string
-	known    bool
-	degraded bool // the last read failed; serving the cached values
+	mu          sync.RWMutex
+	enabled     bool
+	contact     string
+	known       bool
+	degraded    bool // the last read failed; serving the cached values
+	cachedPath  string
+	cachedMtime time.Time
+	cachedSize  int64
+	cachedExist bool
 }
 
 // oversightConfig reports whether the BR oversight loop is enabled, the hex UID
@@ -89,7 +94,24 @@ var oversightState struct {
 // rather than leaving it open. A wrong-typed key is treated the same way, since
 // it is corruption of the same document.
 func oversightConfig() (enabled bool, contact string, known bool) {
-	gc, err := config.LoadGlobalCfgAt(cfgPath())
+	path := cfgPath()
+	fi, statErr := os.Stat(path)
+	if statErr == nil {
+		oversightState.mu.RLock()
+		hit := oversightState.known && !oversightState.degraded &&
+			oversightState.cachedExist && oversightState.cachedPath == path &&
+			oversightState.cachedSize == fi.Size() &&
+			oversightState.cachedMtime.Equal(fi.ModTime()) &&
+			time.Since(fi.ModTime()) >= time.Second
+		if hit {
+			e, c, k := oversightState.enabled, oversightState.contact, oversightState.known
+			oversightState.mu.RUnlock()
+			return e, c, k
+		}
+		oversightState.mu.RUnlock()
+	}
+
+	gc, err := config.LoadGlobalCfgAt(path)
 	if err == nil {
 		if _, e := gc.Get(config.KeyMCPNotifyEnabled, &enabled); e != nil {
 			err = e
@@ -112,6 +134,14 @@ func oversightConfig() (enabled bool, contact string, known bool) {
 	}
 	oversightState.enabled, oversightState.contact = enabled, contact
 	oversightState.known, oversightState.degraded = true, false
+	oversightState.cachedPath = path
+	if statErr == nil {
+		oversightState.cachedExist = true
+		oversightState.cachedMtime = fi.ModTime()
+		oversightState.cachedSize = fi.Size()
+	} else {
+		oversightState.cachedExist = false
+	}
 	return enabled, contact, true
 }
 
@@ -351,6 +381,10 @@ var approvals = newApprovalRegistry()
 // timeout, or the agent's request being cancelled; it fails closed (refuse) if
 // the operator cannot be reached. The caller must hold no locks: this blocks.
 func gateApproval(ctx context.Context, agentID, action string) error {
+	return gateApprovalChecked(ctx, agentID, action, nil)
+}
+
+func gateApprovalChecked(ctx context.Context, agentID, action string, recheck func() error) error {
 	enabled, contact, known := oversightSettings()
 	// Ordered like RequireAuth, which tests Locked() before Enabled(): settings
 	// we have never read cannot be reported as "oversight off".
@@ -358,6 +392,9 @@ func gateApproval(ctx context.Context, agentID, action string) error {
 		return errApprovalUnreachable
 	}
 	if !enabled || contact == "" {
+		if recheck != nil {
+			return recheck()
+		}
 		return nil
 	}
 	id, ch, err := approvals.register(agentID)
@@ -365,6 +402,14 @@ func gateApproval(ctx context.Context, agentID, action string) error {
 		return err
 	}
 	defer approvals.clear(id)
+
+	// Re-verify after registration so a grant edit, revoke, freeze, or wallet
+	// switch that ran before approvals.register cannot slip past cancelAgent.
+	if recheck != nil {
+		if err := recheck(); err != nil {
+			return err
+		}
+	}
 
 	name := reg.name(agentID)
 	if name == "" {
@@ -396,10 +441,13 @@ func gateApproval(ctx context.Context, agentID, action string) error {
 		if !v.approved {
 			return errApprovalDenied
 		}
-		// The grant was checked before the operator was asked. Revocation
-		// cancels a waiting approval, but expiry is lazy and cancels nothing, so
-		// confirm the agent may still spend before letting it through.
-		if err := grants.precheckGrant(agentID, time.Now()); err != nil {
+		// Confirm the exact grant document, wallet generation, and non-blocked
+		// state still hold after operator approval.
+		if recheck != nil {
+			if err := recheck(); err != nil {
+				return err
+			}
+		} else if err := grants.precheckGrant(agentID, time.Now()); err != nil {
 			return err
 		}
 		return nil
