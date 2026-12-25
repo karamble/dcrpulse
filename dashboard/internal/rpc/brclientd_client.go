@@ -1394,6 +1394,13 @@ func IsBRClientError(err error) bool {
 	return errors.As(err, &se) && se.StatusCode >= 400 && se.StatusCode < 500
 }
 
+// IsBRNotRunning reports whether err is brclientd's HTTP 503: the handler
+// answered before it started any work, as it does while the client is down.
+func IsBRNotRunning(err error) bool {
+	var se *BRStatusError
+	return errors.As(err, &se) && se.StatusCode == http.StatusServiceUnavailable
+}
+
 func brclientdPostJSON(ctx context.Context, path brPath, body any) error {
 	return brclientdPostJSONOn(ctx, statusPort, path, body)
 }

@@ -1659,11 +1659,11 @@ var bisonrelayTools = []toolDef{
 				}
 			}
 			if err := rpc.BrclientdContentGet(ctx, in.UID, in.FID, in.MaxCostAtoms); err != nil {
-				if rpc.IsBRClientError(err) {
+				if rpc.IsBRClientError(err) || rpc.IsBRNotRunning(err) {
 					h.refund(reserved)
 					recordSpend(a, "br_content_get", 0, capDCR, in.UID, "error", err.Error())
 				} else {
-					// Keep the reservation on ambiguous/timeout/5xx errors:
+					// Keep the reservation on ambiguous/timeout/other 5xx errors:
 					// brclientd may have already started the paid download.
 					recordSpend(a, "br_content_get", 0, capDCR, in.UID, "error",
 						"reservation kept, the download may still be paid: "+err.Error())
