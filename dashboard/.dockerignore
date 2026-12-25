@@ -1,0 +1,14 @@
+# Exclude local frontend dependencies and prebuilt artifacts from the dashboard
+# Docker build context (Dockerfile runs npm ci and npm run build inside stage 1).
+web/node_modules/
+web/dist/
+cmd/dcrpulse/web/dist/
+
+# Git, env, test, and editor files
+.git/
+.env
+.env.*
+*.log
+*.test
+*.out
+.DS_Store

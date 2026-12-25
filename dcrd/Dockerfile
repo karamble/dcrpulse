@@ -2,7 +2,10 @@
 # Based on official dcrd repository: https://github.com/decred/dcrd/tree/master/contrib/docker
 
 # Build stage
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 # Install build dependencies
 RUN apk add --no-cache git openssl
@@ -18,7 +21,7 @@ RUN git clone --depth 1 --branch ${DCRD_VERSION} https://github.com/decred/dcrd.
 WORKDIR /go/src/github.com/decred/dcrd
 COPY deps/${DCRD_VERSION}.mod go.mod
 COPY deps/${DCRD_VERSION}.sum go.sum
-RUN go install .
+RUN mkdir -p /out && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /out/dcrd .
 
 # Try to build dcrctl from separate repository (it's optional for healthchecks)
 WORKDIR /go/src/github.com/decred
@@ -28,10 +31,10 @@ RUN git clone --depth 1 --branch ${DCRD_VERSION} https://github.com/decred/dcrct
 
 # Build dcrctl if repository was cloned successfully
 WORKDIR /go/src/github.com/decred/dcrctl
-RUN if [ -f "go.mod" ]; then go install .; else \
-    echo '#!/bin/sh' > /go/bin/dcrctl && \
-    echo 'echo "dcrctl not available"' >> /go/bin/dcrctl && \
-    chmod +x /go/bin/dcrctl; fi
+RUN if [ -f "go.mod" ]; then CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /out/dcrctl .; else \
+    echo '#!/bin/sh' > /out/dcrctl && \
+    echo 'echo "dcrctl not available"' >> /out/dcrctl && \
+    chmod +x /out/dcrctl; fi
 
 # Runtime stage
 FROM alpine:latest
@@ -40,8 +43,8 @@ FROM alpine:latest
 RUN apk add --no-cache ca-certificates tzdata curl openssl
 
 # Copy binaries from builder
-COPY --from=builder /go/bin/dcrd /usr/local/bin/
-COPY --from=builder /go/bin/dcrctl /usr/local/bin/
+COPY --from=builder /out/dcrd /usr/local/bin/
+COPY --from=builder /out/dcrctl /usr/local/bin/
 
 # Copy entrypoint script
 COPY docker-entrypoint.sh /usr/local/bin/

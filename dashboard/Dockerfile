@@ -16,7 +16,10 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build Go backend
-FROM golang:1.27-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 WORKDIR /app
 
@@ -35,7 +38,7 @@ COPY pkg/ ./pkg/
 COPY --from=frontend-builder /app/web/dist ./cmd/dcrpulse/web/dist
 
 # Build Go binary with embedded frontend
-RUN CGO_ENABLED=0 GOOS=linux go build ./cmd/dcrpulse
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build ./cmd/dcrpulse
 
 # Stage 3: Runtime
 FROM alpine:latest

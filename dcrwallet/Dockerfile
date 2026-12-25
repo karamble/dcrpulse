@@ -3,7 +3,10 @@
 # Pattern follows dcrd setup for consistency
 
 # Build stage
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 # Install build dependencies
 RUN apk add --no-cache git openssl
@@ -19,7 +22,7 @@ RUN git clone --depth 1 --branch ${DCRWALLET_VERSION} https://github.com/decred/
 WORKDIR /go/src/github.com/decred/dcrwallet
 COPY deps/${DCRWALLET_VERSION}.mod go.mod
 COPY deps/${DCRWALLET_VERSION}.sum go.sum
-RUN go install .
+RUN mkdir -p /out && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /out/dcrwallet .
 
 # Build dcrctl for wallet commands (from dcrctl repo)
 WORKDIR /go/src/github.com/decred
@@ -27,10 +30,10 @@ RUN git clone --depth 1 --branch ${DCRWALLET_VERSION} https://github.com/decred/
 
 # Build dcrctl if repository was cloned successfully
 WORKDIR /go/src/github.com/decred/dcrctl
-RUN if [ -f "go.mod" ]; then go install .; else \
-    echo '#!/bin/sh' > /go/bin/dcrctl && \
-    echo 'echo "dcrctl not available"' >> /go/bin/dcrctl && \
-    chmod +x /go/bin/dcrctl; fi
+RUN if [ -f "go.mod" ]; then CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -o /out/dcrctl .; else \
+    echo '#!/bin/sh' > /out/dcrctl && \
+    echo 'echo "dcrctl not available"' >> /out/dcrctl && \
+    chmod +x /out/dcrctl; fi
 
 # Runtime stage
 FROM alpine:latest
@@ -39,8 +42,8 @@ FROM alpine:latest
 RUN apk add --no-cache ca-certificates tzdata curl openssl netcat-openbsd jq
 
 # Copy binaries from builder
-COPY --from=builder /go/bin/dcrwallet /usr/local/bin/
-COPY --from=builder /go/bin/dcrctl /usr/local/bin/
+COPY --from=builder /out/dcrwallet /usr/local/bin/
+COPY --from=builder /out/dcrctl /usr/local/bin/
 
 # Copy entrypoint script
 COPY docker-entrypoint.sh /usr/local/bin/
