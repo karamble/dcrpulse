@@ -159,7 +159,7 @@ func InitDcrdClient(config Config) error {
 		Endpoint:     "ws",
 		User:         config.RPCUser,
 		Pass:         config.RPCPassword,
-		HTTPPostMode: false,
+		HTTPPostMode: true,
 		DisableTLS:   config.RPCCert == "", // Disable TLS only if no cert provided
 		Certificates: certs,
 	}
@@ -174,8 +174,7 @@ func InitDcrdClient(config Config) error {
 	defer cancel()
 	_, err = DcrdClient.GetBlockCount(ctx)
 	if err != nil {
-		DcrdClient.Shutdown()
-		DcrdClient = nil
+		// The client is kept: dcrd may be off (SPV mode) and start later.
 		return fmt.Errorf("failed to connect to dcrd: %v", err)
 	}
 
@@ -210,7 +209,7 @@ func InitWalletClient(config Config) error {
 		Endpoint:     "ws",
 		User:         config.RPCUser,
 		Pass:         config.RPCPassword,
-		HTTPPostMode: false,
+		HTTPPostMode: true,
 		DisableTLS:   config.RPCCert == "", // Disable TLS only if no cert provided
 		Certificates: certs,
 	}
