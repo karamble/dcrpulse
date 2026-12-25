@@ -8,15 +8,17 @@ RUN git clone --depth 1 --branch ${BISONW_VERSION} https://github.com/decred/dcr
 WORKDIR /root/dex/client/webserver/site
 RUN npm clean-install && npm run build
 
-FROM golang:1.27-alpine AS gobuilder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS gobuilder
 ARG BISONW_VERSION
+ARG TARGETOS=linux
+ARG TARGETARCH
 COPY --from=nodebuilder /root/dex /root/dex
 COPY deps/${BISONW_VERSION}.mod /root/dex/go.mod
 COPY deps/${BISONW_VERSION}.sum /root/dex/go.sum
 WORKDIR /root/dex/client/cmd/bisonw
-RUN CGO_ENABLED=0 GOOS=linux go build
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build
 WORKDIR /root/dex/client/cmd/bwctl
-RUN CGO_ENABLED=0 GOOS=linux go build
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build
 
 FROM debian:bookworm-slim
 RUN apt-get update \
