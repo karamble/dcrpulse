@@ -212,9 +212,6 @@ func main() {
 	if err := auth.Init(); err != nil {
 		dcrpLog.Errorf("dashboard locked: app-password config could not be loaded: %v", err)
 	}
-	if auth.EnabledFlagWithoutPassword() {
-		dcrpLog.Warnf("app-password config has the enabled flag set but no password stored: the app password is not in effect")
-	}
 	services.SetBRMCPPasswordAllowed(func() bool {
 		return auth.Enabled() || auth.Locked()
 	})

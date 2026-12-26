@@ -43,7 +43,6 @@ var (
 	dismissed bool   // user declined the first-run setup prompt
 	loadErr   error  // why the persisted state could not be read; locks the gate
 	authGen   uint64 // monotonic generation for serializing Change/Disable/Setup
-	strayFlag bool   // the enabled flag was stored without a password
 
 	// Consecutive failed password checks, and when the next one is allowed.
 	// Deliberately in memory only, like loadErr and unlike the four persisted
@@ -111,21 +110,17 @@ func Init() error {
 		return lock(err)
 	}
 	var (
-		en      bool
 		hashStr string
 		secStr  string
 		dis     bool
 	)
-	for _, k := range []string{config.KeyAuthEnabled, config.KeyAuthPasswordHash, config.KeyAuthSessionSecret, config.KeyAuthSetupDismissed} {
+	for _, k := range []string{config.KeyAuthPasswordHash, config.KeyAuthSessionSecret, config.KeyAuthSetupDismissed} {
 		var raw json.RawMessage
 		if ok, err := cfg.Get(k, &raw); err != nil {
 			return lock(err)
 		} else if ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return lock(fmt.Errorf("%s must not be null", k))
 		}
-	}
-	if _, err := cfg.Get(config.KeyAuthEnabled, &en); err != nil {
-		return lock(err)
 	}
 	if _, err := cfg.Get(config.KeyAuthPasswordHash, &hashStr); err != nil {
 		return lock(err)
@@ -149,10 +144,8 @@ func Init() error {
 	loadErr = nil
 	hash = []byte(hashStr)
 	secret = sec
-	// The stored password decides, not the flag: a hash with its secret is in
-	// effect whatever the flag says, and a flag alone enables nothing.
+	// The stored password is the only switch: a hash with its secret is in effect.
 	enabled = len(hash) > 0 && len(secret) > 0
-	strayFlag = en && !enabled
 	dismissed = dis
 	authGen++
 	return nil
@@ -164,7 +157,7 @@ func lock(err error) error {
 	mu.Lock()
 	defer mu.Unlock()
 	loadErr = err
-	enabled, hash, secret, strayFlag = false, nil, nil, false
+	enabled, hash, secret = false, nil, nil
 	return err
 }
 
@@ -190,14 +183,6 @@ func Enabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return enabled
-}
-
-// EnabledFlagWithoutPassword reports whether the loaded config had the enabled
-// flag set while no password was stored. The gate is off in that state.
-func EnabledFlagWithoutPassword() bool {
-	mu.RLock()
-	defer mu.RUnlock()
-	return strayFlag
 }
 
 // Configured reports whether a password has been set (regardless of enabled).
@@ -236,7 +221,7 @@ func Setup(password string) error {
 	if len(hash) > 0 {
 		return errors.New("a password is already configured")
 	}
-	if err := persistLocked(true, h, sec, true); err != nil {
+	if err := persistLocked(h, sec, true); err != nil {
 		return err
 	}
 	hash, secret, enabled, dismissed = h, sec, true, true
@@ -312,7 +297,7 @@ func Change(current, next string) error {
 	if !enabled || len(hash) == 0 || authGen != startGen {
 		return errors.New("app password state changed concurrently; retry")
 	}
-	if err := persistLocked(enabled, h, sec, dismissed); err != nil {
+	if err := persistLocked(h, sec, dismissed); err != nil {
 		return err
 	}
 	hash, secret = h, sec
@@ -335,7 +320,7 @@ func Disable(current string) error {
 	if !enabled || len(hash) == 0 || authGen != startGen {
 		return errors.New("app password state changed concurrently; retry")
 	}
-	if err := persistLocked(false, nil, nil, dismissed); err != nil {
+	if err := persistLocked(nil, nil, dismissed); err != nil {
 		return err
 	}
 	enabled, hash, secret = false, nil, nil
@@ -359,7 +344,7 @@ func Revoke() error {
 	if !enabled {
 		return nil
 	}
-	if err := persistLocked(enabled, hash, sec, dismissed); err != nil {
+	if err := persistLocked(hash, sec, dismissed); err != nil {
 		return err
 	}
 	secret = sec
@@ -373,21 +358,18 @@ func MarkSetupDismissed() error {
 	if dismissed {
 		return nil
 	}
-	if err := persistLocked(enabled, hash, secret, true); err != nil {
+	if err := persistLocked(hash, secret, true); err != nil {
 		return err
 	}
 	dismissed = true
 	return nil
 }
 
-// persistLocked writes the four auth fields into the global config, preserving
+// persistLocked writes the three auth fields into the global config, preserving
 // every other key. Caller holds mu; values are passed in, not read from state.
-func persistLocked(en bool, h, sec []byte, dis bool) error {
+func persistLocked(h, sec []byte, dis bool) error {
 	cfg, err := config.LoadGlobalCfgAt(cfgPath())
 	if err != nil {
-		return err
-	}
-	if err := cfg.Set(config.KeyAuthEnabled, en); err != nil {
 		return err
 	}
 	if err := cfg.Set(config.KeyAuthPasswordHash, string(h)); err != nil {

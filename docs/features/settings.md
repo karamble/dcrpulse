@@ -312,9 +312,9 @@ can reach the dashboard will be able to use it.
   login endpoint are reachable without a session.
 - **Disabling** the password invalidates all existing sessions. **Changing** the
   password leaves your current session valid.
-- The stored password decides, not the enabled flag: the gate is on whenever a
-  password hash and its session secret both exist, whatever the flag says, and
-  the flag alone enables nothing and cannot lock you out. A half-written or
+- The stored password is the only switch: the gate is on whenever a password
+  hash and its session secret both exist. The `auth_enabled` key that earlier
+  versions wrote to the config is no longer read or written. A half-written or
   unreadable auth config is the other case and fails closed - the dashboard locks
   and answers `503 dashboard locked: the app-password config could not be loaded;
   repair it and restart the dashboard` on every `/api` route except the

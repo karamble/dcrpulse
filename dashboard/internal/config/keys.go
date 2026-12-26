@@ -65,7 +65,6 @@ const (
 	// wallet. KeyAuthPasswordHash is a bcrypt hash; KeyAuthSessionSecret is the
 	// HMAC key for signed session cookies; KeyAuthSetupDismissed records that
 	// the user declined the first-run setup prompt.
-	KeyAuthEnabled        = "auth_enabled"
 	KeyAuthPasswordHash   = "auth_password_hash"
 	KeyAuthSessionSecret  = "auth_session_secret"
 	KeyAuthSetupDismissed = "auth_setup_dismissed"

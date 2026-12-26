@@ -87,7 +87,7 @@ func gate(t *testing.T, method, path string) *httptest.ResponseRecorder {
 // enabledDoc is a consistent persisted state with a password set.
 func enabledDoc() string {
 	sec := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x07}, 32))
-	return fmt.Sprintf(`{"auth_enabled":true,"auth_password_hash":"$2a$10$fixture","auth_session_secret":%q,"auth_setup_dismissed":true}`, sec)
+	return fmt.Sprintf(`{"auth_password_hash":"$2a$10$fixture","auth_session_secret":%q,"auth_setup_dismissed":true}`, sec)
 }
 
 func requireOpen(t *testing.T) {
@@ -157,14 +157,14 @@ func TestInitInvalidJSONLocks(t *testing.T) {
 }
 
 func TestInitWrongTypedKeyLocks(t *testing.T) {
-	pointAt(t, tempCfg(t, `{"auth_enabled":"yes"}`))
+	pointAt(t, tempCfg(t, `{"auth_password_hash":5}`))
 	requireLocked(t, Init())
 }
 
 func TestInitHashWithoutSecretLocks(t *testing.T) {
 	for name, doc := range map[string]string{
-		"secret absent":  `{"auth_enabled":true,"auth_password_hash":"$2a$10$fixture"}`,
-		"secret garbage": `{"auth_enabled":true,"auth_password_hash":"$2a$10$fixture","auth_session_secret":"%%%"}`,
+		"secret absent":  `{"auth_password_hash":"$2a$10$fixture"}`,
+		"secret garbage": `{"auth_password_hash":"$2a$10$fixture","auth_session_secret":"%%%"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			pointAt(t, tempCfg(t, doc))
