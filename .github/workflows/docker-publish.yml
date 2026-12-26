@@ -15,7 +15,7 @@ on:
     inputs:
       brclientd_base:
         description: brclientd image tag the dcrpulse-brclientd wrapper builds from
-        default: 0.3.0
+        default: 0.3.1
 
 env:
   REGISTRY: ghcr.io
@@ -60,7 +60,7 @@ jobs:
           - name: brclientd
             context: ./brclientd
             platforms: linux/amd64,linux/arm64
-            version: '0.3.0'
+            version: '0.3.1'
             build_args: ''
           - name: tor
             context: ./tor

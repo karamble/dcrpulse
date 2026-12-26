@@ -1,4 +1,4 @@
-ARG BRCLIENTD_BASE=0.3.0
+ARG BRCLIENTD_BASE=0.3.1
 FROM ghcr.io/karamble/brclientd:${BRCLIENTD_BASE}
 COPY supervisor.sh /supervisor.sh
 COPY --chmod=755 healthcheck.sh /usr/local/bin/healthcheck
