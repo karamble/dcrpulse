@@ -2,20 +2,24 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileUp,
+  Info,
   Loader2,
   Plus,
   QrCode,
   RotateCcw,
   Send,
   ShieldCheck,
+  Smartphone,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -38,35 +42,75 @@ import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
+import { Spinner } from '../common/Spinner';
 import { AnimatedQr } from '../airgap/AnimatedQr';
 import { QrScanner } from '../airgap/QrScanner';
 
 // Above 1 DCR a fee is almost certainly a mistake; we soft-warn (non-blocking).
 const HIGH_FEE_ATOMS = 100_000_000;
 
-
+const cardClass = 'p-6 rounded-xl bg-gradient-card border border-border/50';
+const outlineClass =
+  'px-4 py-2 rounded-lg border border-border text-sm transition inline-flex items-center gap-2 hover:bg-muted/20 disabled:opacity-50 disabled:cursor-not-allowed';
+const smallOutlineClass =
+  'px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors inline-flex items-center gap-1.5';
+const textButtonClass = 'text-sm text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed';
 
 const scriptClassLabel = (sc: string): string => (sc === 'NULL_DATA' ? 'OP_RETURN' : sc);
 
-// ExportUnsignedPanel builds an unsigned transaction from the active wallet and
-// downloads it for an air-gapped device (e.g. a Foundation Passport) to sign. It
-// uses no private keys, so it works for watch-only wallets.
+interface HandOffProps {
+  downloadLabel: string;
+  onDownload: () => void;
+  fileNote: string;
+  parts: string[];
+}
+
+// HandOff offers the two ways to the device as equal halves: a file for the
+// Airlock folder, or a QR code for its camera.
+const HandOff = ({ downloadLabel, onDownload, fileNote, parts }: HandOffProps) => (
+  <div className="grid gap-4 sm:grid-cols-2">
+    <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+      <h3 className="text-sm font-semibold">By file</h3>
+      <button type="button" onClick={onDownload} className={outlineClass}>
+        <Download className="h-4 w-4" />
+        {downloadLabel}
+      </button>
+      <p className="text-xs text-muted-foreground">{fileNote}</p>
+    </div>
+    <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+      <h3 className="text-sm font-semibold">By QR code</h3>
+      <AnimatedQr parts={parts} caption={'On the device, choose "Scan QR".'} />
+    </div>
+  </div>
+);
+
 type OutputRow = { recipient: string; amount: string };
 
-// onRequest reports the request built last, or null once it is out of date,
-// so the import panel can check the signed transaction against it.
-const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string | null) => void }) => {
+interface BuildPanelProps {
+  construct: SignRequestExport | null;
+  // onRequest reports the transaction built last, or null once it is out of date.
+  onRequest: (built: SignRequestExport | null) => void;
+}
+
+// BuildPanel builds the transaction the device signs. It uses no private
+// keys, so it works for watch-only wallets.
+const BuildPanel = ({ construct, onRequest }: BuildPanelProps) => {
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
+  const [loading, setLoading] = useState(true);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [sourceAccount, setSourceAccount] = useState<number | null>(null);
   const [outputs, setOutputs] = useState<OutputRow[]>([{ recipient: '', amount: '' }]);
   const [sendAll, setSendAll] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
-  const [construct, setConstruct] = useState<SignRequestExport | null>(null);
+  // edited: a built transaction was dropped by a change to the form.
+  const [edited, setEdited] = useState(false);
   const buildReq = useLatestRequest();
+  const fieldId = useId();
 
-  useEffect(() => {
+  const loadAccounts = () => {
+    setLoading(true);
+    setAccountsError(null);
     getAccounts()
       .then((data) => {
         const visible = data
@@ -79,16 +123,18 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
       .catch((err) => {
         console.error('Failed to load accounts:', err);
         setAccountsError('Failed to load accounts');
-      });
-  }, []);
+      })
+      .finally(() => setLoading(false));
+  };
+  useEffect(loadAccounts, []);
 
-  // Any input change invalidates a previously built transaction, including one
-  // still being built, so a stale unsigned tx is never downloaded.
+  // Any input change drops a built transaction, including one still being
+  // built, so a stale one never reaches the device.
   const invalidate = () => {
     buildReq.cancel();
     setBuilding(false);
-    setConstruct(null);
     setBuildError(null);
+    if (construct) setEdited(true);
     onRequest(null);
   };
 
@@ -126,7 +172,7 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
     const current = buildReq.start();
     setBuilding(true);
     setBuildError(null);
-    setConstruct(null);
+    setEdited(false);
     onRequest(null);
     try {
       const resp = await buildSignRequest(
@@ -140,10 +186,7 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
               outputs: outputs.map((o) => ({ address: o.recipient.trim(), amountAtoms: amountAtomsOf(o.amount) })),
             },
       );
-      if (current()) {
-        setConstruct(resp);
-        onRequest(resp.signRequestB64);
-      }
+      if (current()) onRequest(resp);
     } catch (err: any) {
       if (current()) setBuildError(apiError(err, 'Failed to build transaction'));
     } finally {
@@ -151,33 +194,39 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
     }
   };
 
-  const onDownload = () => {
-    if (!construct) return;
-    downloadBlob(b64ToBytes(construct.signRequestB64), 'unsigned.dcrtx', 'application/octet-stream');
-  };
-
   return (
-    <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
+    <div className={cardClass}>
       <CardHeader
-        icon={Download}
+        icon={Send}
         variant="section"
-        title="1. Export an unsigned transaction"
-        subtitle="Build a transaction here, then move the downloaded file to your hardware wallet to sign it."
+        title="1. Build the transaction"
+        subtitle="Enter what to send. The device signs it in step 2."
         className="mb-4"
       />
 
-      {accountsError ? (
-        <div className="flex items-center gap-2 text-destructive text-sm">
-          <AlertCircle className="h-4 w-4" />
-          {accountsError}
+      {loading ? (
+        <div role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
+          <Spinner className="h-4 w-4" />
+          Loading accounts…
+        </div>
+      ) : accountsError ? (
+        <div className="space-y-3">
+          <Alert tone="error">{accountsError}</Alert>
+          <button type="button" onClick={loadAccounts} className={smallOutlineClass}>
+            <RotateCcw className="h-4 w-4" />
+            Retry
+          </button>
         </div>
       ) : accounts.length === 0 ? (
         <div className="text-muted-foreground text-sm">No accounts available.</div>
       ) : (
         <div className="space-y-4">
           <div>
-            <label className="block text-sm text-muted-foreground mb-1">From account</label>
+            <label htmlFor={`${fieldId}-account`} className="block text-sm text-muted-foreground mb-1">
+              From account
+            </label>
             <select
+              id={`${fieldId}-account`}
               value={sourceAccount ?? ''}
               onChange={(e) => {
                 setSourceAccount(Number(e.target.value));
@@ -195,9 +244,9 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-sm text-muted-foreground">
+              <span className="block text-sm text-muted-foreground">
                 {sendAll ? 'Recipient' : outputs.length > 1 ? 'Recipients' : 'Recipient'}
-              </label>
+              </span>
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
                 <input
                   type="checkbox"
@@ -212,6 +261,7 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
             <div className="space-y-3">
               {outputs.map((o, i) => {
                 const amountError = sendAll || !o.amount ? null : validateDcrAmount(o.amount);
+                const errorId = `${fieldId}-amount-error-${i}`;
                 return (
                   <div key={i} className="space-y-2">
                     <div className="flex items-start gap-2">
@@ -220,13 +270,14 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
                         value={o.recipient}
                         onChange={(e) => updateOutput(i, { recipient: e.target.value })}
                         placeholder="DsXXXX… or TsXXXX…"
+                        aria-label={`Recipient ${i + 1} address`}
                         className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary font-mono text-sm"
                       />
                       {!sendAll && outputs.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeOutput(i)}
-                          aria-label="Remove output"
+                          aria-label={`Remove recipient ${i + 1}`}
                           className="p-2 rounded-lg border border-border text-muted-foreground hover:text-destructive hover:border-destructive/50 transition-colors shrink-0"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -240,11 +291,18 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
                       onChange={(e) => updateOutput(i, { amount: e.target.value })}
                       disabled={sendAll}
                       placeholder={sendAll ? 'Entire spendable balance' : 'Amount (DCR) - 0.00000000'}
+                      aria-label={`Amount for recipient ${i + 1} in DCR`}
+                      aria-invalid={amountError ? true : undefined}
+                      aria-describedby={amountError ? errorId : undefined}
                       className={`w-full px-3 py-2 rounded-lg bg-background border text-foreground focus:outline-none disabled:opacity-50 ${
                         amountError && o.amount ? 'border-destructive' : 'border-border focus:border-primary'
                       }`}
                     />
-                    {amountError && o.amount && <p className="text-xs text-destructive">{amountError}</p>}
+                    {amountError && o.amount && (
+                      <p id={errorId} className="text-xs text-destructive">
+                        {amountError}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -269,15 +327,16 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
             className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
-            {building ? 'Building…' : 'Build unsigned transaction'}
+            {building ? 'Building…' : 'Build transaction'}
           </button>
 
-          {buildError && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{buildError}</span>
-            </div>
+          {edited && !construct && (
+            <p className="text-xs text-muted-foreground">
+              The details changed. Build again before you take it to the device.
+            </p>
           )}
+
+          {buildError && <Alert tone="error">{buildError}</Alert>}
 
           {construct && (
             <div className="space-y-3 pt-2 border-t border-border/50">
@@ -307,24 +366,6 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={onDownload}
-                  className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition inline-flex items-center gap-2"
-                >
-                  <Download className="h-4 w-4" />
-                  Download unsigned.dcrtx
-                </button>
-              </div>
-              <div className="pt-2">
-                <AnimatedQr parts={construct.signRequestParts} caption="…or scan this with your Passport" />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Put the file into the Airlock folder of the Decred app, or use "Scan QR" on the device.
-                Verify the amount and recipient on the device before approving, then import what it
-                returns below.
-              </p>
             </div>
           )}
         </div>
@@ -333,26 +374,85 @@ const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string
   );
 };
 
-// ImportSignedPanel decodes a signed transaction (a .dcrtx file or pasted hex)
-// into a verification preview, then broadcasts it. Broadcasting uses no private
-// keys, so it works for watch-only wallets.
-const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }) => {
-  const [file, setFile] = useState<File | null>(null);
+// SignOnDevicePanel hands the built transaction to the device and says what
+// to check there before signing.
+const SignOnDevicePanel = ({ construct }: { construct: SignRequestExport | null }) => (
+  <div className={cardClass}>
+    <CardHeader
+      icon={Smartphone}
+      variant="section"
+      title="2. Sign on the device"
+      subtitle="Take the transaction to the device as a file or as a QR code."
+      className="mb-4"
+    />
+    {construct ? (
+      <div className="space-y-4">
+        <HandOff
+          downloadLabel="Download transaction.dcrtx"
+          onDownload={() =>
+            downloadBlob(b64ToBytes(construct.signRequestB64), 'transaction.dcrtx', 'application/octet-stream')
+          }
+          fileNote={'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.'}
+          parts={construct.signRequestParts}
+        />
+        <Alert tone="info" icon={ShieldCheck} title="Check on the device before you sign">
+          Compare the recipient, the amount and the network fee with step 1. The device lists the change as
+          verified change to its own keys. Sign only if everything matches, otherwise choose "Reject".
+        </Alert>
+        <p className="text-sm text-muted-foreground">
+          The device saves transaction-signed.dcrtx to the Airlock folder, or shows the signed transaction as a
+          QR code. Keep this page open until then. If you leave it or change step 1, the signed transaction is
+          no longer checked against this one.
+        </p>
+      </div>
+    ) : (
+      <p className="text-sm text-muted-foreground">Build the transaction in step 1 first.</p>
+    )}
+  </div>
+);
+
+// Source is what was read last: a file, codes scanned with the camera, or pasted text.
+type Source = { kind: 'file'; file: File } | { kind: 'scan'; text: string } | { kind: 'paste'; text: string };
+
+interface ReadError {
+  message: string;
+  // checked: the read was sent with the transaction of step 1.
+  checked: boolean;
+  // plainFile: the file name lacks the "-signed" the device puts in its answer.
+  plainFile: boolean;
+}
+
+interface ImportSignedPanelProps {
+  // signRequestB64 is the transaction of step 1, or null when there is none.
+  signRequestB64: string | null;
+  onBroadcast: () => void;
+}
+
+// ImportSignedPanel reads a signed transaction into a preview, then broadcasts
+// it on a click. Broadcasting uses no private keys, so watch-only wallets work.
+const ImportSignedPanel = ({ signRequestB64, onBroadcast: onBroadcastDone }: ImportSignedPanelProps) => {
+  const [source, setSource] = useState<Source | null>(null);
   const [checkRequest, setCheckRequest] = useState(true);
-  // The request the shown preview was checked against, sent again on broadcast.
+  // The transaction of step 1 the preview was checked against, sent again on broadcast.
   const [checkedRequest, setCheckedRequest] = useState<string | null>(null);
+  // Why the preview was not checked: step 1 was empty, or the check was off.
+  const [unchecked, setUnchecked] = useState<'none' | 'off' | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [decoding, setDecoding] = useState(false);
-  const [decodeError, setDecodeError] = useState<string | null>(null);
+  const [decodeError, setDecodeError] = useState<ReadError | null>(null);
   const [preview, setPreview] = useState<SignedTxPreview | null>(null);
   const [broadcasting, setBroadcasting] = useState(false);
   const [broadcastError, setBroadcastError] = useState<string | null>(null);
   const [result, setResult] = useState<{ txHash: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const fieldId = useId();
+  const busy = decoding || broadcasting;
 
   const resetAll = () => {
-    setFile(null);
+    setSource(null);
+    setPasteOpen(false);
     setPasteText('');
     setDecoding(false);
     setDecodeError(null);
@@ -362,12 +462,34 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
     setResult(null);
   };
 
-  const takeFile = (f: File) => {
-    setFile(f);
-    setPasteText('');
-    setPreview(null);
+  // read sends a source for the preview. It never broadcasts.
+  const read = async (src: Source, check = checkRequest) => {
+    setSource(src);
+    setDecoding(true);
     setDecodeError(null);
+    setBroadcastError(null);
+    setPreview(null);
     setResult(null);
+    const request = check ? signRequestB64 : null;
+    try {
+      const input = src.kind === 'file' ? { signedTxB64: await blobToB64(src.file) } : { signedTx: src.text };
+      setPreview(await decodeSignedTransaction(request ? { ...input, signRequestB64: request } : input));
+      setCheckedRequest(request);
+      setUnchecked(request ? null : signRequestB64 ? 'off' : 'none');
+    } catch (err: any) {
+      setDecodeError({
+        message: apiError(err, 'Could not read the transaction'),
+        checked: !!request,
+        plainFile: src.kind === 'file' && !src.file.name.includes('-signed'),
+      });
+    } finally {
+      setDecoding(false);
+    }
+  };
+
+  const takeFile = (f: File) => {
+    setPasteText('');
+    void read({ kind: 'file', file: f });
   };
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -379,37 +501,25 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
+    if (busy) return;
     const f = e.dataTransfer.files?.[0];
     if (f) takeFile(f);
   };
 
-  // scanned is the text of codes read with the camera, decoded at once.
-  const onDecode = async (scanned?: string) => {
-    setDecoding(true);
-    setDecodeError(null);
+  const onToggleCheck = (checked: boolean) => {
+    setCheckRequest(checked);
     setPreview(null);
-    setResult(null);
-    try {
-      const input = scanned
-        ? { signedTx: scanned }
-        : file
-          ? { signedTxB64: await blobToB64(file) }
-          : pasteText.trim()
-            ? { signedTx: pasteText }
-            : null;
-      if (!input) {
-        setDecodeError('Choose a file or paste a signed transaction.');
-        return;
-      }
-      const request = checkRequest ? signRequestB64 : null;
-      setPreview(await decodeSignedTransaction(request ? { ...input, signRequestB64: request } : input));
-      setCheckedRequest(request);
-    } catch (err: any) {
-      setDecodeError(apiError(err, 'Could not decode transaction'));
-    } finally {
-      setDecoding(false);
-    }
+    setDecodeError(null);
+    if (source) void read(source, checked);
   };
+
+  // stale: step 1 changed after the read, so what the preview says about the
+  // check no longer holds. It is hidden and read again.
+  const stale =
+    !!preview && !result && !broadcasting && !broadcastError && checkedRequest !== (checkRequest ? signRequestB64 : null);
+  useEffect(() => {
+    if (stale && !busy && source) void read(source);
+  }, [stale, busy]);
 
   const onBroadcast = async () => {
     if (!preview) return;
@@ -420,6 +530,8 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
         checkedRequest ? { signedTx: preview.txHex, signRequestB64: checkedRequest } : { signedTx: preview.txHex },
       );
       setResult({ txHash: resp.txHash });
+      setCheckRequest(true);
+      onBroadcastDone();
     } catch (err: any) {
       setBroadcastError(apiError(err, 'Broadcast failed'));
     } finally {
@@ -429,7 +541,7 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
 
   if (result) {
     return (
-      <div className="p-8 rounded-xl bg-gradient-card border border-border/50 text-center space-y-4">
+      <div role="status" className="p-8 rounded-xl bg-gradient-card border border-border/50 text-center space-y-4">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-success/10 border border-success/30">
           <Check className="h-8 w-8 text-success" />
         </div>
@@ -437,7 +549,7 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
           Transaction broadcast
         </h2>
         <p className="text-muted-foreground">
-          The signed transaction has been sent to the Decred network.
+          The signed transaction has been sent to the Decred network. Steps 1 and 2 were cleared for the next one.
         </p>
         <div className="p-3 rounded-lg bg-background border border-border break-all">
           <p className="text-xs text-muted-foreground mb-1">Transaction ID</p>
@@ -450,10 +562,11 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
           </Link>
         </div>
         <button
+          type="button"
           onClick={resetAll}
           className="px-6 py-2 rounded-lg bg-gradient-primary text-white font-semibold transition"
         >
-          Broadcast another
+          New transaction
         </button>
       </div>
     );
@@ -465,119 +578,186 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
   const highFee = !!preview?.feeKnown && preview.feeAtoms > HIGH_FEE_ATOMS;
 
   return (
-    <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
+    <div className={cardClass}>
       <CardHeader
         icon={UploadCloud}
         variant="section"
-        title="2. Import a signed transaction and broadcast"
-        subtitle="Load the signed file from your hardware wallet, verify the details, then broadcast."
+        title="3. Import and broadcast"
+        subtitle="Load the signed transaction from the device, check the details, then broadcast."
         className="mb-4"
       />
 
-      <input ref={inputRef} type="file" onChange={onPick} className="hidden" />
-
-      {file ? (
-        <div className="p-4 rounded-xl bg-background border border-border flex items-start gap-3">
-          <FileUp className="h-5 w-5 text-primary mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium truncate">{file.name}</div>
-            <div className="text-xs text-muted-foreground">{file.size} bytes</div>
-          </div>
-          <button
-            onClick={() => inputRef.current?.click()}
-            className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Replace
-          </button>
-        </div>
-      ) : (
-        <div
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
-            dragging ? 'border-primary bg-primary/5' : 'border-border/60 hover:border-primary/50 hover:bg-muted/10'
-          }`}
-        >
-          <UploadCloud className="mx-auto h-9 w-9 text-muted-foreground" />
-          <p className="mt-2 font-medium">Drop the signed file here, or click to choose</p>
-          <p className="mt-1 text-xs text-muted-foreground">Accepts the device's -signed.dcrtx file.</p>
-        </div>
-      )}
-
-      <div className="mt-3">
-        <label className="block text-sm text-muted-foreground mb-1">
-          …or paste the signed transaction as hex or as UR:DCR-SIGNED-TX codes
-        </label>
-        <textarea
-          value={pasteText}
-          onChange={(e) => {
-            setPasteText(e.target.value);
-            setFile(null);
-            setPreview(null);
-            setDecodeError(null);
-            setResult(null);
-          }}
-          rows={3}
-          placeholder="0100000001…"
-          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary font-mono text-xs resize-y"
-        />
-      </div>
-
-      <div className="mt-3">
-        <QrScanner
-          label="Scan the signed transaction with the camera"
-          disabled={decoding}
-          onResult={(text) => {
-            setFile(null);
-            setPasteText(text);
-            void onDecode(text);
-          }}
-        />
-      </div>
-
-      {signRequestB64 && (
-        <label className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+      {signRequestB64 ? (
+        <label className="mb-4 flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={checkRequest}
-            onChange={(e) => {
-              setCheckRequest(e.target.checked);
-              setPreview(null);
-              setDecodeError(null);
-            }}
+            disabled={busy}
+            onChange={(e) => onToggleCheck(e.target.checked)}
             className="accent-primary"
           />
-          Check it against the request built above
+          Check the signed transaction against the transaction built in step 1
         </label>
+      ) : (
+        <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground">
+          <Info className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <span>Step 1 holds no transaction. A signed transaction you load is shown, but not checked against one.</span>
+        </p>
       )}
 
-      <div className="mt-3">
-        <button
-          type="button"
-          onClick={() => void onDecode()}
-          disabled={decoding || (!file && !pasteText.trim())}
-          className="px-4 py-2 rounded-lg border border-border text-sm transition inline-flex items-center gap-2 hover:bg-muted/20 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {decoding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-          {decoding ? 'Decoding…' : 'Decode & verify'}
-        </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".dcrtx"
+        aria-label="Signed transaction file"
+        onChange={onPick}
+        className="hidden"
+      />
+
+      <div className="space-y-3">
+        {source && source.kind !== 'paste' ? (
+          <div className="p-4 rounded-xl bg-background border border-border flex items-start gap-3">
+            {source.kind === 'file' ? (
+              <FileUp className="h-5 w-5 text-primary mt-0.5 shrink-0" />
+            ) : (
+              <QrCode className="h-5 w-5 text-primary mt-0.5 shrink-0" />
+            )}
+            <div className="min-w-0 flex-1">
+              {source.kind === 'file' ? (
+                <>
+                  <div className="font-medium truncate">{source.file.name}</div>
+                  <div className="text-xs text-muted-foreground">{source.file.size} bytes</div>
+                </>
+              ) : (
+                <div className="font-medium">Scanned with the camera</div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={resetAll}
+              disabled={busy}
+              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Clear
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={`w-full cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors focus:outline-none focus-visible:border-primary disabled:opacity-50 disabled:cursor-not-allowed ${
+              dragging ? 'border-primary bg-primary/5' : 'border-border/60 hover:border-primary/50 hover:bg-muted/10'
+            }`}
+          >
+            <UploadCloud className="mx-auto h-9 w-9 text-muted-foreground" />
+            <span className="mt-2 block font-medium">Drop the signed file here, or click to choose</span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              The device saves it as transaction-signed.dcrtx in the Airlock folder of the Decred app.
+            </span>
+          </button>
+        )}
+
+        <QrScanner
+          label="Scan the signed transaction with the camera"
+          disabled={busy}
+          onResult={(text) => {
+            setPasteText('');
+            void read({ kind: 'scan', text });
+          }}
+        />
+
+        {pasteOpen ? (
+          <div>
+            <label htmlFor={`${fieldId}-paste`} className="block text-sm text-muted-foreground mb-1">
+              Text of the device's QR code (UR:DCR-SIGNED-TX), or the signed transaction as hex
+            </label>
+            <textarea
+              id={`${fieldId}-paste`}
+              value={pasteText}
+              disabled={busy}
+              onChange={(e) => {
+                setPasteText(e.target.value);
+                setSource(null);
+                setPreview(null);
+                setDecodeError(null);
+                setBroadcastError(null);
+              }}
+              rows={3}
+              placeholder="UR:DCR-SIGNED-TX/… or hex"
+              className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary font-mono text-xs resize-y disabled:opacity-50"
+            />
+            <button
+              type="button"
+              onClick={() => void read({ kind: 'paste', text: pasteText })}
+              disabled={busy || !pasteText.trim()}
+              className={
+                preview
+                  ? `mt-2 ${outlineClass}`
+                  : 'mt-2 px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed'
+              }
+            >
+              {decoding && source?.kind === 'paste' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+              {decoding && source?.kind === 'paste' ? 'Reading…' : 'Read transaction'}
+            </button>
+          </div>
+        ) : (
+          <div>
+            <button type="button" onClick={() => setPasteOpen(true)} disabled={busy} className={textButtonClass}>
+              Paste the transaction instead
+            </button>
+          </div>
+        )}
       </div>
 
-      {decodeError && (
-        <div className="mt-3 flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="break-words">{decodeError}</span>
+      {decoding && source?.kind !== 'paste' && (
+        <div role="status" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="h-4 w-4" />
+          Reading the transaction…
         </div>
       )}
 
-      {preview && (
+      {decodeError && (
+        <Alert tone="error" className="mt-3">
+          <p className="break-words">{decodeError.message}</p>
+          {decodeError.checked && (
+            <p className="mt-2">
+              This read was checked against the transaction built in step 1. If you built it again after taking it
+              to the device, the device signed the earlier one. Take the current one to the device and sign again.
+            </p>
+          )}
+          {decodeError.plainFile && (
+            <p className="mt-2">
+              This may be the file downloaded in step 2. The device saves its answer as transaction-signed.dcrtx.
+            </p>
+          )}
+        </Alert>
+      )}
+
+      {preview && !stale && (
         <div className="mt-4 space-y-3">
+          {preview.requestChecked ? (
+            <Alert tone="success" icon={ShieldCheck} title="Matches the transaction built in step 1">
+              Its signatures are valid.
+            </Alert>
+          ) : (
+            <Alert tone="warning" title="Not checked against step 1">
+              {unchecked === 'none' && 'Step 1 holds no transaction. '}
+              {unchecked === 'off' && 'You switched the check off. '}
+              Compare every recipient and amount below with what you approved on the device before you broadcast.
+            </Alert>
+          )}
+
           <div className="p-4 rounded-xl bg-background border border-border space-y-3">
             <div>
               <p className="text-xs text-muted-foreground mb-1">Transaction ID</p>
@@ -646,42 +826,28 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
             </div>
           </div>
 
-          {preview.requestChecked ? (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-success/10 border border-success/30 text-sm">
-              <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-success" />
-              <span>This is the transaction requested above, and its signatures are valid.</span>
-            </div>
-          ) : (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/20 border border-border/50 text-sm text-muted-foreground">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>Not checked against a sign request. Compare the outputs below with what you approved on the device.</span>
-            </div>
-          )}
-
           {highFee && (
             <Alert tone="warning" icon={AlertCircle}>
               This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.
             </Alert>
           )}
           {!preview.feeKnown && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/20 border border-border/50 text-sm text-muted-foreground">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>Fee could not be determined (input amounts missing from the transaction).</span>
-            </div>
+            <Alert tone="info">
+              The fee could not be determined. The transaction does not carry its input amounts.
+            </Alert>
           )}
 
           {broadcastError && (
-            <div className="flex items-start gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="break-words">{broadcastError}</span>
-            </div>
+            <Alert tone="error">
+              <p className="break-words">{broadcastError}</p>
+            </Alert>
           )}
 
           <div className="flex justify-end">
             <button
               type="button"
               onClick={onBroadcast}
-              disabled={broadcasting}
+              disabled={busy}
               className="px-6 py-3 rounded-lg bg-gradient-primary text-white font-semibold transition inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {broadcasting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
@@ -694,16 +860,15 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
   );
 };
 
-// DeviceBalancePanel exports the balance of an account, with its value at the
-// current DCR/USD rate, for the air-gapped device's display: a balance.dcr file
-// for the Airlock folder or a QR code to scan. One export carries one account,
-// named by its fingerprint, the same value the device checks on sign requests.
-// Display only: the device never spends or verifies against these figures.
+// DeviceBalancePanel exports the balance of one account, with its USD value,
+// for the display of the device. The device never signs against these figures.
 const DeviceBalancePanel = () => {
+  const [open, setOpen] = useState(false);
   const [data, setData] = useState<DeviceBalanceExport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedFp, setSelectedFp] = useState<string | null>(null);
+  const bodyId = useId();
 
   const load = () => {
     setLoading(true);
@@ -716,7 +881,12 @@ const DeviceBalancePanel = () => {
       })
       .finally(() => setLoading(false));
   };
-  useEffect(load, []);
+
+  // The balances are collected on the first open, not with the page.
+  const toggle = () => {
+    if (!open && !data && !loading) load();
+    setOpen(!open);
+  };
 
   const selected = data?.accounts.find((a) => a.fp === selectedFp) ?? data?.accounts[0] ?? null;
 
@@ -725,112 +895,130 @@ const DeviceBalancePanel = () => {
     downloadBlob(b64ToBytes(selected.balanceB64), data.fileName, 'text/plain');
   };
 
+  const refresh = (
+    <button type="button" onClick={load} className={smallOutlineClass}>
+      <RotateCcw className="h-4 w-4" />
+      Refresh
+    </button>
+  );
+
   return (
-    <div className="p-6 rounded-xl bg-gradient-card border border-border/50">
+    <div className={cardClass}>
       <CardHeader
         icon={QrCode}
         variant="section"
-        title="3. Update the device balance display"
-        subtitle={
-          <>
-            Send an account balance and its value to the device. Informational only -
-            signing and verification never rely on these figures.
-          </>
-        }
-        className="mb-4"
-      />
-
-      {loading ? (
-        <div className="flex items-center gap-2 text-muted-foreground text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Collecting balances…
-        </div>
-      ) : error ? (
-        <div className="space-y-3">
-          <div className="flex items-start gap-2 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="break-words">{error}</span>
-          </div>
+        title="Show the balance on the device"
+        subtitle="Optional. Fills the balance box on the home screen of the Decred app. For display only: signing never relies on these figures."
+        actions={
           <button
             type="button"
-            onClick={load}
-            className="px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors inline-flex items-center gap-1.5"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls={bodyId}
+            className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
           >
-            <RotateCcw className="h-4 w-4" />
-            Retry
+            {open ? 'Hide' : 'Show'}
+            {open ? (
+              <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
-        </div>
-      ) : data && selected ? (
-        <div className="space-y-4">
-          <div className="space-y-2 text-sm">
-            {data.accounts.map((a) => (
-              <label key={a.fp} className="flex items-center justify-between gap-3 cursor-pointer">
-                <span className="min-w-0 flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="device-balance-account"
-                    checked={a.fp === selected.fp}
-                    onChange={() => setSelectedFp(a.fp)}
-                    className="accent-primary"
-                  />
-                  <span className="font-mono">{a.fp}</span>
-                  <span className="text-muted-foreground truncate">· {a.name}</span>
-                </span>
-                <span className="shrink-0">{formatAtoms(a.atoms)} DCR</span>
-              </label>
-            ))}
-            <div className="flex justify-between pt-2 border-t border-border/50">
-              <span className="text-muted-foreground">Exchange rate</span>
-              <span>{data.rateUsd > 0 ? `$${data.rateUsd.toFixed(4)} / DCR` : 'unavailable - fiat omitted'}</span>
+        }
+      />
+
+      {open && (
+        <div id={bodyId} className="mt-4">
+          {loading ? (
+            <div role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
+              <Spinner className="h-4 w-4" />
+              Collecting balances…
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">As of</span>
-              <span>{new Date(data.asOf * 1000).toLocaleString()}</span>
+          ) : error ? (
+            <div className="space-y-3">
+              <Alert tone="error">
+                <p className="break-words">{error}</p>
+              </Alert>
+              <button type="button" onClick={load} className={smallOutlineClass}>
+                <RotateCcw className="h-4 w-4" />
+                Retry
+              </button>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={onDownload}
-              className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition inline-flex items-center gap-2"
-            >
-              <Download className="h-4 w-4" />
-              Download {data.fileName}
-            </button>
-            <button
-              type="button"
-              onClick={load}
-              className="px-3 py-1.5 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors inline-flex items-center gap-1.5"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Refresh
-            </button>
-          </div>
-          <div className="pt-2">
-            <AnimatedQr parts={[selected.balanceUR]} caption="…or scan this with your Passport" />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Put {data.fileName} into the Airlock folder of the Decred app - the device reads it when
-            the app starts. The device shows it for the account with this fingerprint.
-          </p>
+          ) : data && selected ? (
+            <div className="space-y-4">
+              <div className="space-y-2 text-sm">
+                {data.accounts.map((a) => (
+                  <label key={a.fp} className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="min-w-0 flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="device-balance-account"
+                        checked={a.fp === selected.fp}
+                        onChange={() => setSelectedFp(a.fp)}
+                        className="accent-primary"
+                      />
+                      <span className="truncate">{a.name}</span>
+                      <span className="font-mono text-xs text-muted-foreground shrink-0">fingerprint {a.fp}</span>
+                    </span>
+                    <span className="shrink-0">{formatAtoms(a.atoms)} DCR</span>
+                  </label>
+                ))}
+                <div className="flex justify-between gap-3 pt-2 border-t border-border/50">
+                  <span className="text-muted-foreground">Exchange rate</span>
+                  <span className="text-right">
+                    {data.rateUsd > 0
+                      ? `$${data.rateUsd.toFixed(4)} / DCR`
+                      : 'Not available. The export carries no USD value.'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">As of</span>
+                  <span>{new Date(data.asOf * 1000).toLocaleString()}</span>
+                </div>
+              </div>
+              {refresh}
+              <HandOff
+                downloadLabel={`Download ${data.fileName}`}
+                onDownload={onDownload}
+                fileNote="Copy it to the Airlock folder of the Decred app, then restart the app. It reads the file when it starts."
+                parts={[selected.balanceUR]}
+              />
+            </div>
+          ) : data ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                No account of this wallet carries a device fingerprint. Pair an account from the device first.
+              </p>
+              {refresh}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      )}
     </div>
   );
 };
 
 export const OfflineSigningTab = () => {
-  const [signRequestB64, setSignRequestB64] = useState<string | null>(null);
+  const [construct, setConstruct] = useState<SignRequestExport | null>(null);
+  // round restarts step 1 and the balance card after a broadcast.
+  const [round, setRound] = useState(0);
   return (
     <div className="space-y-6">
       <div className="p-4 rounded-xl bg-muted/10 border border-border/50 flex items-start gap-3">
         <ShieldCheck className="h-5 w-5 text-primary mt-0.5 shrink-0" />
         <div>
-          <h2 className="text-base font-semibold">Foundation Passport Hardware Wallet</h2>
+          <h2 className="text-base font-semibold">Sign with a Foundation Passport Prime</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Spend from the Decred app of an air-gapped Foundation Passport Prime: export an unsigned
-            transaction, sign it on the device, then import what it returns here to broadcast. Your
-            keys never leave the device.
+            Spend from the Decred app of an air-gapped Passport Prime. Build the transaction here, sign it on the
+            device, then load the signed transaction here and broadcast it. Where the device says "Koban", use
+            this dashboard. The keys never leave the device.
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            To sign a message with the device, use{' '}
+            <Link to="../sign" className="text-primary hover:underline">
+              Sign & Verify
+            </Link>
+            .
           </p>
         </div>
         <img
@@ -839,9 +1027,16 @@ export const OfflineSigningTab = () => {
           className="hidden sm:block h-5 w-auto ml-auto shrink-0 mt-0.5"
         />
       </div>
-      <ExportUnsignedPanel onRequest={setSignRequestB64} />
-      <ImportSignedPanel signRequestB64={signRequestB64} />
-      <DeviceBalancePanel />
+      <BuildPanel key={`build-${round}`} construct={construct} onRequest={setConstruct} />
+      <SignOnDevicePanel construct={construct} />
+      <ImportSignedPanel
+        signRequestB64={construct?.signRequestB64 ?? null}
+        onBroadcast={() => {
+          setConstruct(null);
+          setRound((r) => r + 1);
+        }}
+      />
+      <DeviceBalancePanel key={`balance-${round}`} />
     </div>
   );
 };

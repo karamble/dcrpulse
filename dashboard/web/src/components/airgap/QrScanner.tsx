@@ -3,15 +3,35 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, X } from 'lucide-react';
+import { Camera } from 'lucide-react';
 import { scanQrFrame } from '../../services/api';
 import { blobToB64 } from '../../utils/base64';
-import { addUrPart, urPartsHave, urPartsText, type UrCollection } from '../../utils/urParts';
+import { addUrPart, isUrCode, urPartsHave, urPartsText, type UrCollection } from '../../utils/urParts';
+import { Alert } from '../common/Alert';
 
 // Pause between two frames sent for reading.
 const SCAN_INTERVAL_MS = 250;
 // Longest side of a frame sent for reading; larger camera pictures are scaled.
 const MAX_FRAME_SIDE = 1024;
+// Failed reads in a row after which the scanner says so.
+const STALLED_AFTER = 8;
+
+const OUTLINE_BUTTON =
+  'rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition text-sm disabled:opacity-50 disabled:cursor-not-allowed';
+
+// cameraError words a getUserMedia failure by the name of its error.
+const cameraError = (err: unknown): string => {
+  switch ((err as { name?: string } | null)?.name) {
+    case 'NotAllowedError':
+      return "Camera access was denied. Allow it for this page in the browser's site settings, then try again.";
+    case 'NotFoundError':
+      return 'No camera was found on this computer. Use the file instead.';
+    case 'NotReadableError':
+      return 'The camera is in use by another program. Close it there, then try again.';
+    default:
+      return 'The camera could not be opened. Allow camera access for this page, or use the file instead.';
+  }
+};
 
 // canScanQr reports whether the page may open the camera: browsers allow it
 // on HTTPS and localhost only.
@@ -37,8 +57,13 @@ interface ScannerViewProps {
 // code, or every part of a series, was seen.
 const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState<{ have: number; total: number } | null>(null);
+  const [stalled, setStalled] = useState(false);
+  const [foreign, setForeign] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // attempt counts camera starts; "Try again" raises it.
+  const [attempt, setAttempt] = useState(0);
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
 
@@ -47,6 +72,7 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let collected: UrCollection | null = null;
+    let failed = 0;
     const canvas = document.createElement('canvas');
 
     const tick = async () => {
@@ -56,7 +82,10 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
           const blob = await grabFrame(video, canvas);
           const text = blob ? await scanQrFrame(await blobToB64(blob)) : '';
           if (!alive) return;
+          failed = 0;
+          setStalled(false);
           if (text) {
+            setForeign(!isUrCode(text));
             collected = addUrPart(collected, text);
             if (collected) setProgress({ have: urPartsHave(collected), total: collected.total });
             const done = urPartsText(collected);
@@ -68,6 +97,9 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
         }
       } catch {
         // A frame that could not be sent or read is skipped; the next one follows.
+        if (!alive) return;
+        failed++;
+        if (failed >= STALLED_AFTER) setStalled(true);
       }
       if (alive) timer = setTimeout(tick, SCAN_INTERVAL_MS);
     };
@@ -83,12 +115,16 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
         const video = videoRef.current;
         if (video) {
           video.srcObject = s;
-          void video.play()?.catch(() => {});
+          void Promise.resolve(video.play())
+            .catch(() => {})
+            .then(() => {
+              if (alive) setPlaying(true);
+            });
         }
         timer = setTimeout(tick, SCAN_INTERVAL_MS);
       })
-      .catch(() => {
-        if (alive) setError('The camera could not be opened. Allow camera access for this page, or use the file instead.');
+      .catch((err) => {
+        if (alive) setError(cameraError(err));
       });
 
     return () => {
@@ -96,29 +132,72 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
       if (timer) clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [attempt]);
+
+  const retry = () => {
+    setError(null);
+    setPlaying(false);
+    setProgress(null);
+    setStalled(false);
+    setForeign(false);
+    setAttempt((a) => a + 1);
+  };
+
+  const status = !playing
+    ? 'Opening the camera…'
+    : progress && progress.total > 1
+      ? `Read ${progress.have} of ${progress.total} parts. Keep the code in view.`
+      : 'Hold the QR code of the device in front of the camera';
 
   return (
-    <div className="mt-3 p-3 rounded-lg bg-background border border-border space-y-2">
+    <div
+      role="group"
+      aria-label="Camera scanner"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        // Handled here, so a surrounding modal stays open.
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+      className="p-3 rounded-lg bg-background border border-border space-y-2"
+    >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm text-muted-foreground">
-          {progress && progress.total > 1
-            ? `Read ${progress.have} of ${progress.total} parts - keep the code in view`
-            : 'Hold the QR code of the device in front of the camera'}
+        <span role="status" aria-live="polite" className="text-sm text-muted-foreground">
+          {error ? '' : status}
         </span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Stop scanning"
-          className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground transition-colors shrink-0"
-        >
-          <X className="h-4 w-4" />
+        <button type="button" autoFocus onClick={onClose} className={`px-3 py-1.5 shrink-0 ${OUTLINE_BUTTON}`}>
+          Stop scanning
         </button>
       </div>
       {error ? (
-        <p className="text-sm text-destructive">{error}</p>
+        <Alert
+          tone="error"
+          action={
+            <button type="button" onClick={retry} className={`px-3 py-1.5 ${OUTLINE_BUTTON}`}>
+              Try again
+            </button>
+          }
+        >
+          {error}
+        </Alert>
       ) : (
-        <video ref={videoRef} muted playsInline className="w-full max-w-md mx-auto rounded-lg bg-black" />
+        <>
+          <div className="relative w-full max-w-md mx-auto aspect-video rounded-lg bg-black overflow-hidden">
+            <video ref={videoRef} muted playsInline className="absolute inset-0 h-full w-full object-contain" />
+          </div>
+          {stalled && (
+            <Alert tone="warning" size="sm" role="status">
+              The frames cannot be read right now. Check the connection to the dashboard, or use the file instead.
+            </Alert>
+          )}
+          {foreign && (
+            <Alert tone="warning" size="sm" role="status">
+              This QR code is not one the dashboard reads. At pairing, use the first code the device shows, not the
+              raw dpub code.
+            </Alert>
+          )}
+        </>
       )}
     </div>
   );
@@ -132,18 +211,36 @@ interface QrScannerProps {
 }
 
 // QrScanner reads the QR codes of an air-gapped device with the camera of
-// this computer. It renders nothing where the browser gives no camera access.
+// this computer. Where the browser gives no camera access it says so.
 export const QrScanner = ({ onResult, label = 'Scan with the camera', disabled }: QrScannerProps) => {
   const [open, setOpen] = useState(false);
-  if (!canScanQr()) return null;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+
+  // The trigger takes the focus back when the scanner closes.
+  useEffect(() => {
+    if (wasOpen.current && !open) triggerRef.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
+  if (!canScanQr()) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {typeof window !== 'undefined' && !window.isSecureContext
+          ? 'Camera scanning needs HTTPS or localhost. Use the file instead.'
+          : 'This browser gives no camera access. Use the file instead.'}
+      </p>
+    );
+  }
   return (
-    <div>
+    <div className={open ? 'w-full' : undefined}>
       {!open && (
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           onClick={() => setOpen(true)}
-          className="px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition inline-flex items-center gap-2 text-sm disabled:opacity-50"
+          className={`px-4 py-2 inline-flex items-center gap-2 ${OUTLINE_BUTTON}`}
         >
           <Camera className="h-4 w-4" />
           {label}

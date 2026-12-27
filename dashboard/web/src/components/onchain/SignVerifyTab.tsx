@@ -24,6 +24,7 @@ import { QrScanner } from '../airgap/QrScanner';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
 import { CopyButton } from '../common/CopyButton';
+import { Spinner } from '../common/Spinner';
 import { PassphraseModal } from '../wallet/PassphraseModal';
 
 const CARD = 'p-6 rounded-xl bg-gradient-card border border-border/50';
@@ -32,6 +33,8 @@ const FIELD =
   'w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary';
 const BUTTON =
   'px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed';
+const OUTLINE =
+  'px-4 py-2 rounded-lg border border-border text-sm transition hover:bg-muted/20 disabled:opacity-50';
 
 type AccountNames = Record<number, string>;
 
@@ -183,9 +186,10 @@ const SignWithDevice = () => {
   const [message, setMessage] = useState('');
   const [request, setRequest] = useState<AirgapMessageRequest | null>(null);
   const [code, setCode] = useState('');
+  const [pasting, setPasting] = useState(false);
   const [signature, setSignature] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'build' | 'read' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // A request and a signature belong to one address and one exact message.
@@ -196,26 +200,39 @@ const SignWithDevice = () => {
     setError(null);
   }, [address, message]);
 
-  const run = async (work: () => Promise<void>, fallback: string) => {
-    setBusy(true);
+  const run = async (action: 'build' | 'read', work: () => Promise<void>, fallback: string) => {
+    setBusy(action);
     setError(null);
     try {
       await work();
     } catch (err) {
       setError(apiError(err, fallback));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const build = () =>
-    run(async () => setRequest(await buildAirgapMessageRequest(address.trim(), message)), 'Could not build the request');
-
-  const read = (input: () => Promise<AirgapSignatureInput>) =>
     run(
-      async () => setSignature(await readAirgapMessageSignature(await input(), address.trim(), message)),
+      'build',
+      async () => setRequest(await buildAirgapMessageRequest(address.trim(), message)),
+      'Could not build the request',
+    );
+
+  // An earlier signature goes first, so a failed read leaves none under the error.
+  const read = (input: () => Promise<AirgapSignatureInput>) => {
+    setSignature('');
+    return run(
+      'read',
+      async () => {
+        setSignature(await readAirgapMessageSignature(await input(), address.trim(), message));
+        setCode('');
+      },
       'Could not read the signature',
     );
+  };
+
+  const filled = !!address.trim() && !!message;
 
   return (
     <div className={CARD}>
@@ -223,7 +240,7 @@ const SignWithDevice = () => {
         icon={PenLine}
         variant="section"
         title="Sign a message with the hardware wallet"
-        subtitle="Prove you hold an address: the device signs the message with its key."
+        subtitle="Prove you hold an address. The Decred app of a Passport Prime signs the message with the key of that address."
         className="mb-4"
       />
       <div className="space-y-4">
@@ -249,22 +266,49 @@ const SignWithDevice = () => {
             className={`${FIELD} text-sm`}
           />
         </div>
-        <button type="button" onClick={() => void build()} disabled={busy || !address.trim() || !message} className={BUTTON}>
-          Build request
-        </button>
-        {request && (
-          <div className="space-y-3 pt-2 border-t border-border/50">
-            <button
-              type="button"
-              onClick={() => downloadBlob(b64ToBytes(request.requestB64), request.fileName)}
-              className={BUTTON}
-            >
-              Download {request.fileName}
-            </button>
-            <AnimatedQr parts={request.requestParts} caption="…or scan this with your Passport" />
-            <p className="text-xs text-muted-foreground">
-              Compare address and message on the device before signing, then bring back the signed
-              file, or scan or enter the code it shows.
+        <section className="space-y-3 pt-4 border-t border-border/50">
+          <h3 className="text-sm font-semibold">1. Take the request to the device</h3>
+          <button
+            type="button"
+            onClick={() => void build()}
+            disabled={busy !== null || !filled}
+            aria-busy={busy === 'build'}
+            className={BUTTON}
+          >
+            {busy === 'build' ? 'Building...' : 'Build request'}
+          </button>
+          {request && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+                  <h4 className="text-sm font-semibold">By file</h4>
+                  <button
+                    type="button"
+                    onClick={() => downloadBlob(b64ToBytes(request.requestB64), request.fileName)}
+                    className={OUTLINE}
+                  >
+                    Download {request.fileName}
+                  </button>
+                  <p className="text-xs text-muted-foreground">
+                    Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.
+                  </p>
+                </div>
+                <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+                  <h4 className="text-sm font-semibold">By QR code</h4>
+                  <AnimatedQr parts={request.requestParts} caption={'On the device, choose "Scan QR".'} />
+                </div>
+              </div>
+              <Alert tone="info" title="Check on the device before you sign">
+                Compare the address and the message on the device with what you entered here.
+              </Alert>
+            </>
+          )}
+        </section>
+        {filled && (
+          <section className="space-y-3 pt-4 border-t border-border/50">
+            <h3 className="text-sm font-semibold">2. Bring the signature back</h3>
+            <p className="text-sm text-muted-foreground">
+              The device saves message-signed.dcrmsg to the Airlock folder, or shows the signature as a QR code.
             </p>
             <input
               ref={fileRef}
@@ -277,48 +321,72 @@ const SignWithDevice = () => {
                 if (f) void read(async () => ({ signatureB64: await blobToB64(f) }));
               }}
             />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => fileRef.current?.click()}
-              className="px-4 py-2 rounded-lg border border-border text-sm transition hover:bg-muted/20 disabled:opacity-50"
-            >
-              Load the signed file
-            </button>
-            <div className="flex items-start gap-2">
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="UR:DCR-SIGNATURE/…"
-                aria-label="Signature code"
-                spellCheck={false}
-                className={`${FIELD} font-mono text-sm`}
-              />
+            <div className="flex flex-wrap items-start gap-2">
               <button
                 type="button"
-                disabled={busy || !code.trim()}
-                onClick={() => void read(async () => ({ signatureText: code.trim() }))}
-                className="px-4 py-2 rounded-lg border border-border text-sm transition hover:bg-muted/20 disabled:opacity-50 shrink-0"
+                disabled={busy !== null}
+                onClick={() => fileRef.current?.click()}
+                className={OUTLINE}
               >
-                Read code
+                Load signature file (.dcrmsg)
               </button>
+              <QrScanner
+                label="Scan the signature with the camera"
+                disabled={busy !== null}
+                onResult={(text) => void read(async () => ({ signatureText: text }))}
+              />
             </div>
-            <QrScanner
-              label="Scan the signature with the camera"
-              disabled={busy}
-              onResult={(text) => void read(async () => ({ signatureText: text }))}
-            />
-          </div>
+            <button
+              type="button"
+              onClick={() => setPasting((p) => !p)}
+              aria-expanded={pasting}
+              className="text-sm text-primary hover:underline"
+            >
+              Paste a code instead
+            </button>
+            {pasting && (
+              <div className="space-y-1">
+                <div className="flex items-start gap-2">
+                  <input
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="UR:DCR-SIGNATURE/…"
+                    aria-label="Signature code"
+                    spellCheck={false}
+                    className={`${FIELD} font-mono text-sm`}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy !== null || !code.trim()}
+                    onClick={() => void read(async () => ({ signatureText: code.trim() }))}
+                    className={`${OUTLINE} shrink-0`}
+                  >
+                    {busy === 'read' ? 'Reading...' : 'Read code'}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Text of the signature QR code. It starts with UR:DCR-SIGNATURE.
+                </p>
+              </div>
+            )}
+            {busy === 'read' && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner className="h-4 w-4" />
+                Reading the signature...
+              </p>
+            )}
+          </section>
         )}
         {error && <Alert tone="error">{error}</Alert>}
         {signature && (
-          <div className="p-3 rounded-lg bg-background/50 border border-border/50">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-xs text-muted-foreground">Signature, verified for this address and message</span>
-              <CopyButton text={signature} label="Copy" />
-            </div>
+          <Alert
+            tone="success"
+            role="status"
+            title="Signature verified for this address and message"
+            action={<CopyButton text={signature} label="Copy" />}
+          >
             <div className="font-mono text-xs break-all">{signature}</div>
-          </div>
+          </Alert>
         )}
       </div>
     </div>

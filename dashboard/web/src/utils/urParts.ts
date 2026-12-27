@@ -7,6 +7,9 @@
 // are repair frames, which the server does not need.
 const UR_CODE = /^ur:([a-z0-9-]+)\/(?:(\d+)-(\d+)\/)?[a-z]+$/;
 
+// isUrCode reports whether a scanned text is a UR code or one part of a series.
+export const isUrCode = (text: string): boolean => UR_CODE.test(text.trim().toLowerCase());
+
 export interface UrCollection {
   type: string;
   total: number;

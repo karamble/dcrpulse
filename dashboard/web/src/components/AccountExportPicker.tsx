@@ -2,13 +2,21 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, FolderOpen, Loader2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { CheckCircle2, FolderOpen, Loader2 } from 'lucide-react';
 import { AccountExportEntry, AccountExportInput, parseAccountExport } from '../services/api';
 import { KeyEnds } from './AddressGroups';
 import { apiError } from '../utils/apiError';
 import { blobToB64 } from '../utils/base64';
 import { QrScanner } from './airgap/QrScanner';
+import { Alert } from './common/Alert';
+
+const OUTLINE_BUTTON =
+  'px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition text-sm disabled:opacity-50 disabled:cursor-not-allowed';
+const TEXT_BUTTON = 'text-sm text-primary hover:underline disabled:opacity-50';
+
+// Where the export being read came from.
+type Source = 'file' | 'scan' | 'code';
 
 // AccountExportPicker reads what a Foundation Passport Prime exports for
 // pairing (a .dcracct file or its UR:DCR-ACCOUNT code) and lets the user pick
@@ -36,9 +44,12 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
   const [entries, setEntries] = useState<AccountExportEntry[] | null>(null);
   const [checked, setChecked] = useState<Record<number, boolean>>({});
   const [names, setNames] = useState<Record<number, string>>({});
-  const [loading, setLoading] = useState(false);
+  const [loadingFrom, setLoadingFrom] = useState<Source | null>(null);
+  const loading = loadingFrom !== null;
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const codeHelpId = useId();
 
   const emit = (
     es: AccountExportEntry[] | null,
@@ -59,8 +70,8 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
     );
   };
 
-  const load = async (input: () => Promise<AccountExportInput>) => {
-    setLoading(true);
+  const load = async (source: Source, input: () => Promise<AccountExportInput>) => {
+    setLoadingFrom(source);
     setError('');
     try {
       const parsed = await parseAccountExport(await input(), !!newWallet);
@@ -76,15 +87,25 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
       setEntries(parsed);
       setChecked(chk);
       setNames(nms);
+      setCode('');
       emit(parsed, chk, nms);
     } catch (err: any) {
       setError(apiError(err, 'Could not read the export'));
       setEntries(null);
       emit(null, {}, {});
     } finally {
-      setLoading(false);
+      setLoadingFrom(null);
       if (fileRef.current) fileRef.current.value = '';
     }
+  };
+
+  const clear = () => {
+    setEntries(null);
+    setChecked({});
+    setNames({});
+    setCode('');
+    setError('');
+    emit(null, {}, {});
   };
 
   const toggle = (account: number) => {
@@ -99,8 +120,16 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
     emit(entries, checked, nms);
   };
 
+  const selectable = entries ? entries.filter((e) => !e.conflict && !e.alreadyImported).length : 0;
+  const allImported = !!entries && entries.every((e) => e.alreadyImported);
+
   return (
     <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        On the device, open the Decred app and choose "Pair Koban". It shows a QR code and can save
+        the same data with "Save .dcracct to Airlock". Where the device says "Koban", use this
+        dashboard.
+      </p>
       <input
         ref={fileRef}
         type="file"
@@ -108,113 +137,156 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) load(async () => ({ fileB64: await blobToB64(f) }));
+          if (f) load('file', async () => ({ fileB64: await blobToB64(f) }));
         }}
       />
-      <button
-        type="button"
-        disabled={disabled || loading}
-        onClick={() => fileRef.current?.click()}
-        className="px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition inline-flex items-center gap-2 text-sm disabled:opacity-50"
-      >
-        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-        Import from file (.dcracct)
-      </button>
-      <p className="text-xs text-muted-foreground">
-        On the device open the Decred app and choose "Pair Koban". Save the account file to the
-        Airlock and load it here, or scan or enter the code it shows as QR.
-      </p>
-      <div className="flex items-start gap-2">
-        <input
-          type="text"
-          value={code}
-          disabled={disabled || loading}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="UR:DCR-ACCOUNT/…"
-          aria-label="Pairing code"
-          className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-muted/10 border border-border/50 text-sm font-mono focus:border-primary/50 focus:outline-none"
-        />
+      <div className="flex flex-wrap items-start gap-2">
         <button
           type="button"
-          disabled={disabled || loading || !code.trim()}
-          onClick={() => load(async () => ({ text: code.trim() }))}
-          className="px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition text-sm disabled:opacity-50"
+          disabled={disabled || loading}
+          onClick={() => fileRef.current?.click()}
+          className={`inline-flex items-center gap-2 ${OUTLINE_BUTTON}`}
         >
-          Read code
+          {loadingFrom === 'file' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+          Load account file (.dcracct)
         </button>
+        <QrScanner
+          label="Scan the pairing code with the camera"
+          disabled={disabled || loading}
+          onResult={(text) => void load('scan', async () => ({ text }))}
+        />
       </div>
-      <QrScanner disabled={disabled || loading} onResult={(text) => void load(async () => ({ text }))} />
+      {loadingFrom === 'scan' && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Reading the code…
+        </p>
+      )}
+      {pasteOpen ? (
+        <div className="space-y-1">
+          <div className="flex items-start gap-2">
+            <input
+              type="text"
+              autoFocus
+              value={code}
+              disabled={disabled || loading}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="UR:DCR-ACCOUNT/…"
+              aria-label="Pairing code"
+              aria-describedby={codeHelpId}
+              className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-muted/10 border border-border/50 text-sm font-mono focus:border-primary/50 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={disabled || loading || !code.trim()}
+              onClick={() => load('code', async () => ({ text: code.trim() }))}
+              className={OUTLINE_BUTTON}
+            >
+              {loadingFrom === 'code' ? 'Reading…' : 'Read code'}
+            </button>
+          </div>
+          <p id={codeHelpId} className="text-xs text-muted-foreground">
+            Text of the pairing QR code. It starts with UR:DCR-ACCOUNT.
+          </p>
+        </div>
+      ) : (
+        <button type="button" disabled={disabled} onClick={() => setPasteOpen(true)} className={TEXT_BUTTON}>
+          Paste a code instead
+        </button>
+      )}
 
       {error && (
-        <div className="flex items-start gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+        <Alert tone="error">
           <span className="break-words">{error}</span>
-        </div>
+        </Alert>
       )}
 
       {entries && (
         <div className="space-y-2">
-          {entries.map((e) => (
-            <div
-              key={e.fp + e.account}
-              className={`p-3 rounded-lg border ${
-                e.conflict
-                  ? 'border-destructive/40 bg-destructive/5'
-                  : e.alreadyImported
-                    ? 'border-border/30 bg-muted/5 opacity-70'
-                    : 'border-border/50 bg-muted/5'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                {e.alreadyImported ? (
-                  <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
-                ) : (
-                  <input
-                    type="checkbox"
-                    checked={!!checked[e.account] && !e.conflict}
-                    disabled={disabled || !!e.conflict}
-                    onChange={() => toggle(e.account)}
-                    className="h-4 w-4 accent-primary shrink-0"
-                  />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {checked[e.account] && !e.conflict && !e.alreadyImported ? (
-                      <input
-                        type="text"
-                        maxLength={50}
-                        value={names[e.account] ?? ''}
-                        disabled={disabled}
-                        onChange={(ev) => rename(e.account, ev.target.value)}
-                        className="px-2 py-1 rounded bg-muted/10 border border-border/50 text-sm focus:border-primary/50 focus:outline-none"
-                      />
-                    ) : (
-                      <span className="text-sm font-medium">{e.name || `account-${e.account}`}</span>
-                    )}
-                    <span className="text-xs text-muted-foreground font-mono">
-                      m/44'/42'/{e.account}' · fp {e.fp}
-                    </span>
-                    {e.passphraseActive && (
-                      <span className="text-xs px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-warning">
-                        Passphrase wallet
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium">
+              {entries.length} {entries.length === 1 ? 'account' : 'accounts'} read from the device
+            </p>
+            <button type="button" disabled={disabled || loading} onClick={clear} className={TEXT_BUTTON}>
+              Clear
+            </button>
+          </div>
+          <Alert tone="info">
+            Compare each fingerprint with the device before you import. On the pairing screen it is
+            the 8 characters at the end of the line under the title.
+          </Alert>
+          {entries.map((e) => {
+            const shownName = names[e.account] || e.name || `account-${e.account}`;
+            return (
+              <div
+                key={e.fp + e.account}
+                className={`p-3 rounded-lg border ${
+                  e.conflict
+                    ? 'border-destructive/40 bg-destructive/5'
+                    : e.alreadyImported
+                      ? 'border-border/30 bg-muted/5 opacity-70'
+                      : 'border-border/50 bg-muted/5'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  {e.alreadyImported ? (
+                    <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
+                  ) : (
+                    <input
+                      type="checkbox"
+                      aria-label={`Import ${shownName}`}
+                      checked={!!checked[e.account] && !e.conflict}
+                      disabled={disabled || !!e.conflict}
+                      onChange={() => toggle(e.account)}
+                      className="h-4 w-4 accent-primary shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+                      {checked[e.account] && !e.conflict && !e.alreadyImported ? (
+                        <input
+                          type="text"
+                          maxLength={50}
+                          aria-label={`Name for account ${e.account}`}
+                          value={names[e.account] ?? ''}
+                          disabled={disabled}
+                          onChange={(ev) => rename(e.account, ev.target.value)}
+                          className="px-2 py-1 rounded bg-muted/10 border border-border/50 text-sm focus:border-primary/50 focus:outline-none"
+                        />
+                      ) : (
+                        <span className="text-sm font-medium">{e.name || `account-${e.account}`}</span>
+                      )}
+                      <span className="text-xs text-muted-foreground font-mono">m/44'/42'/{e.account}'</span>
+                      <span className="inline-flex items-baseline gap-1.5">
+                        <span className="text-xs text-muted-foreground">Fingerprint</span>
+                        <span className="font-mono text-sm font-semibold text-foreground">{e.fp}</span>
                       </span>
+                      {e.passphraseActive && (
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-warning">
+                          Passphrase wallet
+                        </span>
+                      )}
+                    </div>
+                    <KeyEnds value={e.dpub} className="text-xs text-muted-foreground" />
+                    {e.alreadyImported && (
+                      <p className="text-xs text-muted-foreground mt-1">Already imported - will be skipped.</p>
                     )}
+                    {e.conflict && <p className="text-xs text-destructive mt-1 break-words">{e.conflict}</p>}
                   </div>
-                  <KeyEnds value={e.dpub} className="text-xs text-muted-foreground" />
-                  {e.alreadyImported && (
-                    <p className="text-xs text-muted-foreground mt-1">Already imported - will be skipped.</p>
-                  )}
-                  {e.conflict && (
-                    <p className="text-xs text-destructive mt-1 break-words">{e.conflict}</p>
-                  )}
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
+          {selectable === 0 && (
+            <p className="text-sm text-muted-foreground">
+              {allImported
+                ? 'Every account in this export is already in this wallet. Nothing to import.'
+                : 'No account in this export can be imported. See the reason on each row.'}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
-            Compare the fingerprint with the one the device shows. These keys belong to the Decred
-            app of the Passport: they are recovered through the Passport and its app, not by typing
-            the backup words into another Decred wallet.
+            These keys belong to the Decred app of the Passport Prime. They are recovered with the
+            device and its app. Typing the backup words into another Decred wallet does not restore
+            them.
           </p>
         </div>
       )}

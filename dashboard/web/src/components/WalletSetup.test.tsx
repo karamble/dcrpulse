@@ -109,4 +109,41 @@ describe('watch-only create failure', () => {
     expect((screen.getByRole('button', { name: 'Create Watch-only Wallet' }) as HTMLButtonElement).disabled).toBe(true);
     expect(createNamedWallet).not.toHaveBeenCalled();
   });
+
+  it('says where a device key came from and frees the field again on Clear', async () => {
+    const dpub0 = 'dpub0' + 'a'.repeat(100);
+    vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
+    vi.mocked(parseAccountExport).mockResolvedValue([{ account: 0, name: 'default', dpub: dpub0, fp: '11223344' }] as never);
+
+    const { container } = render(<WalletSetup />);
+    fireEvent.click(await screen.findByRole('button', { name: /Watch-only wallet/ }));
+    expect(screen.getByText(/cannot sign on its own/)).toBeTruthy();
+    const textarea = screen.getByPlaceholderText('dpub...') as HTMLTextAreaElement;
+    expect(screen.queryByText(/Filled from the device/)).toBeNull();
+
+    const fakeFile = { name: 'passport.dcracct', arrayBuffer: async () => new Uint8Array([123, 125]).buffer } as unknown as File;
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [fakeFile] } });
+
+    expect(await screen.findByText('Filled from the device. Use Clear above to type a key yourself.')).toBeTruthy();
+    expect(textarea.value).toBe(dpub0);
+    expect(textarea.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByText(/Filled from the device/)).toBeNull();
+    expect(textarea.disabled).toBe(false);
+    expect(textarea.value).toBe('');
+  });
+
+  it('asks for account 0 of the device when only another account is selected', async () => {
+    vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
+    vi.mocked(parseAccountExport).mockResolvedValue([{ account: 1, name: 'savings', dpub: 'dpub1' + 'b'.repeat(100), fp: '11223344' }] as never);
+
+    const { container } = render(<WalletSetup />);
+    fireEvent.click(await screen.findByRole('button', { name: /Watch-only wallet/ }));
+    const fakeFile = { name: 'passport.dcracct', arrayBuffer: async () => new Uint8Array([123, 125]).buffer } as unknown as File;
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [fakeFile] } });
+
+    expect(await screen.findByText(/Account 0 of the device must be selected to create a new wallet\. If it is not listed, pair account 0 on the device first\./)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Create Watch-only Wallet' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

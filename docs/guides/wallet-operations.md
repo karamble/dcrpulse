@@ -655,33 +655,42 @@ by default. The flow is built for the Decred app of an air-gapped Foundation
 Passport Prime, so the keys never leave the device. Everything travels as a
 file through the Airlock folder of the app or as QR codes, in both directions.
 
-1. **Export an unsigned transaction** - build the transaction in the dashboard,
-   then download `unsigned.dcrtx` or let the device scan the QR code shown
-   beside it. A larger transaction is shown as an animated code, part after
-   part. A transaction the device would refuse (a fee out of proportion, a coin
-   from a ticket) is refused here with the reason.
-2. **Sign it on the device** - open the file from **Airlock Files** or use
-   **Scan QR**. Verify the amount and recipient on the device before approving.
-3. **Import the signed transaction** - drop in the device's
-   `unsigned-signed.dcrtx` file, scan the code it shows with the camera of this
-   computer, or paste the signed hex. With the request from step 1 still on the
-   page, the dashboard confirms that this is exactly the transaction it asked
-   for and that the signatures are valid; otherwise compare the preview with
-   what you approved on the device.
-4. **Broadcast** - publish the signed transaction to the network.
+Where the device says "Koban", use the dashboard.
 
-The same tab exports `balance.dcr`, the balance of one account with its value in
-USD, which the device shows on its own screen. Put it into the Airlock folder
-(the app reads it when it starts) or let the device scan its QR code.
+1. **Build the transaction** - enter the account, the recipients and the
+   amounts and build it. A transaction the device would refuse (a fee out of
+   proportion, a coin from a ticket) is refused here with the reason.
+2. **Sign on the device** - download `transaction.dcrtx`, copy it to the
+   Airlock folder and open it under **Airlock Files**, or choose **Scan QR** on
+   the device and scan the code on the page. A larger transaction is shown as
+   an animated code, part after part; the code can be enlarged and paused.
+   Compare the recipient, the amount and the fee on the device with step 1
+   before you sign. Keep the tab open meanwhile: leaving it or changing step 1
+   drops the transaction, and the signed one is then not checked against it.
+3. **Import and broadcast** - drop in the device's `transaction-signed.dcrtx`
+   file, scan the code it shows with the camera of this computer, or paste the
+   text of that code or the signed hex. A file or a scan is read at once. With
+   the transaction of step 1 still on the page, the dashboard confirms that
+   this is exactly that transaction and that the signatures are valid.
+   Otherwise it says that the transaction was not checked: compare the preview
+   with what you approved on the device. Nothing is sent until you click
+   **Broadcast**.
+
+The same tab has an optional card, closed at first, that exports `balance.dcr`,
+the balance of one account with its value in USD, which the device shows on its
+home screen. Put it into the Airlock folder (the app reads it when it starts)
+or let the device scan its QR code.
 
 **Signing a message**: the **Sign & Verify** tab of a watch-only wallet builds a
 request for one of the wallet's addresses (`message.dcrmsg` or a QR code). The
 device shows address and message, signs, and returns `message-signed.dcrmsg` or
 a QR code; the dashboard accepts it only when it verifies for that address and
-message.
+message. The signature can be brought back whenever address and message are
+filled in, also after a reload.
 
 **Camera**: scanning needs a page the browser trusts with the camera, HTTPS or
-`localhost`. Elsewhere the scan buttons are absent and files do the same job.
+`localhost`. Elsewhere the page says so in the place of the scan button, and
+files do the same job.
 
 **API**: `POST /api/wallet/build-sign-request`,
 `POST /api/wallet/decode-signed-transaction`,

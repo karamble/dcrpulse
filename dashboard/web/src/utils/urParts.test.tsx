@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 import { describe, expect, it } from 'vitest';
-import { addUrPart, urPartsHave, urPartsText } from './urParts';
+import { addUrPart, isUrCode, urPartsHave, urPartsText } from './urParts';
 
 describe('addUrPart', () => {
   it('completes at once on a single code and keeps it as scanned', () => {
@@ -40,5 +40,13 @@ describe('addUrPart', () => {
       expect(addUrPart(c, text)).toBe(c);
       expect(addUrPart(null, text)).toBeNull();
     }
+  });
+});
+
+describe('isUrCode', () => {
+  it('tells a UR code from other text', () => {
+    expect(isUrCode('UR:DCR-ACCOUNT/ABCD')).toBe(true);
+    expect(isUrCode('ur:x/1-3/aaaa')).toBe(true);
+    expect(isUrCode('dpubZF4LSCdF7y8x8CX1mGz4DEKHGTy9Jd5jMmhJPfTqPqTc')).toBe(false);
   });
 });
