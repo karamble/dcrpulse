@@ -614,6 +614,42 @@ export const verifyMessage = async (address: string, message: string, signature:
   return response.data.valid;
 };
 
+// AirgapMessageRequest is a request for an air-gapped hardware wallet to sign
+// a message, as .dcrmsg file bytes and as UR codes.
+export interface AirgapMessageRequest {
+  requestB64: string;
+  requestParts: string[];
+  fileName: string;
+  accountFp: string;
+}
+
+export const buildAirgapMessageRequest = async (address: string, message: string): Promise<AirgapMessageRequest> => {
+  const response = await api.post<AirgapMessageRequest>('/wallet/airgap/message-request', { address, message });
+  return response.data;
+};
+
+// AirgapSignatureInput is the device's answer: its file as base64 or its
+// scanned UR:DCR-SIGNATURE code as text.
+export interface AirgapSignatureInput {
+  signatureB64?: string;
+  signatureText?: string;
+}
+
+// readAirgapMessageSignature returns the base64 signature once the server has
+// verified it for the address and message that were sent for signing.
+export const readAirgapMessageSignature = async (
+  input: AirgapSignatureInput,
+  address: string,
+  message: string,
+): Promise<string> => {
+  const response = await api.post<{ signature: string }>('/wallet/airgap/message-signature', {
+    ...input,
+    address,
+    message,
+  });
+  return response.data.signature;
+};
+
 export const constructTransaction = async (req: ConstructTransactionRequest): Promise<ConstructTransactionResponse> => {
   const response = await api.post<ConstructTransactionResponse>('/wallet/construct-transaction', req);
   return response.data;

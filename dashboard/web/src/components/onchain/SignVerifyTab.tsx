@@ -2,17 +2,24 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, PenLine, SearchCheck } from 'lucide-react';
 import {
+  buildAirgapMessageRequest,
   getAccounts,
+  readAirgapMessageSignature,
   signMessage,
+  type AirgapMessageRequest,
+  type AirgapSignatureInput,
   validateAddress,
   verifyMessage,
   type ValidateAddressResponse,
 } from '../../services/api';
 import { useWalletReady } from '../../hooks/useWalletReady';
 import { apiError } from '../../utils/apiError';
+import { b64ToBytes, blobToB64 } from '../../utils/base64';
+import { downloadBlob } from '../../utils/files';
+import { AnimatedQr } from '../airgap/AnimatedQr';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
 import { CopyButton } from '../common/CopyButton';
@@ -167,6 +174,151 @@ const SignMessage = () => {
   );
 };
 
+// SignWithDevice asks an air-gapped hardware wallet to sign a message: a
+// watch-only wallet holds no key, so the request goes to the device as a file
+// or QR code and the signature comes back the same way.
+const SignWithDevice = () => {
+  const [address, setAddress] = useState('');
+  const [message, setMessage] = useState('');
+  const [request, setRequest] = useState<AirgapMessageRequest | null>(null);
+  const [code, setCode] = useState('');
+  const [signature, setSignature] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // A request and a signature belong to one address and one exact message.
+  useEffect(() => {
+    setRequest(null);
+    setSignature('');
+    setCode('');
+    setError(null);
+  }, [address, message]);
+
+  const run = async (work: () => Promise<void>, fallback: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(apiError(err, fallback));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const build = () =>
+    run(async () => setRequest(await buildAirgapMessageRequest(address.trim(), message)), 'Could not build the request');
+
+  const read = (input: () => Promise<AirgapSignatureInput>) =>
+    run(
+      async () => setSignature(await readAirgapMessageSignature(await input(), address.trim(), message)),
+      'Could not read the signature',
+    );
+
+  return (
+    <div className={CARD}>
+      <CardHeader
+        icon={PenLine}
+        variant="section"
+        title="Sign a message with the hardware wallet"
+        subtitle="Prove you hold an address: the device signs the message with its key."
+        className="mb-4"
+      />
+      <div className="space-y-4">
+        <div>
+          <label className={LABEL} htmlFor="device-sign-address">Address</label>
+          <input
+            id="device-sign-address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="One of this wallet's addresses"
+            spellCheck={false}
+            className={`${FIELD} font-mono text-sm`}
+          />
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="device-sign-message">Message</label>
+          <textarea
+            id="device-sign-message"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={4}
+            placeholder="The message to sign, exactly as the other side will check it"
+            className={`${FIELD} text-sm`}
+          />
+        </div>
+        <button type="button" onClick={() => void build()} disabled={busy || !address.trim() || !message} className={BUTTON}>
+          Build request
+        </button>
+        {request && (
+          <div className="space-y-3 pt-2 border-t border-border/50">
+            <button
+              type="button"
+              onClick={() => downloadBlob(b64ToBytes(request.requestB64), request.fileName)}
+              className={BUTTON}
+            >
+              Download {request.fileName}
+            </button>
+            <AnimatedQr parts={request.requestParts} caption="…or scan this with your Passport" />
+            <p className="text-xs text-muted-foreground">
+              Compare address and message on the device before signing, then bring back the signed
+              file or enter the code it shows.
+            </p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".dcrmsg,application/octet-stream"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void read(async () => ({ signatureB64: await blobToB64(f) }));
+              }}
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              className="px-4 py-2 rounded-lg border border-border text-sm transition hover:bg-muted/20 disabled:opacity-50"
+            >
+              Load the signed file
+            </button>
+            <div className="flex items-start gap-2">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="UR:DCR-SIGNATURE/…"
+                aria-label="Signature code"
+                spellCheck={false}
+                className={`${FIELD} font-mono text-sm`}
+              />
+              <button
+                type="button"
+                disabled={busy || !code.trim()}
+                onClick={() => void read(async () => ({ signatureText: code.trim() }))}
+                className="px-4 py-2 rounded-lg border border-border text-sm transition hover:bg-muted/20 disabled:opacity-50 shrink-0"
+              >
+                Read code
+              </button>
+            </div>
+          </div>
+        )}
+        {error && <Alert tone="error">{error}</Alert>}
+        {signature && (
+          <div className="p-3 rounded-lg bg-background/50 border border-border/50">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-xs text-muted-foreground">Signature, verified for this address and message</span>
+              <CopyButton text={signature} label="Copy" />
+            </div>
+            <div className="font-mono text-xs break-all">{signature}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const VerifyMessage = () => {
   const [address, setAddress] = useState('');
   const [message, setMessage] = useState('');
@@ -253,7 +405,7 @@ const VerifyMessage = () => {
 
 // SignVerifyTab checks addresses, signs messages and verifies signatures, as
 // Decrediton's Security tab does. Signing needs keys, so a watch-only wallet
-// only gets the other two.
+// asks its hardware wallet to sign instead.
 export const SignVerifyTab = () => {
   const { isWatchOnly } = useWalletReady();
   const [names, setNames] = useState<AccountNames>({});
@@ -274,7 +426,7 @@ export const SignVerifyTab = () => {
   return (
     <div className="space-y-6">
       <CheckAddress names={names} />
-      {!isWatchOnly && <SignMessage />}
+      {isWatchOnly ? <SignWithDevice /> : <SignMessage />}
       <VerifyMessage />
     </div>
   );

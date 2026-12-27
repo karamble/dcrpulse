@@ -247,3 +247,71 @@ func BuildSignRequestHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, export)
 }
+
+// AirgapMessageRequestHandler builds a request for an air-gapped device to
+// sign a message with the key of one of the wallet's addresses. It uses no
+// private keys and is meant for watch-only wallets.
+func AirgapMessageRequestHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) {
+		return
+	}
+	var req types.AirgapMessageRequestInput
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Message == "" {
+		http.Error(w, "address and message are required", http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	out, err := services.BuildMessageSignRequest(ctx, address, req.Message)
+	switch {
+	case err == nil:
+		writeJSON(w, out)
+	case errors.Is(err, services.ErrInvalidAddress), errors.Is(err, services.ErrAddressNotOwned),
+		errors.Is(err, services.ErrMessageNotSignable), strings.Contains(err.Error(), "BIP44 account index"):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
+}
+
+// AirgapMessageSignatureHandler reads the device's answer to a message
+// request and returns the signature once it verifies for the address and
+// message that were sent.
+func AirgapMessageSignatureHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) {
+		return
+	}
+	var req types.AirgapMessageSignatureInput
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Message == "" {
+		http.Error(w, "address and message are required", http.StatusBadRequest)
+		return
+	}
+	data, err := fileOrText(req.SignatureB64, req.SignatureText)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	sig, err := services.ReadMessageSignature(ctx, data, address, req.Message)
+	switch {
+	case err == nil:
+		writeJSON(w, sig)
+	case errors.Is(err, services.ErrMessageSignatureRefused):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
+}

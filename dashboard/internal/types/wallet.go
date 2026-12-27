@@ -277,6 +277,40 @@ type SignRequestExport struct {
 	EstimatedSignedSize uint32   `json:"estimatedSignedSize"`
 }
 
+// AirgapMessageRequestInput asks for a message signing request for an
+// air-gapped device.
+type AirgapMessageRequestInput struct {
+	Address string `json:"address"`
+	Message string `json:"message"`
+}
+
+// AirgapMessageRequest carries a message signing request as .dcrmsg file
+// bytes and as UR codes.
+type AirgapMessageRequest struct {
+	RequestB64   string   `json:"requestB64"`
+	RequestParts []string `json:"requestParts"`
+	FileName     string   `json:"fileName"`
+	AccountFp    string   `json:"accountFp"`
+}
+
+// AirgapMessageSignatureInput carries the device's answer (SignatureB64: the
+// bytes of its file; SignatureText: its scanned code) with the address and
+// message that were sent for signing.
+type AirgapMessageSignatureInput struct {
+	SignatureB64  string `json:"signatureB64,omitempty"`
+	SignatureText string `json:"signatureText,omitempty"`
+	Address       string `json:"address"`
+	Message       string `json:"message"`
+}
+
+// AirgapMessageSignature is a verified signature from the device, in the
+// base64 form dcrwallet and dcrd verify.
+type AirgapMessageSignature struct {
+	Address   string `json:"address"`
+	Signature string `json:"signature"`
+	AccountFp string `json:"accountFp"`
+}
+
 // DeviceBalanceAccount is the balance export of one account: the text an
 // air-gapped device reads for its display, as file bytes and as a UR code.
 // The device matches it to its account by the fingerprint.

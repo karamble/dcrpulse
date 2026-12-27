@@ -1,10 +1,20 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignVerifyTab } from './SignVerifyTab';
-import { getAccounts, signMessage, validateAddress, verifyMessage, type AccountInfo } from '../../services/api';
+import {
+  buildAirgapMessageRequest,
+  getAccounts,
+  readAirgapMessageSignature,
+  signMessage,
+  validateAddress,
+  verifyMessage,
+  type AccountInfo,
+} from '../../services/api';
 import { useWalletReady } from '../../hooks/useWalletReady';
 
 vi.mock('../../services/api', () => ({
+  buildAirgapMessageRequest: vi.fn(),
+  readAirgapMessageSignature: vi.fn(),
   getAccounts: vi.fn(),
   signMessage: vi.fn(),
   validateAddress: vi.fn(),
@@ -85,12 +95,73 @@ describe('SignVerifyTab signing', () => {
     expect(screen.queryByText('c2lnbmF0dXJl')).toBeNull();
   });
 
-  it('leaves signing out on a watch-only wallet', () => {
+  it('offers the hardware wallet instead of the passphrase on a watch-only wallet', () => {
     vi.mocked(useWalletReady).mockReturnValue({ isWatchOnly: true } as never);
     render(<SignVerifyTab />);
     expect(screen.queryByText('Sign a message')).toBeNull();
+    expect(screen.getByText('Sign a message with the hardware wallet')).toBeTruthy();
     expect(screen.getByText('Check an address')).toBeTruthy();
     expect(screen.getByText('Verify a signature')).toBeTruthy();
+  });
+
+  it('keeps the hardware wallet card away from a wallet that holds its keys', () => {
+    render(<SignVerifyTab />);
+    expect(screen.queryByText('Sign a message with the hardware wallet')).toBeNull();
+  });
+});
+
+describe('SignVerifyTab signing with the device', () => {
+  const request = { requestB64: 'UkVR', requestParts: ['ur:dcr-sign-message/aaaa'], fileName: 'message.dcrmsg', accountFp: '6ebc8332' };
+
+  const build = async () => {
+    vi.mocked(useWalletReady).mockReturnValue({ isWatchOnly: true } as never);
+    vi.mocked(buildAirgapMessageRequest).mockResolvedValue(request);
+    const view = render(<SignVerifyTab />);
+    type('device-sign-address', ' DsOwn ');
+    type('device-sign-message', ' hi \n');
+    fireEvent.click(screen.getByRole('button', { name: 'Build request' }));
+    await screen.findByRole('button', { name: 'Download message.dcrmsg' });
+    return view;
+  };
+
+  it('builds the request for the exact message and reads a scanned signature', async () => {
+    vi.mocked(readAirgapMessageSignature).mockResolvedValue('c2lnbmF0dXJl');
+    await build();
+    expect(buildAirgapMessageRequest).toHaveBeenCalledWith('DsOwn', ' hi \n');
+
+    fireEvent.change(screen.getByLabelText('Signature code'), { target: { value: ' UR:DCR-SIGNATURE/XX ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read code' }));
+    expect(await screen.findByText('c2lnbmF0dXJl')).toBeTruthy();
+    expect(readAirgapMessageSignature).toHaveBeenCalledWith({ signatureText: 'UR:DCR-SIGNATURE/XX' }, 'DsOwn', ' hi \n');
+  });
+
+  it('reads the signed file as base64', async () => {
+    vi.mocked(readAirgapMessageSignature).mockResolvedValue('c2lnbmF0dXJl');
+    const { container } = await build();
+    const file = { name: 'message-signed.dcrmsg', arrayBuffer: async () => new Uint8Array([123, 125]).buffer } as unknown as File;
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
+    expect(await screen.findByText('c2lnbmF0dXJl')).toBeTruthy();
+    expect(readAirgapMessageSignature).toHaveBeenCalledWith({ signatureB64: 'e30=' }, 'DsOwn', ' hi \n');
+  });
+
+  it('shows why a signature was refused and shows no signature', async () => {
+    vi.mocked(readAirgapMessageSignature).mockRejectedValue({ response: { data: 'the signature was refused: signed by DsX' } });
+    await build();
+    fireEvent.change(screen.getByLabelText('Signature code'), { target: { value: 'UR:DCR-SIGNATURE/XX' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read code' }));
+    expect(await screen.findByText(/signed by DsX/)).toBeTruthy();
+    expect(screen.queryByText(/verified for this address/)).toBeNull();
+  });
+
+  it('drops the request and the signature once the message changes', async () => {
+    vi.mocked(readAirgapMessageSignature).mockResolvedValue('c2lnbmF0dXJl');
+    await build();
+    fireEvent.change(screen.getByLabelText('Signature code'), { target: { value: 'UR:DCR-SIGNATURE/XX' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read code' }));
+    await screen.findByText('c2lnbmF0dXJl');
+    type('device-sign-message', 'hi!');
+    expect(screen.queryByText('c2lnbmF0dXJl')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download message.dcrmsg' })).toBeNull();
   });
 });
 
