@@ -614,6 +614,49 @@ export const verifyMessage = async (address: string, message: string, signature:
   return response.data.valid;
 };
 
+// scanQrFrame sends one camera frame (JPEG, base64) and returns the text of
+// the QR code on it, or '' when none could be read.
+export const scanQrFrame = async (imageB64: string): Promise<string> => {
+  const response = await api.post<{ text: string }>('/wallet/airgap/scan-frame', { imageB64 });
+  return response.data.text || '';
+};
+
+// AirgapMessageRequest is a request for an air-gapped hardware wallet to sign
+// a message, as .dcrmsg file bytes and as UR codes.
+export interface AirgapMessageRequest {
+  requestB64: string;
+  requestParts: string[];
+  fileName: string;
+  accountFp: string;
+}
+
+export const buildAirgapMessageRequest = async (address: string, message: string): Promise<AirgapMessageRequest> => {
+  const response = await api.post<AirgapMessageRequest>('/wallet/airgap/message-request', { address, message });
+  return response.data;
+};
+
+// AirgapSignatureInput is the device's answer: its file as base64 or its
+// scanned UR:DCR-SIGNATURE code as text.
+export interface AirgapSignatureInput {
+  signatureB64?: string;
+  signatureText?: string;
+}
+
+// readAirgapMessageSignature returns the base64 signature once the server has
+// verified it for the address and message that were sent for signing.
+export const readAirgapMessageSignature = async (
+  input: AirgapSignatureInput,
+  address: string,
+  message: string,
+): Promise<string> => {
+  const response = await api.post<{ signature: string }>('/wallet/airgap/message-signature', {
+    ...input,
+    address,
+    message,
+  });
+  return response.data.signature;
+};
+
 export const constructTransaction = async (req: ConstructTransactionRequest): Promise<ConstructTransactionResponse> => {
   const response = await api.post<ConstructTransactionResponse>('/wallet/construct-transaction', req);
   return response.data;
@@ -649,6 +692,9 @@ export interface SignedTxPreview {
   outputsTotalAtoms: number;
   feeAtoms: number;
   feeKnown: boolean;
+  // requestChecked: the transaction is the one its sign request asked for and
+  // its signatures verify.
+  requestChecked?: boolean;
   outputs: SignedTxPreviewOutput[];
   txHex: string;
 }
@@ -659,10 +705,13 @@ export interface BroadcastSignedTxResponse {
 
 // SignedTxInput carries a signed transaction as either base64 of a hardware-wallet
 // file's raw bytes (signedTxB64, binary-safe, used for an uploaded .dcrtx file) or
-// plain text (signedTx: a hex string or a "=== ... ===" export).
+// plain text (signedTx: a hex string, scanned UR:DCR-SIGNED-TX parts or a
+// "=== ... ===" export). signRequestB64 is the sign request the transaction
+// answers: when set, the server refuses a transaction that does not match it.
 export interface SignedTxInput {
   signedTxB64?: string;
   signedTx?: string;
+  signRequestB64?: string;
 }
 
 export const decodeSignedTransaction = async (input: SignedTxInput): Promise<SignedTxPreview> => {
@@ -675,11 +724,12 @@ export const broadcastSignedTransaction = async (input: SignedTxInput): Promise<
   return response.data;
 };
 
-// SignRequestExport carries the base64 CBOR SignRequest an air-gapped hardware
-// wallet signs, plus the same amount/fee summary the send preview shows.
+// SignRequestExport carries the sign request an air-gapped hardware wallet
+// signs, as .dcrtx file bytes and as UR codes (one part per frame of an
+// animated QR code), plus the same amount/fee summary the send preview shows.
 export interface SignRequestExport {
   signRequestB64: string;
-  signRequestUR: string;
+  signRequestParts: string[];
   accountFp?: string;
   inputsTotalAtoms: number;
   outputsTotalAtoms: number;
@@ -694,21 +744,20 @@ export const buildSignRequest = async (req: ConstructTransactionRequest): Promis
   return response.data;
 };
 
+// DeviceBalanceAccount is the balance export of one account for an air-gapped
+// device's display: balance.dcr file bytes and the same text as a UR code.
 export interface DeviceBalanceAccount {
   name: string;
   number: number;
   fp: string;
   atoms: number;
   dcr: number;
-}
-
-// DeviceBalanceExport carries the CBOR balance update an air-gapped device
-// imports for its display (a balance.dcr file on microSD, or a UR QR):
-// per-account balances keyed by account fingerprint plus the DCR/USD rate.
-// rateUsd is 0 when no rate was available (fiat omitted on the device).
-export interface DeviceBalanceExport {
   balanceB64: string;
   balanceUR: string;
+}
+
+// rateUsd is 0 when no rate was available (no fiat value on the device).
+export interface DeviceBalanceExport {
   accounts: DeviceBalanceAccount[];
   rateUsd: number;
   asOf: number;
@@ -720,26 +769,34 @@ export const fetchDeviceBalance = async (): Promise<DeviceBalanceExport> => {
   return response.data;
 };
 
-// AccountExportEntry is one account from a device account-export file
-// (accounts.dcr), parse-validated server-side. alreadyImported marks the
-// benign duplicate (same xpub AND index - skip silently); conflict is set when
-// something is WRONG (same key under a different index, or the index is taken
-// by a different key).
+// AccountExportEntry is one account a device exported for pairing, checked
+// server-side. alreadyImported marks the benign duplicate (same key and index,
+// skipped silently); conflict is set when something is WRONG (the same key
+// under a different index, or the index taken by a different key).
 export interface AccountExportEntry {
   account: number;
   dpub: string;
   name: string;
   fp: string;
+  passphraseActive?: boolean;
+  device?: string;
   alreadyImported?: boolean;
   conflict?: string;
+}
+
+// AccountExportInput is a .dcracct file as base64, or text: a pasted or
+// scanned UR:DCR-ACCOUNT code or an account key.
+export interface AccountExportInput {
+  fileB64?: string;
+  text?: string;
 }
 
 // newWallet skips the conflict annotation against the currently open wallet
 // (used by the create-watch-only wizard, which imports into a wallet that does
 // not exist yet).
-export const parseAccountExport = async (fileB64: string, newWallet = false): Promise<AccountExportEntry[]> => {
+export const parseAccountExport = async (input: AccountExportInput, newWallet = false): Promise<AccountExportEntry[]> => {
   const response = await api.post<{ entries: AccountExportEntry[] }>('/wallet/parse-account-export', {
-    fileB64,
+    ...input,
     newWallet,
   });
   return response.data.entries || [];

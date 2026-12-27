@@ -16,6 +16,23 @@ import { Alert } from './common/Alert';
 // must never be reused for an imported xpub. Mirrors services.IsReservedAccountName.
 const RESERVED_ACCOUNT_NAMES = ['mixed', 'unmixed', 'lightning', 'dex', 'imported'];
 
+// Seconds between two imports: importxpub takes one call per 30 s.
+const IMPORT_PAUSE_S = 31;
+
+// One account of a device import: where it stands and the text of its row.
+interface QueueRow {
+  state: 'pending' | 'importing' | 'waiting' | 'imported' | 'failed';
+  text: string;
+}
+
+const ROW_TONE: Record<QueueRow['state'], string> = {
+  pending: 'text-muted-foreground shrink-0',
+  importing: 'text-foreground shrink-0',
+  waiting: 'text-muted-foreground shrink-0',
+  imported: 'text-success shrink-0',
+  failed: 'text-destructive text-right break-words min-w-0',
+};
+
 interface ImportXpubModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -39,7 +56,9 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
   // from manual entry to the sequential file import.
   const [fileSelected, setFileSelected] = useState<SelectedAccountEntry[]>([]);
   // account -> live status while the sequential file import runs.
-  const [queue, setQueue] = useState<Record<number, string> | null>(null);
+  const [queue, setQueue] = useState<Record<number, QueueRow> | null>(null);
+  // Result of the last device import run, null before one has ended.
+  const [summary, setSummary] = useState<{ imported: number; total: number } | null>(null);
 
   // Load existing account names when the modal opens so the new account name can
   // be checked for collisions client-side (the backend is the authoritative check).
@@ -88,37 +107,40 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
   // an async rescan that dcrwallet serializes, so the entries are spaced out.
   const runFileImport = async () => {
     setLoading(true);
-    const status: Record<number, string> = {};
+    setSummary(null);
+    const status: Record<number, QueueRow> = {};
     fileSelected.forEach((en) => {
-      status[en.account] = 'pending';
+      status[en.account] = { state: 'pending', text: 'waiting' };
     });
     setQueue({ ...status });
     let imported = 0;
     for (let i = 0; i < fileSelected.length; i++) {
       const en = fileSelected[i];
-      status[en.account] = 'importing...';
+      status[en.account] = { state: 'importing', text: 'importing…' };
       setQueue({ ...status });
       try {
         const result = await importXpub(en.dpub, en.editedName || `account-${en.account}`, en.account, true);
         if (!result.success) throw new Error(result.message || 'import failed');
-        status[en.account] = 'imported';
+        status[en.account] = { state: 'imported', text: 'imported' };
         imported++;
       } catch (err: any) {
-        status[en.account] = apiError(err, 'failed');
+        status[en.account] = { state: 'failed', text: apiError(err, 'failed') };
       }
       setQueue({ ...status });
       if (i < fileSelected.length - 1) {
-        status[fileSelected[i + 1].account] = 'waiting out the 30s rate limit...';
-        setQueue({ ...status });
-        await sleep(31_000);
+        const next = fileSelected[i + 1].account;
+        for (let left = IMPORT_PAUSE_S; left > 0; left--) {
+          status[next] = { state: 'waiting', text: `next import in ${left} s` };
+          setQueue({ ...status });
+          await sleep(1000);
+        }
       }
     }
     setLoading(false);
+    setSummary({ imported, total: fileSelected.length });
     if (imported > 0) {
       setSuccess(true);
       onSuccess();
-    } else {
-      setError('No accounts were imported - see the per-account results above.');
     }
   };
 
@@ -193,6 +215,7 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
       setSuccess(false);
       setFileSelected([]);
       setQueue(null);
+      setSummary(null);
       onClose();
     }
   };
@@ -210,12 +233,13 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
             Import Extended Public Key
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Import your xpub for watch-only wallet monitoring
+            Add an account to watch, from a hardware wallet or from an xpub
           </p>
         </div>
         <button
           onClick={handleClose}
           disabled={loading}
+          aria-label="Close"
           className="p-2 rounded-lg hover:bg-muted/20 transition-colors disabled:opacity-50"
         >
           <X className="h-5 w-5" />
@@ -232,9 +256,39 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
         )}
 
         {/* Success Message */}
-        {success && (
+        {success && !summary && (
           <Alert tone="success" size="lg" title="Import Successful!">
             <p className="mt-1">Starting blockchain rescan to find your transactions...</p>
+          </Alert>
+        )}
+
+        {/* Result of a device import */}
+        {summary && summary.imported === summary.total && (
+          <Alert
+            tone="success"
+            size="lg"
+            role="status"
+            title={`${summary.imported} of ${summary.total} accounts imported`}
+          >
+            <p className="mt-1">The wallet now rescans the chain to find their transactions.</p>
+          </Alert>
+        )}
+        {summary && summary.imported > 0 && summary.imported < summary.total && (
+          <Alert
+            tone="warning"
+            size="lg"
+            role="status"
+            title={`${summary.imported} of ${summary.total} accounts imported`}
+          >
+            <p className="mt-1">
+              {summary.total - summary.imported} failed. Close this window and load the export again to retry.
+              Accounts already imported are skipped.
+            </p>
+          </Alert>
+        )}
+        {summary && summary.imported === 0 && (
+          <Alert tone="error" size="lg">
+            No accounts were imported. See the reason on each row.
           </Alert>
         )}
 
@@ -242,8 +296,9 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
         <div className="p-4 rounded-lg bg-primary/5 border border-primary/10">
           <h4 className="font-semibold text-primary mb-2">What is an Extended Public Key (xpub)?</h4>
           <p className="text-sm text-muted-foreground">
-            An xpub allows you to monitor your wallet's balances and transactions without exposing your private keys. 
-            This wallet operates in watch-only mode and cannot spend funds.
+            An xpub lets this wallet show the balances and transactions of an account without holding its private
+            keys. This wallet cannot sign for it.
+            {isWatchOnly && ' An account paired from a hardware wallet spends through the Offline signing tab.'}
           </p>
           <p className="text-sm text-muted-foreground mt-2">
             <strong>Format:</strong> Decred mainnet xpubs start with <code className="px-1 py-0.5 rounded bg-muted/20 font-mono text-xs">dpub</code>
@@ -253,7 +308,7 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
         {/* Import from a device account-export file */}
         {!success && (
           <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-2">
-            <h4 className="text-sm font-semibold">From the hardware wallet's SD card</h4>
+            <h4 className="text-sm font-semibold">From the hardware wallet</h4>
             <AccountExportPicker disabled={loading} onSelectionChange={setFileSelected} />
           </div>
         )}
@@ -263,10 +318,12 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
             <h4 className="text-sm font-semibold mb-1">Import progress</h4>
             {fileSelected.map((en) => (
               <div key={en.account} className="flex justify-between gap-3 text-sm">
-                <span className="truncate">
+                <span className="truncate min-w-0">
                   {en.editedName} (m/44'/42'/{en.account}')
                 </span>
-                <span className="text-muted-foreground shrink-0">{queue[en.account]}</span>
+                {queue[en.account] && (
+                  <span className={ROW_TONE[queue[en.account].state]}>{queue[en.account].text}</span>
+                )}
               </div>
             ))}
           </div>
@@ -377,7 +434,7 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
             disabled={loading}
             className="px-6 py-3 rounded-lg border border-border/50 hover:bg-muted/20 transition disabled:opacity-50"
           >
-            Cancel
+            {success || summary ? 'Close' : 'Cancel'}
           </button>
           <button
             type="submit"

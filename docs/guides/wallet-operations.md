@@ -70,10 +70,12 @@ In the Wallet Dashboard:
 
 #### 3. Enter Xpub Information
 
-**From the hardware wallet's SD card** (optional)
-- Loads the device's `accounts.dcr` export file so you pick accounts instead of pasting a key
-- On the device: **Accounts**, then **"Write to SD card"** (one account) or **"Export all to SD card"**
-- A file selection replaces the manual fields below, and the chosen accounts import one at a time, waiting out the 30-second rate limit between each
+**From the hardware wallet** (optional)
+- Reads what the Decred app of a Foundation Passport Prime exports for pairing, so you pick accounts instead of pasting a key
+- On the device: open the Decred app and choose **"Pair Koban"**. Save the `.dcracct` file to the Airlock and load it, or scan the QR code it shows with the camera of this computer, or type in its `UR:DCR-ACCOUNT` code
+- Each account is listed with its fingerprint; compare it with the one on the device. An account of a passphrase wallet is marked as such
+- A selection replaces the manual fields below, and the chosen accounts import one at a time, waiting out the 30-second rate limit between each
+- These keys belong to the Decred app of the Passport. They are recovered through the Passport and its app, not by typing the backup words into another Decred wallet
 
 **Extended Public Key (xpub)** (required)
 - Paste your extended public key
@@ -132,8 +134,8 @@ After clicking **"Import Xpub"**:
 |  Import Extended Public Key                 |
 +---------------------------------------------+
 |                                             |
-|  From the hardware wallet's SD card         |
-|  [ Import from file (accounts.dcr) ]        |
+|  From the hardware wallet                   |
+|  [ Import from file (.dcracct) ]            |
 |                                             |
 |  Extended Public Key (xpub) *               |
 |  +-------------------------------------+    |
@@ -635,7 +637,7 @@ Gap Limit 1000: ~50 minutes
 **Cannot do**:
 - Sign transactions in the app (spend through **Offline signing** instead, below)
 - Purchase tickets
-- Sign messages
+- Sign messages in the app (the hardware wallet signs them instead, below)
 - Access private keys
 - Vote with tickets
 - Revoke tickets
@@ -649,26 +651,54 @@ Gap Limit 1000: ~50 minutes
 A watch-only wallet holds no private keys, so it cannot sign in the app. It
 spends through the **Offline signing** tab under **On-Chain Transactions**,
 which replaces the **Send** tab for watch-only wallets and is the tab they open
-by default. The flow is built for an air-gapped hardware wallet such as the
-Foundation Passport, so the keys never leave the device.
+by default. The flow is built for the Decred app of an air-gapped Foundation
+Passport Prime, so the keys never leave the device. Everything travels as a
+file through the Airlock folder of the app or as QR codes, in both directions.
 
-1. **Export an unsigned transaction** - build the transaction in the dashboard,
-   then download `unsigned.dcrtx` or scan the QR shown beside it (transactions
-   too large for one QR are file-only).
-2. **Sign it on the device** - carry the file across on microSD, or scan the QR.
-   Verify the amount and recipient on the device before approving.
-3. **Import the signed transaction** - drop in the device's `.dcrtx` file or
-   paste the signed hex; the dashboard decodes it into a preview to check.
-4. **Broadcast** - publish the signed transaction to the network.
+Where the device says "Koban", use the dashboard.
 
-The same tab exports `balance.dcr`, a per-account balance file the device reads
-to show balances on its own screen. Put it in the same microSD folder as the
-`.dcrtx` files.
+1. **Build the transaction** - enter the account, the recipients and the
+   amounts and build it. A transaction the device would refuse (a fee out of
+   proportion, a coin from a ticket) is refused here with the reason.
+2. **Sign on the device** - download `transaction.dcrtx`, copy it to the
+   Airlock folder and open it under **Airlock Files**, or choose **Scan QR** on
+   the device and scan the code on the page. A larger transaction is shown as
+   an animated code, part after part; the code can be enlarged and paused.
+   Compare the recipient, the amount and the fee on the device with step 1
+   before you sign. Keep the tab open meanwhile: leaving it or changing step 1
+   drops the transaction, and the signed one is then not checked against it.
+3. **Import and broadcast** - drop in the device's `transaction-signed.dcrtx`
+   file, scan the code it shows with the camera of this computer, or paste the
+   text of that code or the signed hex. A file or a scan is read at once. With
+   the transaction of step 1 still on the page, the dashboard confirms that
+   this is exactly that transaction and that the signatures are valid.
+   Otherwise it says that the transaction was not checked: compare the preview
+   with what you approved on the device. Nothing is sent until you click
+   **Broadcast**.
+
+The same tab has an optional card, closed at first, that exports `balance.dcr`,
+the balance of one account with its value in USD, which the device shows on its
+home screen. Put it into the Airlock folder (the app reads it when it starts)
+or let the device scan its QR code.
+
+**Signing a message**: the **Sign & Verify** tab of a watch-only wallet builds a
+request for one of the wallet's addresses (`message.dcrmsg` or a QR code). The
+device shows address and message, signs, and returns `message-signed.dcrmsg` or
+a QR code; the dashboard accepts it only when it verifies for that address and
+message. The signature can be brought back whenever address and message are
+filled in, also after a reload.
+
+**Camera**: scanning needs a page the browser trusts with the camera, HTTPS or
+`localhost`. Elsewhere the page says so in the place of the scan button, and
+files do the same job.
 
 **API**: `POST /api/wallet/build-sign-request`,
 `POST /api/wallet/decode-signed-transaction`,
-`POST /api/wallet/broadcast-signed-transaction`, and
-`GET /api/wallet/device-balance`. None of them use private keys.
+`POST /api/wallet/broadcast-signed-transaction`,
+`GET /api/wallet/device-balance`,
+`POST /api/wallet/airgap/message-request`,
+`POST /api/wallet/airgap/message-signature` and
+`POST /api/wallet/airgap/scan-frame`. None of them use private keys.
 
 ---
 

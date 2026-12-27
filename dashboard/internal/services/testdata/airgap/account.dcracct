@@ -1,0 +1,17 @@
+{
+  "format": "dcr-passport-account",
+  "version": 1,
+  "device": "Passport Prime",
+  "app_id": "0x4465637265642050617373706f727400",
+  "network": "mainnet",
+  "passphrase_active": false,
+  "accounts": [
+    {
+      "index": 0,
+      "name": "Default",
+      "path": "m/44'/42'/0'",
+      "xpub": "dpubZFjuaDaxDkKV4K6rQCPLk19iezuVDEmLWPBZfQjwGxPCVkiwuxAthyYormxHN1rNSMpnq1RLPHuGBKwHNNnprAzQyVNJyCp2sAgdXCNJMKU",
+      "fingerprint": "6ebc8332"
+    }
+  ]
+}

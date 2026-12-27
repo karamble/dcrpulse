@@ -406,7 +406,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                     <h3 className="text-lg font-semibold">Watch-only wallet</h3>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Import an extended public key (xpub) to monitor balances without spending keys.
+                    Tracks the balances of an extended public key (xpub). Spends only through a paired hardware wallet.
                   </p>
                   <div className="pt-2 border-t border-border/50 space-y-1.5">
                     <p className="text-xs text-muted-foreground">Hardware wallets:</p>
@@ -858,7 +858,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 icon={Eye}
                 variant="section"
                 title="Watch-only Wallet"
-                subtitle="Monitor an extended public key without spending keys"
+                subtitle="Tracks an account without holding its keys"
               />
 
               <div className="bg-muted/20 border border-border/30 rounded-lg p-4">
@@ -866,13 +866,13 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   <AlertCircle className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
                   <div className="space-y-1 text-sm text-muted-foreground">
                     <p className="font-semibold text-foreground">What is a watch-only wallet?</p>
-                    <p>It tracks balances and transactions for an extended public key (xpub) but holds no private keys, so it cannot spend funds.</p>
+                    <p>It tracks balances and transactions for an extended public key (xpub) and holds no private keys, so it cannot sign on its own. To spend, pair a hardware wallet below and use the Offline signing tab.</p>
                   </div>
                 </div>
               </div>
 
               <div className="p-4 rounded-lg bg-muted/20 border border-border/30 space-y-2">
-                <p className="text-sm font-semibold">From the hardware wallet's SD card</p>
+                <p className="text-sm font-semibold">From the hardware wallet</p>
                 <AccountExportPicker
                   newWallet
                   onSelectionChange={(sel) => {
@@ -901,8 +901,8 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 {fileAccounts.length > 0 && fileAccounts[0].account !== 0 && (
                   <p className="text-xs text-red-500 flex items-center gap-1">
                     <AlertCircle className="h-3 w-3 shrink-0" />
-                    The device's account 0 must be selected to create a new wallet. If it is missing
-                    from this file, export it from the device first.
+                    Account 0 of the device must be selected to create a new wallet. If it is not
+                    listed, pair account 0 on the device first.
                   </p>
                 )}
               </div>
@@ -920,6 +920,11 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   placeholder="dpub..."
                   className="w-full px-4 py-3 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm disabled:opacity-60"
                 />
+                {fileAccounts.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Filled from the device. Use Clear above to type a key yourself.
+                  </p>
+                )}
                 {xpubTrimmed !== '' && !xpubValid && (
                   <p className="text-xs text-red-500 flex items-center gap-1">
                     <AlertCircle className="h-3 w-3" /> Must start with dpub (mainnet) or tpub (testnet).

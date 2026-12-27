@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -19,6 +20,8 @@ import (
 	"github.com/decred/dcrd/chaincfg/chainhash"
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/wire"
+	"github.com/karamble/dcrairgap"
+	"github.com/karamble/dcrairgap/ur"
 )
 
 // MaxSignedTxBytes caps the size of a parsed transaction. It equals dcrd's
@@ -32,14 +35,30 @@ var sectionHeaderRe = regexp.MustCompile(`(?i)^\s*===.*===\s*$`)
 // ParseSignedTransaction extracts and validates a signed Decred transaction from
 // hardware-wallet input. The Foundation Passport ".dcrtx" file is exactly the raw
 // serialized transaction bytes, so that is tried first; failing that, the input is
-// interpreted as text: a bare hex string, or an export with "=== ... ===" sections
-// (a hex body under the "signed tx hex" section). It returns the serialized bytes
+// interpreted as text: the scanned parts of a UR:DCR-SIGNED-TX series, a bare hex
+// string, or an export with "=== ... ===" sections (a hex body under the "signed
+// tx hex" section). It returns the serialized bytes
 // and the deserialized transaction so callers can reject malformed input before
 // contacting a daemon.
 func ParseSignedTransaction(data []byte) ([]byte, *wire.MsgTx, error) {
 	// Binary: the input is the raw serialized transaction.
 	if txBytes, tx, ok := deserializeTx(data); ok {
 		return txBytes, tx, nil
+	}
+
+	// Scanned codes: the parts of the device's UR:DCR-SIGNED-TX series.
+	if text := strings.TrimSpace(string(data)); len(text) > 3 && strings.EqualFold(text[:3], "ur:") {
+		urType, payload, err := ur.Decode(strings.Fields(text)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		if urType != dcrairgap.URSignedTx {
+			return nil, nil, fmt.Errorf("the code is %q, not a signed transaction", urType)
+		}
+		if txBytes, tx, ok := deserializeTx(payload); ok {
+			return txBytes, tx, nil
+		}
+		return nil, nil, fmt.Errorf("the code holds no valid Decred transaction")
 	}
 
 	// Text: a "=== ... ===" line starts a new section. Bodies under a header
@@ -119,14 +138,37 @@ func decodeHexTxCandidate(block string) ([]byte, *wire.MsgTx, bool) {
 	return deserializeTx(b)
 }
 
+// ErrSignedTxMismatch marks a signed transaction that is not the one its sign
+// request asked for, or whose signatures do not verify.
+var ErrSignedTxMismatch = errors.New("signed transaction does not match its request")
+
+// CheckSignedAgainstRequest requires tx to be the transaction a sign request
+// asked for, byte for byte, with a valid signature on every input.
+func CheckSignedAgainstRequest(request []byte, tx *wire.MsgTx) error {
+	req, err := dcrairgap.DecodeSignRequest(request)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrSignedTxMismatch, err)
+	}
+	if err := req.VerifySignatures(tx); err != nil {
+		return fmt.Errorf("%w: %v", ErrSignedTxMismatch, err)
+	}
+	return nil
+}
+
 // PreviewSignedTransaction parses and decodes a signed transaction into a summary
 // the user can verify before broadcasting. Fee is derived from the committed input
 // amounts; if any input lacks one, FeeKnown is false and the fee is omitted rather
-// than reported as a bogus value.
-func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTxPreview, error) {
+// than reported as a bogus value. A sign request, when given, must be the one the
+// transaction answers.
+func PreviewSignedTransaction(ctx context.Context, data, request []byte) (*types.SignedTxPreview, error) {
 	txBytes, tx, err := ParseSignedTransaction(data)
 	if err != nil {
 		return nil, err
+	}
+	if len(request) > 0 {
+		if err := CheckSignedAgainstRequest(request, tx); err != nil {
+			return nil, err
+		}
 	}
 	decoded, err := DecodeRawTransaction(ctx, txBytes)
 	if err != nil {
@@ -148,7 +190,7 @@ func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTx
 			feeKnown = false
 		}
 		if rpc.WalletGrpcClient != nil {
-			_, inAddr, verifiedAmt, perr := prevoutInfo(ctx, txIn.PreviousOutPoint.Hash, txIn.PreviousOutPoint.Index)
+			_, inAddr, verifiedAmt, _, perr := prevoutInfo(ctx, txIn.PreviousOutPoint.Hash, txIn.PreviousOutPoint.Index)
 			if perr != nil || verifiedAmt <= 0 || verifiedAmt > maxAtoms {
 				feeKnown = false
 			} else {
@@ -232,6 +274,7 @@ func PreviewSignedTransaction(ctx context.Context, data []byte) (*types.SignedTx
 		OutputsTotalAtoms: outputsTotal,
 		FeeAtoms:          fee,
 		FeeKnown:          feeKnown,
+		RequestChecked:    len(request) > 0,
 		Outputs:           outputs,
 		TxHex:             hex.EncodeToString(txBytes),
 	}, nil

@@ -218,7 +218,7 @@ var walletTools = []toolDef{
 			if err != nil {
 				return nil, err
 			}
-			return services.PreviewSignedTransaction(ctx, data)
+			return services.PreviewSignedTransaction(ctx, data, nil)
 		}),
 	agentTool("wallet", "wallet_broadcast_signed_transaction",
 		"Broadcast an already-signed transaction (base64 raw bytes or hex/text export) to the network. The transaction must have been signed by a human on a hardware wallet; the agent only relays it. Requires a grant with the wallet.broadcast scope. Returns the txid.",

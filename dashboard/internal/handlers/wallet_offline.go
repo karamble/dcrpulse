@@ -7,6 +7,7 @@ package handlers
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -19,8 +20,8 @@ import (
 
 // decodeSignedTxInput resolves the request's signed-transaction bytes. A
 // hardware-wallet file is uploaded base64-encoded (binary-safe, since the Passport
-// ".dcrtx" file is raw serialized bytes); a pasted hex or "=== ... ===" export
-// comes through as plain text.
+// ".dcrtx" file is raw serialized bytes); pasted hex, scanned UR parts or a
+// "=== ... ===" export come through as plain text.
 func decodeSignedTxInput(b64, text string) ([]byte, error) {
 	if strings.TrimSpace(b64) != "" {
 		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
@@ -33,6 +34,35 @@ func decodeSignedTxInput(b64, text string) ([]byte, error) {
 		return nil, fmt.Errorf("signedTx or signedTxB64 required")
 	}
 	return []byte(text), nil
+}
+
+// fileOrText returns what a device handed over: the bytes of its file, sent
+// as base64, or else the text of its scanned or pasted code.
+func fileOrText(fileB64, text string) ([]byte, error) {
+	if b64 := strings.TrimSpace(fileB64); b64 != "" {
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil || len(data) == 0 {
+			return nil, fmt.Errorf("invalid base64 file data")
+		}
+		return data, nil
+	}
+	if text = strings.TrimSpace(text); text != "" {
+		return []byte(text), nil
+	}
+	return nil, fmt.Errorf("a file or a code is required")
+}
+
+// decodeSignRequestInput returns the optional sign request of a signed
+// transaction, or nil when none was sent.
+func decodeSignRequestInput(b64 string) ([]byte, error) {
+	if strings.TrimSpace(b64) == "" {
+		return nil, nil
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil || len(data) == 0 {
+		return nil, fmt.Errorf("invalid base64 sign request")
+	}
+	return data, nil
 }
 
 // DecodeSignedTransactionHandler decodes a signed transaction (file or pasted hex)
@@ -53,10 +83,16 @@ func DecodeSignedTransactionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	request, err := decodeSignRequestInput(req.SignRequestB64)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	preview, err := services.PreviewSignedTransaction(ctx, data)
+	preview, err := services.PreviewSignedTransaction(ctx, data, request)
 	if err != nil {
 		if services.IsDaemonUnreachable(err) {
 			respondDaemonError(w, r, services.LogComponentDcrwallet, err)
@@ -83,10 +119,21 @@ func BroadcastSignedTransactionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	txBytes, _, err := services.ParseSignedTransaction(data)
+	txBytes, tx, err := services.ParseSignedTransaction(data)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	request, err := decodeSignRequestInput(req.SignRequestB64)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if request != nil {
+		if err := services.CheckSignedAgainstRequest(request, tx); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -109,17 +156,17 @@ func BroadcastSignedTransactionHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, types.BroadcastSignedTxResponse{TxHash: txHash})
 }
 
-// ParseAccountExportHandler decodes a device account-export file (accounts.dcr)
-// into validated entries for the import UI. Parse-only: nothing is imported,
-// no keys are needed, and the file carries only public key material.
+// ParseAccountExportHandler reads a device account export (a .dcracct file,
+// a UR:DCR-ACCOUNT code or an account key) into entries for the import UI.
+// Parse-only: nothing is imported and the export holds public keys only.
 func ParseAccountExportHandler(w http.ResponseWriter, r *http.Request) {
 	var req types.ParseAccountExportRequest
 	if !decodeRequest(w, r, &req) {
 		return
 	}
-	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.FileB64))
-	if err != nil || len(data) == 0 {
-		http.Error(w, "invalid base64 file data", http.StatusBadRequest)
+	data, err := fileOrText(req.FileB64, req.Text)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -139,9 +186,8 @@ func ParseAccountExportHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, types.ParseAccountExportResponse{Entries: entries})
 }
 
-// DeviceBalanceHandler exports the wallet's per-account balances and the DCR/USD
-// rate as a CBOR BalanceUpdate for an air-gapped device's display (a balance.dcr
-// microSD file or a UR QR). It uses no private keys and is allowed for watch-only
+// DeviceBalanceHandler exports the balance of every account for an air-gapped
+// device's display, each as balance.dcr file bytes and as a UR code. It uses no private keys and is allowed for watch-only
 // wallets.
 func DeviceBalanceHandler(w http.ResponseWriter, r *http.Request) {
 	if !walletGRPCReady(w) {
@@ -162,8 +208,8 @@ func DeviceBalanceHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, export)
 }
 
-// BuildSignRequestHandler constructs an unsigned transaction and returns it as a
-// base64 CBOR SignRequest for an air-gapped hardware wallet to sign. It uses no
+// BuildSignRequestHandler constructs an unsigned transaction and returns it as
+// a sign request for an air-gapped hardware wallet, as file bytes and UR codes. It uses no
 // private keys and is allowed for watch-only wallets.
 func BuildSignRequestHandler(w http.ResponseWriter, r *http.Request) {
 	if rpc.WalletGrpcClient == nil || rpc.DecodeMessageClient == nil {
@@ -190,9 +236,9 @@ func BuildSignRequestHandler(w http.ResponseWriter, r *http.Request) {
 			respondDaemonError(w, r, services.LogComponentDcrwallet, err)
 			return
 		}
-		// A missing BIP44 index mapping for an imported xpub account is a client
-		// fixable condition (re-import specifying the account index).
-		if strings.Contains(err.Error(), "BIP44 account index") {
+		// A transaction the device would refuse and a missing BIP44 index of
+		// an imported xpub account are for the user to fix.
+		if errors.Is(err, services.ErrSignRequestRefused) || strings.Contains(err.Error(), "BIP44 account index") {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -200,4 +246,93 @@ func BuildSignRequestHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, export)
+}
+
+// AirgapMessageRequestHandler builds a request for an air-gapped device to
+// sign a message with the key of one of the wallet's addresses. It uses no
+// private keys and is meant for watch-only wallets.
+func AirgapMessageRequestHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) {
+		return
+	}
+	var req types.AirgapMessageRequestInput
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Message == "" {
+		http.Error(w, "address and message are required", http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	out, err := services.BuildMessageSignRequest(ctx, address, req.Message)
+	switch {
+	case err == nil:
+		writeJSON(w, out)
+	case errors.Is(err, services.ErrInvalidAddress), errors.Is(err, services.ErrAddressNotOwned),
+		errors.Is(err, services.ErrMessageNotSignable), strings.Contains(err.Error(), "BIP44 account index"):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
+}
+
+// AirgapMessageSignatureHandler reads the device's answer to a message
+// request and returns the signature once it verifies for the address and
+// message that were sent.
+func AirgapMessageSignatureHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletGRPCReady(w) {
+		return
+	}
+	var req types.AirgapMessageSignatureInput
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	address := strings.TrimSpace(req.Address)
+	if address == "" || req.Message == "" {
+		http.Error(w, "address and message are required", http.StatusBadRequest)
+		return
+	}
+	data, err := fileOrText(req.SignatureB64, req.SignatureText)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	sig, err := services.ReadMessageSignature(ctx, data, address, req.Message)
+	switch {
+	case err == nil:
+		writeJSON(w, sig)
+	case errors.Is(err, services.ErrMessageSignatureRefused):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
+	}
+}
+
+// AirgapScanFrameHandler reads the QR code on one camera frame for the
+// browser's scanner, which has no decoder of its own. A frame without a
+// readable code answers with empty text.
+func AirgapScanFrameHandler(w http.ResponseWriter, r *http.Request) {
+	var req types.ScanFrameRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(req.ImageB64)
+	if err != nil {
+		http.Error(w, "invalid base64 image data", http.StatusBadRequest)
+		return
+	}
+	text, err := services.DecodeQRImage(data)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, types.ScanFrameResponse{Text: text})
 }
