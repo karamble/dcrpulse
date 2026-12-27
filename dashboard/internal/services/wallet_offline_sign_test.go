@@ -9,132 +9,21 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"reflect"
 	"testing"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
-	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrutil/v4"
-	"github.com/decred/dcrd/hdkeychain/v3"
 	"github.com/decred/dcrd/wire"
 	"google.golang.org/grpc"
+
+	"github.com/karamble/dcrairgap"
+	"github.com/karamble/dcrairgap/ur"
 
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/types"
 )
-
-// testSignRequest is a fixed small request mirroring the shape the device's
-// fp_compat fixtures exercise: one input, one output.
-func testSignRequest() *signRequest {
-	prevHash := make([]byte, 32)
-	for i := range prevHash {
-		prevHash[i] = byte(i)
-	}
-	return &signRequest{
-		formatVersion: 1,
-		txVersion:     1,
-		account:       0,
-		lockTime:      0,
-		expiry:        0,
-		inputs: []srInput{{
-			prevHash:   prevHash,
-			prevIndex:  0,
-			tree:       0,
-			sequence:   0xFFFFFFFF,
-			valueIn:    100000,
-			branch:     0,
-			index:      3,
-			prevScript: []byte{0x76, 0xA9, 0x14},
-		}},
-		outputs: []srOutput{{
-			value:    94000,
-			version:  0,
-			pkScript: []byte{0x76, 0xA9},
-			isChange: false,
-		}},
-	}
-}
-
-// The optional trailing account_fp follows the device's fp_compat fixture
-// relationship exactly: without it the top-level array has 7 elements
-// (header 0x87); with it the encoding is byte-identical except the header
-// becomes 0x88 and a 4-integer CBOR array is appended.
-func TestEncodeSignRequestAccountFp(t *testing.T) {
-	without := encodeSignRequest(testSignRequest())
-	if without[0] != 0x87 {
-		t.Fatalf("header without fingerprint: %#x != 0x87", without[0])
-	}
-
-	withFp := testSignRequest()
-	withFp.accountFp = []byte{1, 2, 3, 4}
-	got := encodeSignRequest(withFp)
-	if got[0] != 0x88 {
-		t.Fatalf("header with fingerprint: %#x != 0x88", got[0])
-	}
-	if !bytes.Equal(got[1:len(without)], without[1:]) {
-		t.Fatal("fingerprint variant altered the preceding elements")
-	}
-	tail := got[len(without):]
-	want := []byte{0x84, 0x01, 0x02, 0x03, 0x04}
-	if !bytes.Equal(tail, want) {
-		t.Fatalf("fingerprint tail % x != % x", tail, want)
-	}
-
-	// Fingerprint bytes >= 24 take the 1+1 uint form; the tail is still a
-	// 4-element array.
-	withFp.accountFp = []byte{0x9C, 0x0D, 0x11, 0x39}
-	got = encodeSignRequest(withFp)
-	tail = got[len(without):]
-	want = []byte{0x84, 0x18, 0x9C, 0x0D, 0x11, 0x18, 0x39}
-	if !bytes.Equal(tail, want) {
-		t.Fatalf("fingerprint tail % x != % x", tail, want)
-	}
-}
-
-// The fingerprint is the account key's OWN hash160 snippet (Decred flavor
-// via dcrutil.Hash160), not the parent fingerprint embedded in the dpub.
-func TestAccountFingerprintDerivation(t *testing.T) {
-	seed := make([]byte, 32)
-	for i := range seed {
-		seed[i] = byte(0x40 + i)
-	}
-	params := chaincfg.MainNetParams()
-	master, err := hdkeychain.NewMaster(seed, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acct, err := master.ChildBIP32Std(hdkeychain.HardenedKeyStart + 44)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acct, err = acct.ChildBIP32Std(hdkeychain.HardenedKeyStart + 42)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acct, err = acct.ChildBIP32Std(hdkeychain.HardenedKeyStart + 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dpub := acct.Neuter().String()
-
-	parsed, err := hdkeychain.NewKeyFromString(dpub, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fp := dcrutil.Hash160(parsed.SerializedPubKey())[:4]
-	wantFp := dcrutil.Hash160(acct.Neuter().SerializedPubKey())[:4]
-	if !bytes.Equal(fp, wantFp) {
-		t.Fatalf("fingerprint % x != % x", fp, wantFp)
-	}
-	if len(fp) != 4 {
-		t.Fatalf("fingerprint length %d != 4", len(fp))
-	}
-	// The self-fingerprint must differ from the serialized parent
-	// fingerprint (the wrong bytes to use).
-	if pf := parsed.ParentFingerprint(); pf == uint32(fp[0])<<24|uint32(fp[1])<<16|uint32(fp[2])<<8|uint32(fp[3]) {
-		t.Fatal("self fingerprint unexpectedly equals the parent fingerprint")
-	}
-}
 
 type fakeOfflineWallet struct {
 	pb.WalletServiceClient
@@ -175,9 +64,32 @@ func (f *fakeDecodeClient) DecodeRawTransaction(_ context.Context, _ *pb.DecodeR
 	return &pb.DecodeRawTransactionResponse{Transaction: f.decoded}, nil
 }
 
+// offlineFunding returns a transaction paying amount to a P2PKH script at
+// output 0, as the wallet reports it for a coin it owns.
+func offlineFunding(t *testing.T, amount int64) (*wire.MsgTx, *pb.GetTransactionResponse) {
+	t.Helper()
+	script := append([]byte{0x76, 0xa9, 0x14}, bytes.Repeat([]byte{0x07}, 20)...)
+	script = append(script, 0x88, 0xac)
+	funding := wire.NewMsgTx()
+	funding.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&chainhash.Hash{0xaa, 0xbb}, 0, 0), amount+1000, []byte{0x51}))
+	funding.AddTxOut(wire.NewTxOut(amount, script))
+	raw, err := funding.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return funding, &pb.GetTransactionResponse{
+		Transaction: &pb.TransactionDetails{
+			Transaction: raw,
+			Credits: []*pb.TransactionDetails_Output{{
+				Index: 0, Amount: amount, Address: "DsIn0", OutputScript: script,
+			}},
+		},
+	}
+}
+
 func TestBuildSignRequestIsChangeRules(t *testing.T) {
-	prevHash := chainhash.Hash{0xaa, 0xbb}
-	prevScript := []byte{0x76, 0xa9, 0x14}
+	funding, prevTx := offlineFunding(t, 1_000_000)
+	prevHash := funding.TxHash()
 
 	makeTx := func(outValues ...int64) []byte {
 		tx := wire.NewMsgTx()
@@ -192,14 +104,6 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 		return b
 	}
 
-	prevTx := &pb.GetTransactionResponse{
-		Transaction: &pb.TransactionDetails{
-			Credits: []*pb.TransactionDetails_Output{{
-				Index: 0, Amount: 1_000_000, Address: "DsIn0", OutputScript: prevScript,
-			}},
-		},
-	}
-
 	cases := []struct {
 		name        string
 		sendAll     bool
@@ -208,6 +112,7 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 		outAddrs    [][]string
 		validate    map[string]*pb.ValidateAddressResponse
 		wantChange  int64
+		wantPath    *dcrairgap.Path
 	}{
 		{
 			name:        "true internal change on sourceAccount",
@@ -218,9 +123,10 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 			validate: map[string]*pb.ValidateAddressResponse{
 				"DsIn0":     {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: false, Index: 1},
 				"DsExt":     {IsValid: true, IsMine: false},
-				"DsChange0": {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true, IsScript: false},
+				"DsChange0": {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true, IsScript: false, Index: 7},
 			},
 			wantChange: 590_000,
+			wantPath:   &dcrairgap.Path{Branch: 1, Index: 7},
 		},
 		{
 			name:        "send to another own account is never hidden as change",
@@ -231,9 +137,10 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 			validate: map[string]*pb.ValidateAddressResponse{
 				"DsIn0":       {IsValid: true, IsMine: true, AccountNumber: 0, Index: 1},
 				"DsOtherAcct": {IsValid: true, IsMine: true, AccountNumber: 1, IsInternal: false},
-				"DsChange0":   {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true},
+				"DsChange0":   {IsValid: true, IsMine: true, AccountNumber: 0, IsInternal: true, Index: 2},
 			},
 			wantChange: 590_000,
+			wantPath:   &dcrairgap.Path{Branch: 1, Index: 2},
 		},
 		{
 			name:        "changeIndex pointing to different account fails safe to isChange=false",
@@ -251,7 +158,7 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 		{
 			name:        "imported P2SH script output is never hidden as change",
 			sendAll:     false,
-			changeIndex: -1,
+			changeIndex: 0,
 			outVals:     []int64{990_000},
 			outAddrs:    [][]string{{"DcMsigP2SH"}},
 			validate: map[string]*pb.ValidateAddressResponse{
@@ -321,14 +228,77 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 			if res.TotalDebitedAtoms != 1_000_000-tc.wantChange {
 				t.Fatalf("TotalDebitedAtoms = %d, want %d", res.TotalDebitedAtoms, 1_000_000-tc.wantChange)
 			}
-			cborBytes, err := base64.StdEncoding.DecodeString(res.SignRequestB64)
+			encoded, err := base64.StdEncoding.DecodeString(res.SignRequestB64)
 			if err != nil {
 				t.Fatalf("decode SignRequestB64: %v", err)
 			}
-			if tc.wantChange == 0 && len(tc.outVals) == 1 && cborBytes[len(cborBytes)-1] != 0xf4 {
-				t.Fatalf("CBOR output isChange byte = %#x, want 0xf4 (false)", cborBytes[len(cborBytes)-1])
+			req, err := dcrairgap.DecodeSignRequest(encoded)
+			if err != nil {
+				t.Fatalf("decode sign request: %v", err)
+			}
+			// Only the change output carries a path; every other output is
+			// shown on the device as a recipient.
+			for i, out := range req.Outputs {
+				want := (*dcrairgap.Path)(nil)
+				if tc.wantPath != nil && int32(i) == tc.changeIndex {
+					want = tc.wantPath
+				}
+				if !reflect.DeepEqual(out.Change, want) {
+					t.Fatalf("output %d path = %+v, want %+v", i, out.Change, want)
+				}
+			}
+			in := req.Inputs[0]
+			wantPrefix, _ := funding.BytesPrefix()
+			if in.PrevHash != prevHash || in.ValueIn != 1_000_000 || in.Branch != 0 || in.Index != 1 ||
+				!bytes.Equal(in.PrevTxPrefix, wantPrefix) {
+				t.Fatalf("input = %+v", in)
+			}
+			if _, payload, err := ur.Decode(res.SignRequestParts...); err != nil || !bytes.Equal(payload, encoded) {
+				t.Fatalf("parts do not carry the request: %v", err)
 			}
 		})
+	}
+}
+
+// A coin from the stake tree and a fee out of proportion are refused by the
+// device, so no request is built for them.
+func TestBuildSignRequestRefusesWhatTheDeviceRefuses(t *testing.T) {
+	origW, origD := rpc.WalletGrpcClient, rpc.DecodeMessageClient
+	t.Cleanup(func() {
+		rpc.WalletGrpcClient = origW
+		rpc.DecodeMessageClient = origD
+	})
+	funding, prevTx := offlineFunding(t, 100_000_000)
+	prevHash := funding.TxHash()
+	build := func(tree int8, outValue int64) error {
+		tx := wire.NewMsgTx()
+		tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&prevHash, 0, tree), 100_000_000, nil))
+		tx.AddTxOut(wire.NewTxOut(outValue, []byte{0x76, 0xa9, 0x01}))
+		raw, err := tx.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rpc.WalletGrpcClient = &fakeOfflineWallet{
+			cResp:  &pb.ConstructTransactionResponse{UnsignedTransaction: raw, ChangeIndex: -1},
+			prevTx: prevTx,
+			validate: map[string]*pb.ValidateAddressResponse{
+				"DsIn0": {IsValid: true, IsMine: true, AccountNumber: 0, Index: 1},
+			},
+		}
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{Outputs: []*pb.DecodedTransaction_Output{{Value: outValue, Addresses: []string{"DsExt"}}}},
+		}
+		_, err = BuildSignRequest(context.Background(), 0, []types.TxRecipient{{Address: "DsExt", AmountAtoms: outValue}}, false)
+		return err
+	}
+	if err := build(wire.TxTreeRegular, 99_990_000); err != nil {
+		t.Fatalf("an ordinary spend was refused: %v", err)
+	}
+	if err := build(wire.TxTreeStake, 99_990_000); !errors.Is(err, ErrSignRequestRefused) {
+		t.Fatalf("stake-tree coin: %v", err)
+	}
+	if err := build(wire.TxTreeRegular, 90_000_000); !errors.Is(err, ErrSignRequestRefused) {
+		t.Fatalf("10%% fee: %v", err)
 	}
 }
 
@@ -378,7 +348,7 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 				},
 			},
 		}
-		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		preview, err := PreviewSignedTransaction(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("PreviewSignedTransaction: %v", err)
 		}
@@ -413,7 +383,7 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 				Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: 100_000, Addresses: []string{"DsDest"}}},
 			},
 		}
-		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		preview, err := PreviewSignedTransaction(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("PreviewSignedTransaction: %v", err)
 		}
@@ -433,7 +403,7 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 					Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: badOut}},
 				},
 			}
-			if _, err := PreviewSignedTransaction(context.Background(), raw); err == nil {
+			if _, err := PreviewSignedTransaction(context.Background(), raw, nil); err == nil {
 				t.Fatalf("PreviewSignedTransaction accepted out-of-range output value %d", badOut)
 			}
 		}
@@ -456,7 +426,7 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 				Outputs: []*pb.DecodedTransaction_Output{{Index: 0, Value: 990_000, Addresses: []string{"DsDest"}}},
 			},
 		}
-		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		preview, err := PreviewSignedTransaction(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("PreviewSignedTransaction: %v", err)
 		}
@@ -495,7 +465,7 @@ func TestPreviewSignedTransactionRejectsOverflowAndForgedValueIn(t *testing.T) {
 				},
 			},
 		}
-		preview, err := PreviewSignedTransaction(context.Background(), raw)
+		preview, err := PreviewSignedTransaction(context.Background(), raw, nil)
 		if err != nil {
 			t.Fatalf("PreviewSignedTransaction: %v", err)
 		}

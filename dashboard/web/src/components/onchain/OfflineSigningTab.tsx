@@ -4,7 +4,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertCircle,
   Check,
@@ -39,6 +38,7 @@ import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
+import { AnimatedQr } from '../airgap/AnimatedQr';
 
 // Above 1 DCR a fee is almost certainly a mistake; we soft-warn (non-blocking).
 const HIGH_FEE_ATOMS = 100_000_000;
@@ -52,7 +52,9 @@ const scriptClassLabel = (sc: string): string => (sc === 'NULL_DATA' ? 'OP_RETUR
 // uses no private keys, so it works for watch-only wallets.
 type OutputRow = { recipient: string; amount: string };
 
-const ExportUnsignedPanel = () => {
+// onRequest reports the request built last, or null once it is out of date,
+// so the import panel can check the signed transaction against it.
+const ExportUnsignedPanel = ({ onRequest }: { onRequest: (signRequestB64: string | null) => void }) => {
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [sourceAccount, setSourceAccount] = useState<number | null>(null);
@@ -86,6 +88,7 @@ const ExportUnsignedPanel = () => {
     setBuilding(false);
     setConstruct(null);
     setBuildError(null);
+    onRequest(null);
   };
 
   const updateOutput = (i: number, patch: Partial<OutputRow>) => {
@@ -123,6 +126,7 @@ const ExportUnsignedPanel = () => {
     setBuilding(true);
     setBuildError(null);
     setConstruct(null);
+    onRequest(null);
     try {
       const resp = await buildSignRequest(
         sendAll
@@ -135,7 +139,10 @@ const ExportUnsignedPanel = () => {
               outputs: outputs.map((o) => ({ address: o.recipient.trim(), amountAtoms: amountAtomsOf(o.amount) })),
             },
       );
-      if (current()) setConstruct(resp);
+      if (current()) {
+        setConstruct(resp);
+        onRequest(resp.signRequestB64);
+      }
     } catch (err: any) {
       if (current()) setBuildError(apiError(err, 'Failed to build transaction'));
     } finally {
@@ -309,21 +316,13 @@ const ExportUnsignedPanel = () => {
                   Download unsigned.dcrtx
                 </button>
               </div>
-              {construct.signRequestUR && construct.signRequestUR.length <= 1800 ? (
-                <div className="flex flex-col items-center gap-2 pt-2">
-                  <div className="rounded-lg bg-white p-3">
-                    <QRCodeSVG value={construct.signRequestUR.toUpperCase()} size={256} level="M" />
-                  </div>
-                  <p className="text-xs text-muted-foreground">…or scan this with your Passport</p>
-                </div>
-              ) : (
-                <p className="text-xs text-warning">
-                  This transaction is too large for a single QR - use the .dcrtx file.
-                </p>
-              )}
+              <div className="pt-2">
+                <AnimatedQr parts={construct.signRequestParts} caption="…or scan this with your Passport" />
+              </div>
               <p className="text-xs text-muted-foreground">
-                Sign on the device (file or QR), then import the signed file below. Verify the amount and
-                recipient on the device before approving.
+                Put the file into the Airlock folder of the Decred app, or use "Scan QR" on the device.
+                Verify the amount and recipient on the device before approving, then import what it
+                returns below.
               </p>
             </div>
           )}
@@ -336,8 +335,11 @@ const ExportUnsignedPanel = () => {
 // ImportSignedPanel decodes a signed transaction (a .dcrtx file or pasted hex)
 // into a verification preview, then broadcasts it. Broadcasting uses no private
 // keys, so it works for watch-only wallets.
-const ImportSignedPanel = () => {
+const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }) => {
   const [file, setFile] = useState<File | null>(null);
+  const [checkRequest, setCheckRequest] = useState(true);
+  // The request the shown preview was checked against, sent again on broadcast.
+  const [checkedRequest, setCheckedRequest] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [decoding, setDecoding] = useState(false);
   const [decodeError, setDecodeError] = useState<string | null>(null);
@@ -395,7 +397,9 @@ const ImportSignedPanel = () => {
         setDecodeError('Choose a file or paste a signed transaction.');
         return;
       }
-      setPreview(await decodeSignedTransaction(input));
+      const request = checkRequest ? signRequestB64 : null;
+      setPreview(await decodeSignedTransaction(request ? { ...input, signRequestB64: request } : input));
+      setCheckedRequest(request);
     } catch (err: any) {
       setDecodeError(apiError(err, 'Could not decode transaction'));
     } finally {
@@ -408,7 +412,9 @@ const ImportSignedPanel = () => {
     setBroadcasting(true);
     setBroadcastError(null);
     try {
-      const resp = await broadcastSignedTransaction({ signedTx: preview.txHex });
+      const resp = await broadcastSignedTransaction(
+        checkedRequest ? { signedTx: preview.txHex, signRequestB64: checkedRequest } : { signedTx: preview.txHex },
+      );
       setResult({ txHash: resp.txHash });
     } catch (err: any) {
       setBroadcastError(apiError(err, 'Broadcast failed'));
@@ -496,12 +502,14 @@ const ImportSignedPanel = () => {
         >
           <UploadCloud className="mx-auto h-9 w-9 text-muted-foreground" />
           <p className="mt-2 font-medium">Drop the signed file here, or click to choose</p>
-          <p className="mt-1 text-xs text-muted-foreground">Accepts the device's .dcrtx file.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Accepts the device's -signed.dcrtx file.</p>
         </div>
       )}
 
       <div className="mt-3">
-        <label className="block text-sm text-muted-foreground mb-1">…or paste signed transaction hex</label>
+        <label className="block text-sm text-muted-foreground mb-1">
+          …or paste the signed transaction as hex or as UR:DCR-SIGNED-TX codes
+        </label>
         <textarea
           value={pasteText}
           onChange={(e) => {
@@ -516,6 +524,22 @@ const ImportSignedPanel = () => {
           className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-primary font-mono text-xs resize-y"
         />
       </div>
+
+      {signRequestB64 && (
+        <label className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={checkRequest}
+            onChange={(e) => {
+              setCheckRequest(e.target.checked);
+              setPreview(null);
+              setDecodeError(null);
+            }}
+            className="accent-primary"
+          />
+          Check it against the request built above
+        </label>
+      )}
 
       <div className="mt-3">
         <button
@@ -606,6 +630,18 @@ const ImportSignedPanel = () => {
             </div>
           </div>
 
+          {preview.requestChecked ? (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-success/10 border border-success/30 text-sm">
+              <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-success" />
+              <span>This is the transaction requested above, and its signatures are valid.</span>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/20 border border-border/50 text-sm text-muted-foreground">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>Not checked against a sign request. Compare the outputs below with what you approved on the device.</span>
+            </div>
+          )}
+
           {highFee && (
             <Alert tone="warning" icon={AlertCircle}>
               This fee is unusually high ({formatAtoms(preview.feeAtoms)} DCR). Double-check before broadcasting.
@@ -642,16 +678,16 @@ const ImportSignedPanel = () => {
   );
 };
 
-// DeviceBalancePanel exports every account's balance plus the DCR/USD rate for
-// the air-gapped device's display, as a balance.dcr file for the microSD card or
-// a UR QR to scan. Accounts are identified by their account fingerprint (the
-// dpub's hash160 shorty, the same value the device checks on sign requests) -
-// names and numbers below are local labels and never sent. Display only: the
-// device never spends or verifies against these figures.
+// DeviceBalancePanel exports the balance of an account, with its value at the
+// current DCR/USD rate, for the air-gapped device's display: a balance.dcr file
+// for the Airlock folder or a QR code to scan. One export carries one account,
+// named by its fingerprint, the same value the device checks on sign requests.
+// Display only: the device never spends or verifies against these figures.
 const DeviceBalancePanel = () => {
   const [data, setData] = useState<DeviceBalanceExport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedFp, setSelectedFp] = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -666,9 +702,11 @@ const DeviceBalancePanel = () => {
   };
   useEffect(load, []);
 
+  const selected = data?.accounts.find((a) => a.fp === selectedFp) ?? data?.accounts[0] ?? null;
+
   const onDownload = () => {
-    if (!data) return;
-    downloadBlob(b64ToBytes(data.balanceB64), data.fileName, 'application/octet-stream');
+    if (!data || !selected) return;
+    downloadBlob(b64ToBytes(selected.balanceB64), data.fileName, 'text/plain');
   };
 
   return (
@@ -679,7 +717,7 @@ const DeviceBalancePanel = () => {
         title="3. Update the device balance display"
         subtitle={
           <>
-            Send your account balances and the exchange rate to the device. Informational only -
+            Send an account balance and its value to the device. Informational only -
             signing and verification never rely on these figures.
           </>
         }
@@ -706,17 +744,24 @@ const DeviceBalancePanel = () => {
             Retry
           </button>
         </div>
-      ) : data ? (
+      ) : data && selected ? (
         <div className="space-y-4">
           <div className="space-y-2 text-sm">
             {data.accounts.map((a) => (
-              <div key={a.fp} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
+              <label key={a.fp} className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="min-w-0 flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="device-balance-account"
+                    checked={a.fp === selected.fp}
+                    onChange={() => setSelectedFp(a.fp)}
+                    className="accent-primary"
+                  />
                   <span className="font-mono">{a.fp}</span>
-                  <span className="text-muted-foreground truncate"> · {a.name}</span>
-                </div>
+                  <span className="text-muted-foreground truncate">· {a.name}</span>
+                </span>
                 <span className="shrink-0">{formatAtoms(a.atoms)} DCR</span>
-              </div>
+              </label>
             ))}
             <div className="flex justify-between pt-2 border-t border-border/50">
               <span className="text-muted-foreground">Exchange rate</span>
@@ -734,7 +779,7 @@ const DeviceBalancePanel = () => {
               className="px-4 py-2 rounded-lg bg-gradient-primary text-white font-semibold text-sm transition inline-flex items-center gap-2"
             >
               <Download className="h-4 w-4" />
-              Download balance.dcr
+              Download {data.fileName}
             </button>
             <button
               type="button"
@@ -745,17 +790,12 @@ const DeviceBalancePanel = () => {
               Refresh
             </button>
           </div>
-          {data.balanceUR && data.balanceUR.length <= 1800 && (
-            <div className="flex flex-col items-center gap-2 pt-2">
-              <div className="rounded-lg bg-white p-3">
-                <QRCodeSVG value={data.balanceUR.toUpperCase()} size={256} level="M" />
-              </div>
-              <p className="text-xs text-muted-foreground">…or scan this with your Passport</p>
-            </div>
-          )}
+          <div className="pt-2">
+            <AnimatedQr parts={[selected.balanceUR]} caption="…or scan this with your Passport" />
+          </div>
           <p className="text-xs text-muted-foreground">
-            Put balance.dcr in the same microSD folder as your .dcrtx files - the device reads it when
-            the Decred app launches. Each row is matched on the device by its account fingerprint.
+            Put {data.fileName} into the Airlock folder of the Decred app - the device reads it when
+            the app starts. The device shows it for the account with this fingerprint.
           </p>
         </div>
       ) : null}
@@ -764,6 +804,7 @@ const DeviceBalancePanel = () => {
 };
 
 export const OfflineSigningTab = () => {
+  const [signRequestB64, setSignRequestB64] = useState<string | null>(null);
   return (
     <div className="space-y-6">
       <div className="p-4 rounded-xl bg-muted/10 border border-border/50 flex items-start gap-3">
@@ -771,9 +812,9 @@ export const OfflineSigningTab = () => {
         <div>
           <h2 className="text-base font-semibold">Foundation Passport Hardware Wallet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Spend from an air-gapped hardware wallet (e.g. Foundation Passport): export an unsigned
-            transaction, sign it on the device, then import the signed file here to broadcast. Your keys
-            never leave the device.
+            Spend from the Decred app of an air-gapped Foundation Passport Prime: export an unsigned
+            transaction, sign it on the device, then import what it returns here to broadcast. Your
+            keys never leave the device.
           </p>
         </div>
         <img
@@ -782,8 +823,8 @@ export const OfflineSigningTab = () => {
           className="hidden sm:block h-5 w-auto ml-auto shrink-0 mt-0.5"
         />
       </div>
-      <ExportUnsignedPanel />
-      <ImportSignedPanel />
+      <ExportUnsignedPanel onRequest={setSignRequestB64} />
+      <ImportSignedPanel signRequestB64={signRequestB64} />
       <DeviceBalancePanel />
     </div>
   );

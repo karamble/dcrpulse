@@ -253,7 +253,7 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
         {/* Import from a device account-export file */}
         {!success && (
           <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-2">
-            <h4 className="text-sm font-semibold">From the hardware wallet's SD card</h4>
+            <h4 className="text-sm font-semibold">From the hardware wallet</h4>
             <AccountExportPicker disabled={loading} onSelectionChange={setFileSelected} />
           </div>
         )}

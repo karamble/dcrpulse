@@ -76,7 +76,7 @@ describe('watch-only create failure', () => {
     expect((screen.getByPlaceholderText('Confirm public passphrase') as HTMLInputElement).value).toBe(PUB_PASS);
   });
 
-  it('clears the auto-filled non-zero device dpub when all SD-card accounts are unchecked', async () => {
+  it('clears the auto-filled non-zero device dpub when all exported accounts are unchecked', async () => {
     const dpub0 = 'dpub0' + 'a'.repeat(100);
     const dpub1 = 'dpub1' + 'b'.repeat(100);
     vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
@@ -90,7 +90,7 @@ describe('watch-only create failure', () => {
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const fakeFile = {
-      name: 'accounts.dcr',
+      name: 'passport.dcracct',
       arrayBuffer: async () => new Uint8Array([123, 125]).buffer,
     } as unknown as File;
     fireEvent.change(fileInput, { target: { files: [fakeFile] } });

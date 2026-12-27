@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"dcrpulse/internal/rpc"
@@ -16,196 +17,81 @@ import (
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
-	"github.com/decred/dcrd/chaincfg/v3"
-	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/hdkeychain/v3"
 	"github.com/decred/dcrd/wire"
+	"github.com/karamble/dcrairgap"
+	"github.com/karamble/dcrairgap/ur"
 )
 
-// A hardware signer (Foundation Passport) cannot sign a raw Decred transaction:
-// it needs, per input, the prevout script and the BIP32 derivation path so it can
-// re-derive the key, recompute the p2pkh script, and refuse to sign if it does not
-// match. Decred has no PSBT, so the device defines a minimal CBOR "SignRequest"
-// that carries this metadata. As a watch-only (dpub) wallet, dcrpulse already knows
-// each input's script, amount, and path, so it just assembles and encodes them.
+// A hardware signer cannot sign a bare Decred transaction: for every input it
+// needs the script and amount being spent, the funding transaction that proves
+// them, and the path of the key, and for the change output the path that
+// proves it pays the device's own keys. Decred has no PSBT, so the device app
+// defines a sign request that carries this. As a watch-only wallet of the
+// device's account, dcrpulse knows all of it and only assembles it.
 
-type srInput struct {
-	prevHash   []byte
-	prevIndex  uint32
-	tree       uint8
-	sequence   uint32
-	valueIn    int64
-	branch     uint32
-	index      uint32
-	prevScript []byte
-}
+// ErrSignRequestRefused marks a transaction the device would refuse to sign.
+var ErrSignRequestRefused = errors.New("the device would refuse this transaction")
 
-type srOutput struct {
-	value    int64
-	version  uint16
-	pkScript []byte
-	isChange bool
-}
-
-type signRequest struct {
-	formatVersion uint8
-	txVersion     uint16
-	account       uint32
-	lockTime      uint32
-	expiry        uint32
-	inputs        []srInput
-	outputs       []srOutput
-	// accountFp is the optional trailing element (airgap.rs #[n(7)]): the
-	// account dpub's own BIP32 fingerprint. nil omits it, keeping the
-	// 7-element shape older devices accept.
-	accountFp []byte
-}
-
-// cborWriter encodes the small, fixed subset of CBOR the SignRequest needs:
-// definite-length arrays, unsigned/signed integers, and booleans. This matches
-// what the device's minicbor derive emits and accepts: structs use minicbor's
-// default array encoding (positional, no keys), and plain Vec<u8>/[u8;32] fields
-// (no minicbor::bytes attribute) are arrays of integers, not byte strings. No
-// general-purpose CBOR dependency is pulled in.
-type cborWriter struct {
-	buf []byte
-}
-
-func (w *cborWriter) head(major byte, n uint64) {
-	switch {
-	case n < 24:
-		w.buf = append(w.buf, major<<5|byte(n))
-	case n <= 0xFF:
-		w.buf = append(w.buf, major<<5|24, byte(n))
-	case n <= 0xFFFF:
-		w.buf = append(w.buf, major<<5|25, byte(n>>8), byte(n))
-	case n <= 0xFFFFFFFF:
-		w.buf = append(w.buf, major<<5|26, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
-	default:
-		w.buf = append(w.buf, major<<5|27,
-			byte(n>>56), byte(n>>48), byte(n>>40), byte(n>>32),
-			byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
-	}
-}
-
-func (w *cborWriter) uint(n uint64) { w.head(0, n) }
-
-func (w *cborWriter) int(i int64) {
-	if i >= 0 {
-		w.head(0, uint64(i))
-	} else {
-		w.head(1, uint64(-1-i))
-	}
-}
-
-func (w *cborWriter) arrayHead(n int) { w.head(4, uint64(n)) }
-
-// byteArray encodes a byte slice as minicbor encodes a plain Vec<u8>/[u8;N]: a
-// CBOR array of integers, one per byte (not a byte string).
-func (w *cborWriter) byteArray(b []byte) {
-	w.arrayHead(len(b))
-	for _, x := range b {
-		w.uint(uint64(x))
-	}
-}
-
-func (w *cborWriter) boolean(b bool) {
-	if b {
-		w.buf = append(w.buf, 0xF5)
-	} else {
-		w.buf = append(w.buf, 0xF4)
-	}
-}
-
-// encodeSignRequest serializes the SignRequest as CBOR exactly as the device's
-// minicbor derive does: each struct is a definite-length array of its fields in
-// declaration order (the minicbor default; the Rust structs carry no #[cbor(map)]),
-// and byte fields are integer arrays.
-func encodeSignRequest(sr *signRequest) []byte {
-	w := &cborWriter{}
-	if sr.accountFp != nil {
-		w.arrayHead(8)
-	} else {
-		w.arrayHead(7)
-	}
-	w.uint(uint64(sr.formatVersion))
-	w.uint(uint64(sr.txVersion))
-	w.uint(uint64(sr.account))
-	w.uint(uint64(sr.lockTime))
-	w.uint(uint64(sr.expiry))
-	w.arrayHead(len(sr.inputs))
-	for _, in := range sr.inputs {
-		w.arrayHead(8)
-		w.byteArray(in.prevHash)
-		w.uint(uint64(in.prevIndex))
-		w.uint(uint64(in.tree))
-		w.uint(uint64(in.sequence))
-		w.int(in.valueIn)
-		w.uint(uint64(in.branch))
-		w.uint(uint64(in.index))
-		w.byteArray(in.prevScript)
-	}
-	w.arrayHead(len(sr.outputs))
-	for _, out := range sr.outputs {
-		w.arrayHead(4)
-		w.int(out.value)
-		w.uint(uint64(out.version))
-		w.byteArray(out.pkScript)
-		w.boolean(out.isChange)
-	}
-	if sr.accountFp != nil {
-		w.byteArray(sr.accountFp)
-	}
-	return w.buf
-}
-
-// hdChainParams maps the wallet's network to the chaincfg params hdkeychain
-// needs to parse an extended public key.
-func hdChainParams(ctx context.Context) (*chaincfg.Params, error) {
-	return chainParams(ctx)
-}
-
-// accountFingerprint computes the device-checked wrong-wallet marker: the
-// source account dpub's own BIP32 fingerprint, dcrutil.Hash160 (Decred's
-// ripemd160-over-blake256) of its compressed public key, first four bytes.
-func accountFingerprint(ctx context.Context, sourceAccount uint32) ([]byte, error) {
+// accountFingerprint returns the fingerprint the device shows for the
+// account: it refuses a request or ignores a balance made for another one.
+func accountFingerprint(ctx context.Context, sourceAccount uint32) ([4]byte, error) {
 	dpub, err := GetAccountExtendedPubKey(ctx, sourceAccount)
 	if err != nil {
-		return nil, err
+		return [4]byte{}, err
 	}
-	params, err := hdChainParams(ctx)
+	params, err := chainParams(ctx)
 	if err != nil {
-		return nil, err
+		return [4]byte{}, err
 	}
 	key, err := hdkeychain.NewKeyFromString(dpub, params)
 	if err != nil {
-		return nil, fmt.Errorf("parse account xpub: %w", err)
+		return [4]byte{}, fmt.Errorf("parse account xpub: %w", err)
 	}
-	return dcrutil.Hash160(key.SerializedPubKey())[:4], nil
+	return dcrairgap.Fingerprint(key), nil
 }
 
-// prevoutInfo returns the prevout's pkScript, owning address, and amount for an
-// input, read from the wallet's own record of the funding transaction.
-func prevoutInfo(ctx context.Context, prevHash chainhash.Hash, prevIndex uint32) ([]byte, string, int64, error) {
+// prevoutInfo returns the script, owning address and amount of an output the
+// wallet owns, and the serialized transaction that created it, read from the
+// wallet's own record of that transaction.
+func prevoutInfo(ctx context.Context, prevHash chainhash.Hash, prevIndex uint32) (script []byte, address string, amount int64, rawTx []byte, err error) {
 	resp, err := rpc.WalletGrpcClient.GetTransaction(ctx, &pb.GetTransactionRequest{TransactionHash: prevHash[:]})
 	if err != nil {
-		return nil, "", 0, fmt.Errorf("get prevout tx %s: %w", prevHash, err)
+		return nil, "", 0, nil, fmt.Errorf("get prevout tx %s: %w", prevHash, err)
 	}
 	if resp.Transaction == nil {
-		return nil, "", 0, fmt.Errorf("prevout tx %s not found in wallet", prevHash)
+		return nil, "", 0, nil, fmt.Errorf("prevout tx %s not found in wallet", prevHash)
 	}
 	for _, c := range resp.Transaction.Credits {
 		if c.Index == prevIndex {
-			return c.OutputScript, c.Address, c.Amount, nil
+			return c.OutputScript, c.Address, c.Amount, resp.Transaction.Transaction, nil
 		}
 	}
-	return nil, "", 0, fmt.Errorf("prevout %s:%d is not owned by this wallet", prevHash, prevIndex)
+	return nil, "", 0, nil, fmt.Errorf("prevout %s:%d is not owned by this wallet", prevHash, prevIndex)
 }
 
-// BuildSignRequest constructs an unsigned transaction and packages it as a CBOR
-// SignRequest for an air-gapped hardware wallet to sign. It uses no private keys
-// (works for watch-only wallets): dcrwallet selects coins and derives change, and
-// each input is enriched with its prevout script and derivation path.
+// fundingPrefix returns a serialized transaction without its witness data,
+// the form the device hashes to check the coin it is asked to spend.
+func fundingPrefix(rawTx []byte) ([]byte, error) {
+	var tx wire.MsgTx
+	if err := tx.Deserialize(bytes.NewReader(rawTx)); err != nil {
+		return nil, err
+	}
+	return tx.BytesPrefix()
+}
+
+// addressBranch returns the branch of a validated wallet address.
+func addressBranch(va *pb.ValidateAddressResponse) uint32 {
+	if va.IsInternal {
+		return 1
+	}
+	return 0
+}
+
+// BuildSignRequest constructs an unsigned transaction and packages it as a
+// sign request for an air-gapped hardware wallet. It uses no private keys
+// (works for watch-only wallets): dcrwallet selects coins and derives change,
+// and every input is completed with its script, path and funding transaction.
 func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types.TxRecipient, sendAll bool) (*types.SignRequestExport, error) {
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC client not initialized")
@@ -227,51 +113,48 @@ func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types
 		return nil, err
 	}
 
-	sr := &signRequest{
-		formatVersion: 1,
-		txVersion:     tx.Version,
-		account:       bip44Account,
-		lockTime:      tx.LockTime,
-		expiry:        tx.Expiry,
+	req := &dcrairgap.SignRequest{
+		TxVersion: tx.Version,
+		Account:   bip44Account,
+		LockTime:  tx.LockTime,
+		Expiry:    tx.Expiry,
 	}
-	// The fingerprint is optional in the format: a request without it keeps
-	// working on every device, so a lookup failure only costs the
-	// wrong-wallet pre-check, never the flow.
+	// The fingerprint is optional in the format: a request without it still
+	// signs, so a lookup failure only costs the wrong-wallet pre-check.
 	if fp, err := accountFingerprint(ctx, sourceAccount); err == nil {
-		sr.accountFp = fp
+		req.AccountFP = &fp
 	} else {
 		wlltLog.Warnf("Sign request without account fingerprint: %v", err)
 	}
 
-	var inputsTotal int64
 	for i := range tx.TxIn {
 		in := tx.TxIn[i]
 		prevHash := in.PreviousOutPoint.Hash
 		prevIndex := in.PreviousOutPoint.Index
 
-		prevScript, address, amount, perr := prevoutInfo(ctx, prevHash, prevIndex)
+		prevScript, address, amount, rawTx, perr := prevoutInfo(ctx, prevHash, prevIndex)
 		if perr != nil {
 			return nil, perr
+		}
+		funding, ferr := fundingPrefix(rawTx)
+		if ferr != nil {
+			return nil, fmt.Errorf("funding transaction %s: %w", prevHash, ferr)
 		}
 		va, verr := ValidateAddress(ctx, address)
 		if verr != nil {
 			return nil, fmt.Errorf("validate input address %s: %w", address, verr)
 		}
-		branch := uint32(0)
-		if va.IsInternal {
-			branch = 1
-		}
-		sr.inputs = append(sr.inputs, srInput{
-			prevHash:   prevHash[:],
-			prevIndex:  prevIndex,
-			tree:       uint8(in.PreviousOutPoint.Tree),
-			sequence:   in.Sequence,
-			valueIn:    amount,
-			branch:     branch,
-			index:      va.Index,
-			prevScript: prevScript,
+		req.Inputs = append(req.Inputs, dcrairgap.Input{
+			PrevHash:     prevHash,
+			PrevIndex:    prevIndex,
+			Tree:         in.PreviousOutPoint.Tree,
+			Sequence:     in.Sequence,
+			ValueIn:      amount,
+			Branch:       addressBranch(va),
+			Index:        va.Index,
+			PrevScript:   prevScript,
+			PrevTxPrefix: funding,
 		})
-		inputsTotal += amount
 	}
 
 	decoded, err := DecodeRawTransaction(ctx, cResp.UnsignedTransaction)
@@ -279,45 +162,49 @@ func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types
 		return nil, fmt.Errorf("decode outputs: %w", err)
 	}
 
-	var outputsTotal, change int64
+	var change int64
 	for i := range tx.TxOut {
 		out := tx.TxOut[i]
-		outputsTotal += out.Value
-		// is_change must be true ONLY for the real change output returning to an
-		// internal non-script address of sourceAccount: the device hides change
-		// from its review screen, so any recipient (including another account in
-		// the wallet, an imported P2SH script, an external receive address, a
-		// multi-address script, or a send-all destination) must stay
-		// is_change=false to be shown for verification. Fail safe to false when
-		// ownership or role is uncertain.
-		isChange := false
+		// Only the real change output returning to an internal non-script
+		// address of sourceAccount carries a path: the device shows every
+		// output without one as a recipient, so another account of the
+		// wallet, an imported script, an external receive address or a
+		// send-all destination must stay a recipient. Fail safe to recipient
+		// when ownership or role is uncertain.
+		var path *dcrairgap.Path
 		if !sendAll && cResp.ChangeIndex >= 0 && int32(i) == cResp.ChangeIndex &&
 			i < len(decoded.Outputs) && len(decoded.Outputs[i].Addresses) == 1 {
-			if va, verr := ValidateAddress(ctx, decoded.Outputs[i].Addresses[0]); verr == nil {
-				isChange = va.IsMine && !va.IsScript && va.AccountNumber == sourceAccount && va.IsInternal
+			if va, verr := ValidateAddress(ctx, decoded.Outputs[i].Addresses[0]); verr == nil &&
+				va.IsMine && !va.IsScript && va.AccountNumber == sourceAccount && va.IsInternal {
+				path = &dcrairgap.Path{Branch: addressBranch(va), Index: va.Index}
+				change += out.Value
 			}
 		}
-		if isChange {
-			change += out.Value
-		}
-		sr.outputs = append(sr.outputs, srOutput{
-			value:    out.Value,
-			version:  out.Version,
-			pkScript: out.PkScript,
-			isChange: isChange,
+		req.Outputs = append(req.Outputs, dcrairgap.Output{
+			Value:    out.Value,
+			Version:  out.Version,
+			PkScript: out.PkScript,
+			Change:   path,
 		})
 	}
 
-	cbor := encodeSignRequest(sr)
-	return &types.SignRequestExport{
-		SignRequestB64:      base64.StdEncoding.EncodeToString(cbor),
-		SignRequestUR:       EncodeUR("dcr-sign-request", cbor),
-		AccountFp:           hex.EncodeToString(sr.accountFp),
-		InputsTotalAtoms:    inputsTotal,
-		OutputsTotalAtoms:   outputsTotal,
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSignRequestRefused, err)
+	}
+
+	encoded := req.Encode()
+	export := &types.SignRequestExport{
+		SignRequestB64:      base64.StdEncoding.EncodeToString(encoded),
+		SignRequestParts:    ur.EncodeParts(dcrairgap.URSignRequest, encoded, ur.MaxFragment),
+		InputsTotalAtoms:    req.InputTotal(),
+		OutputsTotalAtoms:   req.OutputTotal(),
 		ChangeAtoms:         change,
-		FeeAtoms:            inputsTotal - outputsTotal,
-		TotalDebitedAtoms:   inputsTotal - change,
+		FeeAtoms:            req.InputTotal() - req.OutputTotal(),
+		TotalDebitedAtoms:   req.InputTotal() - change,
 		EstimatedSignedSize: cResp.EstimatedSignedSize,
-	}, nil
+	}
+	if req.AccountFP != nil {
+		export.AccountFp = hex.EncodeToString(req.AccountFP[:])
+	}
+	return export, nil
 }

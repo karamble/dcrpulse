@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"sort"
 	"time"
 
@@ -19,51 +18,21 @@ import (
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/dcrutil/v4"
+	"github.com/karamble/dcrairgap"
+	"github.com/karamble/dcrairgap/ur"
 )
 
-// The air-gapped device cannot see the chain, so the companion reports balances
-// for its display. The BalanceUpdate payload is CBOR in the SignRequest's
-// minicbor conventions (positional arrays, byte fields as arrays of integers):
-//
-//	BalanceUpdate  = array[4]{format_version=1, asof unix seconds,
-//	                          rate_micro_usd (USD per DCR x 1e6, 0=unavailable),
-//	                          accounts []AccountBalance}
-//	AccountBalance = array[2]{fp [4]byte (account fingerprint, as in the
-//	                          SignRequest's trailing field), balance_atoms}
-//
-// The device matches entries to its accounts by fingerprint, computes fiat from
-// the rate, and sums entries for a wallet total. Decoders ignore extra trailing
-// array elements, so the format extends by appending fields. The same bytes ship
-// as a balance.dcr file (microSD, read when the device app launches) and as a
-// single-part "dcr-balance" UR QR. Display only - nothing on the device spends
-// or verifies against these figures.
+// The air-gapped device cannot see the chain, so the dashboard reports the
+// balance of an account for its display: key=value text the device reads from
+// balance.dcr in its Airlock folder or from a UR:DCR-BALANCE code. One export
+// carries one account, named by its fingerprint. Display only: nothing on the
+// device spends or verifies against these figures.
 
-const deviceBalanceFormatVersion = 1
+// deviceBalanceVia is the sender name the device shows beside the balance.
+const deviceBalanceVia = "dcrpulse"
 
-// deviceBalanceFileName is the file name the device looks for on the microSD card.
-const deviceBalanceFileName = "balance.dcr"
-
-type deviceBalanceAccount struct {
-	fp    []byte
-	atoms uint64
-}
-
-// encodeBalanceUpdate serializes a BalanceUpdate. Pure function of its inputs so
-// tests pin the exact bytes the device fixtures use.
-func encodeBalanceUpdate(asof uint64, rateMicroUSD uint64, accounts []deviceBalanceAccount) []byte {
-	w := &cborWriter{}
-	w.arrayHead(4)
-	w.uint(deviceBalanceFormatVersion)
-	w.uint(asof)
-	w.uint(rateMicroUSD)
-	w.arrayHead(len(accounts))
-	for _, a := range accounts {
-		w.arrayHead(2)
-		w.byteArray(a.fp)
-		w.uint(a.atoms)
-	}
-	return w.buf
-}
+// deviceBalanceTimeLayout is how the moment of the export reads on the device.
+const deviceBalanceTimeLayout = "2006-01-02 15:04 MST"
 
 // deviceRates queries Kraken through the Tor-aware external transport. The
 // export must not depend on per-wallet daemons: watch-only wallets - the main
@@ -87,13 +56,39 @@ func deviceBalanceRate(ctx context.Context) float64 {
 	return rate
 }
 
-// BuildDeviceBalance assembles the BalanceUpdate for the active wallet: every
-// account except dcrwallet's literal "imported" private-key bucket (it has no
-// xpub, so no fingerprint), keyed by account fingerprint, with total balances
-// in atoms. It uses no private keys and works for watch-only wallets.
+// deviceBalanceEntry builds the export of one account. rate is USD per DCR,
+// 0 leaves the fiat value out.
+func deviceBalanceEntry(network string, fp [4]byte, atoms int64, rate float64, now time.Time) (text []byte, code string, err error) {
+	b := dcrairgap.Balance{
+		Network:   network,
+		AccountFP: &fp,
+		Atoms:     atoms,
+		Fiat:      dcrutil.Amount(atoms).ToCoin() * rate,
+		Currency:  "USD",
+		Via:       deviceBalanceVia,
+		AsOf:      now.UTC().Format(deviceBalanceTimeLayout),
+	}
+	if text, err = b.Text(); err != nil {
+		return nil, "", err
+	}
+	return text, ur.Encode(dcrairgap.URBalance, text), nil
+}
+
+// BuildDeviceBalance assembles the balance exports of the active wallet: one
+// per account except dcrwallet's literal "imported" private-key bucket, which
+// has no account key and so no fingerprint. It uses no private keys and works
+// for watch-only wallets.
 func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error) {
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC client not initialized")
+	}
+	params, err := chainParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	network, err := dcrairgap.NetworkName(params)
+	if err != nil {
+		return nil, err
 	}
 	acctsResp, err := rpc.WalletGrpcClient.Accounts(ctx, &pb.AccountsRequest{})
 	if err != nil {
@@ -110,38 +105,38 @@ func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error)
 		return accounts[i].AccountNumber < accounts[j].AccountNumber
 	})
 
-	entries := make([]deviceBalanceAccount, 0, len(accounts))
-	display := make([]types.DeviceBalanceAccount, 0, len(accounts))
+	rate := deviceBalanceRate(ctx)
+	now := time.Now()
+	entries := make([]types.DeviceBalanceAccount, 0, len(accounts))
 	for _, a := range accounts {
 		fp, ferr := accountFingerprint(ctx, a.AccountNumber)
 		if ferr != nil {
-			// An account the device cannot match is useless in the payload;
-			// skipping it keeps the rest of the export working.
+			// An account the device cannot match is useless to it; skipping
+			// it keeps the rest of the export working.
 			wlltLog.Warnf("Device balance skips account %q: %v", a.AccountName, ferr)
 			continue
 		}
-		entries = append(entries, deviceBalanceAccount{fp: fp, atoms: uint64(a.TotalBalance)})
-		display = append(display, types.DeviceBalanceAccount{
-			Name:   a.AccountName,
-			Number: a.AccountNumber,
-			Fp:     hex.EncodeToString(fp),
-			Atoms:  a.TotalBalance,
-			Dcr:    dcrutil.Amount(a.TotalBalance).ToCoin(),
+		text, code, berr := deviceBalanceEntry(network, fp, a.TotalBalance, rate, now)
+		if berr != nil {
+			return nil, fmt.Errorf("balance of account %q: %w", a.AccountName, berr)
+		}
+		entries = append(entries, types.DeviceBalanceAccount{
+			Name:       a.AccountName,
+			Number:     a.AccountNumber,
+			Fp:         hex.EncodeToString(fp[:]),
+			Atoms:      a.TotalBalance,
+			Dcr:        dcrutil.Amount(a.TotalBalance).ToCoin(),
+			BalanceB64: base64.StdEncoding.EncodeToString(text),
+			BalanceUR:  code,
 		})
 	}
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("no account fingerprints available for the balance export")
 	}
-
-	rate := deviceBalanceRate(ctx)
-	asof := time.Now().Unix()
-	cbor := encodeBalanceUpdate(uint64(asof), uint64(math.Round(rate*1e6)), entries)
 	return &types.DeviceBalanceExport{
-		BalanceB64: base64.StdEncoding.EncodeToString(cbor),
-		BalanceUR:  EncodeUR("dcr-balance", cbor),
-		Accounts:   display,
-		RateUsd:    rate,
-		AsOf:       asof,
-		FileName:   deviceBalanceFileName,
+		Accounts: entries,
+		RateUsd:  rate,
+		AsOf:     now.Unix(),
+		FileName: dcrairgap.BalanceFile,
 	}, nil
 }

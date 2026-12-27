@@ -872,7 +872,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
               </div>
 
               <div className="p-4 rounded-lg bg-muted/20 border border-border/30 space-y-2">
-                <p className="text-sm font-semibold">From the hardware wallet's SD card</p>
+                <p className="text-sm font-semibold">From the hardware wallet</p>
                 <AccountExportPicker
                   newWallet
                   onSelectionChange={(sel) => {

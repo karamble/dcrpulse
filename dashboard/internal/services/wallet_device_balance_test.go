@@ -5,62 +5,57 @@
 package services
 
 import (
-	"encoding/hex"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/karamble/dcrairgap"
+	"github.com/karamble/dcrairgap/ur"
 )
 
-// Golden vectors computed with an independent CBOR + bytewords implementation
-// (validated against foundation-ur's own test vector). They double as the
-// fixture set for the device-side decoder: asof 1751537520, rate $16.5647,
-// accounts fp 7f3a9c21 = 1200 DCR and fp b44e0d5a = 34.56 DCR.
-const (
-	goldenBalanceHex = "84011a686657701a00fcc1dc828284187f183a189c18211b0000001bf08eb000828418b4184e0d185a1acdfe6000"
-	goldenBalanceUR  = "ur:dcr-balance/lradcyisiyhgjocyaeztseuolflflrcslbcsftcsnscsclcwaeaeaecwwtmnpfaelflrcsqzcsglbtcshtcysnzehnaeluwlregl"
-)
-
-func mustHex(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := hex.DecodeString(s)
+func TestDeviceBalanceEntry(t *testing.T) {
+	fp := [4]byte{0x6e, 0xbc, 0x83, 0x32}
+	now := time.Now()
+	text, code, err := deviceBalanceEntry(dcrairgap.Mainnet, fp, 1234560000, 20.5, now)
 	if err != nil {
-		t.Fatalf("bad hex fixture: %v", err)
+		t.Fatal(err)
 	}
-	return b
-}
-
-func goldenAccounts(t *testing.T) []deviceBalanceAccount {
-	return []deviceBalanceAccount{
-		{fp: mustHex(t, "7f3a9c21"), atoms: 120000000000},
-		{fp: mustHex(t, "b44e0d5a"), atoms: 3456000000},
+	b, err := dcrairgap.ParseBalance(text)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestEncodeBalanceUpdateGolden(t *testing.T) {
-	got := encodeBalanceUpdate(1751537520, 16564700, goldenAccounts(t))
-	if hex.EncodeToString(got) != goldenBalanceHex {
-		t.Fatalf("golden mismatch:\n got %x\nwant %s", got, goldenBalanceHex)
+	if b.Network != dcrairgap.Mainnet || b.AccountFP == nil || *b.AccountFP != fp || b.Atoms != 1234560000 {
+		t.Fatalf("balance reads back as %+v", b)
 	}
-}
+	// 12.3456 DCR at 20.5 USD.
+	if b.Fiat != 253.08 || b.Currency != "USD" || b.Via != deviceBalanceVia {
+		t.Fatalf("fiat %v %s via %q", b.Fiat, b.Currency, b.Via)
+	}
+	if b.AsOf != now.UTC().Format(deviceBalanceTimeLayout) || !strings.HasSuffix(b.AsOf, " UTC") {
+		t.Fatalf("asof %q", b.AsOf)
+	}
 
-func TestEncodeBalanceUpdateURGolden(t *testing.T) {
-	cbor := encodeBalanceUpdate(1751537520, 16564700, goldenAccounts(t))
-	if got := EncodeUR("dcr-balance", cbor); got != goldenBalanceUR {
-		t.Fatalf("UR mismatch:\n got %s\nwant %s", got, goldenBalanceUR)
+	urType, payload, err := ur.Decode(code)
+	if err != nil || urType != dcrairgap.URBalance || string(payload) != string(text) {
+		t.Fatalf("code holds %q %q (%v)", urType, payload, err)
 	}
 }
 
-func TestEncodeBalanceUpdateEmptyAndRateZero(t *testing.T) {
-	got := encodeBalanceUpdate(1751537520, 0, nil)
-	if want := "84011a686657700080"; hex.EncodeToString(got) != want {
-		t.Fatalf("empty mismatch:\n got %x\nwant %s", got, want)
+func TestDeviceBalanceEntryWithoutRate(t *testing.T) {
+	text, _, err := deviceBalanceEntry(dcrairgap.Testnet3, [4]byte{1, 2, 3, 4}, 0, 0, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(text), "fiat=") || strings.Contains(string(text), "currency=") {
+		t.Fatalf("fiat written without a rate:\n%s", text)
+	}
+	if !strings.Contains(string(text), "network=testnet3\n") || !strings.Contains(string(text), "dcr=0.00000000\n") {
+		t.Fatalf("unexpected text:\n%s", text)
 	}
 }
 
-func TestEncodeBalanceUpdateMaxAtoms(t *testing.T) {
-	// 21e14 atoms = the 21M DCR supply cap; exercises the 8-byte uint head.
-	got := encodeBalanceUpdate(1751537520, 16564700, []deviceBalanceAccount{
-		{fp: mustHex(t, "00ff10e0"), atoms: 2100000000000000},
-	})
-	if want := "84011a686657701a00fcc1dc8182840018ff1018e01b000775f05a074000"; hex.EncodeToString(got) != want {
-		t.Fatalf("max mismatch:\n got %x\nwant %s", got, want)
+func TestDeviceBalanceEntryRefusesAnUnknownNetwork(t *testing.T) {
+	if _, _, err := deviceBalanceEntry("simnet", [4]byte{}, 1, 0, time.Now()); err == nil {
+		t.Fatal("a balance for simnet was built")
 	}
 }

@@ -5,131 +5,85 @@
 package services
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"dcrpulse/internal/types"
 
 	"github.com/decred/dcrd/chaincfg/v3"
 )
 
-// Golden fixture shared with the device (decred-core account_export.rs pins
-// the same bytes): two accounts, index 0 "Main" and index 1 "acc2", using the
-// hosted-sim wallet's real dpubs.
-const goldenAccountExportHex = "8201828300786f647075625a47344a314745655353466334565671594447745047457562666b6d4c47626672707151437638484c59644e4e4d5238744a426d61657468626e336d794146354e684c4c70546d4b32524543504e5274715a546b6d6b78364e41327476507267553277474c79796e755358644d61696e8301786f647075625a47344a31474565535346633568526b555747565a77484a43467764695779363773504e584c394d55707432587673575048423178486679795278714b694e79375831544c4a48665073524e6f54354c39617646763339786155474b5a6d4b6f724c376a314c37456e5a716461636332"
-
+// The fixtures under testdata/airgap were made by the device app in
+// Foundation's simulator, with the simulator's default seed.
 const (
-	testDpub0 = "dpubZG4J1GEeSSFc4VVqYDGtPGEubfkmLGbfrpqQCv8HLYdNNMR8tJBmaethbn3myAF5NhLLpTmK2RECPNRtqZTkmkx6NA2tvPrgU2wGLyynuSX"
-	testDpub1 = "dpubZG4J1GEeSSFc5hRkUWGVZwHJCFwdiWy67sPNXL9MUpt2XvsWPHB1xHfyyRxqKiNy7X1TLJHfPsRNoT5L9avFv39xaUGKZmKorL7j1L7EnZq"
+	deviceDpub = "dpubZFjuaDaxDkKV4K6rQCPLk19iezuVDEmLWPBZfQjwGxPCVkiwuxAthyYormxHN1rNSMpnq1RLPHuGBKwHNNnprAzQyVNJyCp2sAgdXCNJMKU"
+	deviceFp   = "6ebc8332"
 )
 
-// Test-side builders mirroring the device encoder, on top of the cborWriter.
-func buildEntry(account uint64, dpub, name string) []byte {
-	w := &cborWriter{}
-	w.arrayHead(3)
-	w.uint(account)
-	w.head(3, uint64(len(dpub)))
-	w.buf = append(w.buf, dpub...)
-	w.head(3, uint64(len(name)))
-	w.buf = append(w.buf, name...)
-	return w.buf
-}
-
-func buildAccountExport(entries ...[]byte) []byte {
-	w := &cborWriter{}
-	w.arrayHead(2)
-	w.uint(1)
-	w.arrayHead(len(entries))
-	out := w.buf
-	for _, e := range entries {
-		out = append(out, e...)
-	}
-	return out
-}
-
-func TestParseAccountExportGolden(t *testing.T) {
-	data := mustHex(t, goldenAccountExportHex)
-	entries, err := parseAccountExport(data, chaincfg.MainNetParams())
+func airgapFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "airgap", name))
 	if err != nil {
-		t.Fatalf("parse: %v", err)
+		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("got %d entries, want 2", len(entries))
-	}
-	// The fingerprints must match what the device derives for these accounts
-	// (verified against the KeyOS hosted sim wallet).
-	want := []struct {
-		account uint32
-		dpub    string
-		name    string
-		fp      string
-	}{
-		{0, testDpub0, "Main", "e2feaa8b"},
-		{1, testDpub1, "acc2", "e96a2ed6"},
-	}
-	for i, w := range want {
-		e := entries[i]
-		if e.Account != w.account || e.Dpub != w.dpub || e.Name != w.name || e.Fp != w.fp {
-			t.Fatalf("entry %d = %+v, want %+v", i, e, w)
+	return b
+}
+
+func TestParseAccountExportFromDevice(t *testing.T) {
+	want := types.AccountExportEntry{Account: 0, Dpub: deviceDpub, Name: "Default", Fp: deviceFp, Device: "Passport Prime"}
+	for _, name := range []string{"account.dcracct", "account.ur"} {
+		entries, err := parseAccountExport(airgapFixture(t, name), chaincfg.MainNetParams())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(entries) != 1 || entries[0] != want {
+			t.Fatalf("%s: got %+v, want %+v", name, entries, want)
 		}
 	}
-	// The builders must reproduce the golden bytes exactly, proving they are
-	// usable as the encoder reference for the other cases.
-	rebuilt := buildAccountExport(buildEntry(0, testDpub0, "Main"), buildEntry(1, testDpub1, "acc2"))
-	if string(rebuilt) != string(data) {
-		t.Fatal("test builders diverge from the golden bytes")
+
+	// A bare account key carries its index but no name or device.
+	entries, err := parseAccountExport([]byte(deviceDpub), chaincfg.MainNetParams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0] != (types.AccountExportEntry{Dpub: deviceDpub, Fp: deviceFp}) {
+		t.Fatalf("bare key: got %+v", entries)
 	}
 }
 
 func TestParseAccountExportRejects(t *testing.T) {
-	golden := mustHex(t, goldenAccountExportHex)
-	params := chaincfg.MainNetParams()
+	file := string(airgapFixture(t, "account.dcracct"))
+	mainnet := chaincfg.MainNetParams()
 
-	// Wrong version.
-	bad := append([]byte(nil), golden...)
-	bad[1] = 0x02
-	if _, err := parseAccountExport(bad, params); err == nil {
-		t.Fatal("version 2 accepted")
+	if _, err := parseAccountExport([]byte(file), chaincfg.TestNet3Params()); err == nil ||
+		!strings.Contains(err.Error(), "this wallet runs on") {
+		t.Fatalf("mainnet export accepted by a testnet wallet: %v", err)
 	}
-
-	// Wrong network: the mainnet dpubs must be rejected under testnet params.
-	if _, err := parseAccountExport(golden, chaincfg.TestNet3Params()); err == nil {
-		t.Fatal("mainnet dpub accepted under testnet params")
+	tests := map[string]string{
+		"another fingerprint": strings.Replace(file, deviceFp, "00000000", 1),
+		"another index":       strings.Replace(file, `"index": 0`, `"index": 1`, 1),
+		"another format":      strings.Replace(file, "dcr-passport-account", "accounts", 1),
+		"a later version":     strings.Replace(file, `"version": 1`, `"version": 2`, 1),
+		"a damaged key":       strings.Replace(file, "dpubZFjuaD", "dpubZFjuaE", 1),
+		"the old balance":     "dcr=1.23\n",
 	}
-
-	// Truncated file.
-	if _, err := parseAccountExport(golden[:40], params); err == nil {
-		t.Fatal("truncated file accepted")
-	}
-
-	// Not CBOR at all.
-	if _, err := parseAccountExport([]byte("dcr=1.23\n"), params); err == nil {
-		t.Fatal("text file accepted")
-	}
-
-	// Duplicate account index inside one file.
-	doubled := buildAccountExport(buildEntry(0, testDpub0, "Main"), buildEntry(0, testDpub1, "x"))
-	if _, err := parseAccountExport(doubled, params); err == nil ||
-		!strings.Contains(err.Error(), "twice") {
-		t.Fatalf("duplicate index not rejected: %v", err)
-	}
-
-	// A garbage dpub string with valid CBOR framing.
-	garbage := buildAccountExport(buildEntry(0, "dpubNOTAKEY", "Main"))
-	if _, err := parseAccountExport(garbage, params); err == nil {
-		t.Fatal("garbage dpub accepted")
+	for name, input := range tests {
+		if _, err := parseAccountExport([]byte(input), mainnet); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }
 
-func TestParseAccountExportToleratesAppendedFields(t *testing.T) {
-	// Future versions append fields; today's parser must skip them.
-	golden := mustHex(t, goldenAccountExportHex)
-	extended := append([]byte(nil), golden...)
-	extended[0] = 0x83 // top-level array 2 -> 3
-	extended = append(extended, 0x00)
-	entries, err := parseAccountExport(extended, chaincfg.MainNetParams())
+func TestParseAccountExportShortensLongNames(t *testing.T) {
+	long := strings.Repeat("n", 60)
+	file := strings.Replace(string(airgapFixture(t, "account.dcracct")), `"name": "Default"`, `"name": "`+long+`"`, 1)
+	entries, err := parseAccountExport([]byte(file), chaincfg.MainNetParams())
 	if err != nil {
-		t.Fatalf("appended top-level field rejected: %v", err)
+		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("got %d entries, want 2", len(entries))
+	if entries[0].Name != long[:accountExportMaxName] {
+		t.Fatalf("name is %d characters", len(entries[0].Name))
 	}
 }

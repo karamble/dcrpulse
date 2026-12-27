@@ -215,10 +215,14 @@ type SignPublishTransactionResponse struct {
 // DecodeSignedTxRequest carries a signed transaction for preview. SignedTxB64 is
 // the base64 of a hardware-wallet file's raw bytes (the Passport ".dcrtx" file is
 // the raw serialized transaction); SignedTx is plain-text input (a bare hex string
-// or an export with "=== ... ===" sections). When both are set, SignedTxB64 wins.
+// scanned UR:DCR-SIGNED-TX parts or an export with "=== ... ===" sections). When
+// both are set, SignedTxB64 wins. SignRequestB64 is the sign request the
+// transaction answers; when set, the transaction must match it and its
+// signatures must verify.
 type DecodeSignedTxRequest struct {
-	SignedTxB64 string `json:"signedTxB64,omitempty"`
-	SignedTx    string `json:"signedTx,omitempty"`
+	SignedTxB64    string `json:"signedTxB64,omitempty"`
+	SignedTx       string `json:"signedTx,omitempty"`
+	SignRequestB64 string `json:"signRequestB64,omitempty"`
 }
 
 type SignedTxPreviewOutput struct {
@@ -234,7 +238,8 @@ type SignedTxPreviewOutput struct {
 // SignedTxPreview is the decoded summary shown before broadcasting. FeeKnown is
 // false when an input lacks its committed input amount, in which case FeeAtoms is
 // not meaningful. TxHex echoes the normalized hex so the broadcast call sends
-// exactly what was previewed.
+// exactly what was previewed. RequestChecked is set when the transaction was
+// checked against its sign request.
 type SignedTxPreview struct {
 	Txid              string                  `json:"txid"`
 	SizeBytes         int                     `json:"sizeBytes"`
@@ -242,64 +247,69 @@ type SignedTxPreview struct {
 	OutputsTotalAtoms int64                   `json:"outputsTotalAtoms"`
 	FeeAtoms          int64                   `json:"feeAtoms"`
 	FeeKnown          bool                    `json:"feeKnown"`
+	RequestChecked    bool                    `json:"requestChecked"`
 	Outputs           []SignedTxPreviewOutput `json:"outputs"`
 	TxHex             string                  `json:"txHex"`
 }
 
 type BroadcastSignedTxRequest struct {
-	SignedTxB64 string `json:"signedTxB64,omitempty"`
-	SignedTx    string `json:"signedTx,omitempty"`
+	SignedTxB64    string `json:"signedTxB64,omitempty"`
+	SignedTx       string `json:"signedTx,omitempty"`
+	SignRequestB64 string `json:"signRequestB64,omitempty"`
 }
 
 type BroadcastSignedTxResponse struct {
 	TxHash string `json:"txHash"`
 }
 
-// SignRequestExport carries the base64 CBOR SignRequest for an air-gapped hardware
-// wallet, plus the same amount/fee summary the Send preview shows.
+// SignRequestExport carries a sign request for an air-gapped hardware wallet:
+// the bytes of the .dcrtx file and the same request as UR codes, one part per
+// frame of an animated QR code.
 type SignRequestExport struct {
-	SignRequestB64      string `json:"signRequestB64"`
-	SignRequestUR       string `json:"signRequestUR"`
-	AccountFp           string `json:"accountFp,omitempty"`
-	InputsTotalAtoms    int64  `json:"inputsTotalAtoms"`
-	OutputsTotalAtoms   int64  `json:"outputsTotalAtoms"`
-	ChangeAtoms         int64  `json:"changeAtoms"`
-	FeeAtoms            int64  `json:"feeAtoms"`
-	TotalDebitedAtoms   int64  `json:"totalDebitedAtoms"`
-	EstimatedSignedSize uint32 `json:"estimatedSignedSize"`
+	SignRequestB64      string   `json:"signRequestB64"`
+	SignRequestParts    []string `json:"signRequestParts"`
+	AccountFp           string   `json:"accountFp,omitempty"`
+	InputsTotalAtoms    int64    `json:"inputsTotalAtoms"`
+	OutputsTotalAtoms   int64    `json:"outputsTotalAtoms"`
+	ChangeAtoms         int64    `json:"changeAtoms"`
+	FeeAtoms            int64    `json:"feeAtoms"`
+	TotalDebitedAtoms   int64    `json:"totalDebitedAtoms"`
+	EstimatedSignedSize uint32   `json:"estimatedSignedSize"`
 }
 
-// DeviceBalanceAccount is one account row of the device balance export: the
-// fingerprint sent to the device plus display metadata for the panel.
+// DeviceBalanceAccount is the balance export of one account: the text an
+// air-gapped device reads for its display, as file bytes and as a UR code.
+// The device matches it to its account by the fingerprint.
 type DeviceBalanceAccount struct {
-	Name   string  `json:"name"`
-	Number uint32  `json:"number"`
-	Fp     string  `json:"fp"`
-	Atoms  int64   `json:"atoms"`
-	Dcr    float64 `json:"dcr"`
+	Name       string  `json:"name"`
+	Number     uint32  `json:"number"`
+	Fp         string  `json:"fp"`
+	Atoms      int64   `json:"atoms"`
+	Dcr        float64 `json:"dcr"`
+	BalanceB64 string  `json:"balanceB64"`
+	BalanceUR  string  `json:"balanceUR"`
 }
 
-// DeviceBalanceExport carries the CBOR BalanceUpdate an air-gapped device
-// imports for its display (a balance.dcr file on microSD, or a UR QR):
-// per-account balances keyed by account fingerprint plus the DCR/USD rate.
-// RateUsd is 0 when no rate was available (fiat omitted on the device).
+// DeviceBalanceExport carries the balance exports of every account. RateUsd
+// is 0 when no rate was available (the device then shows no fiat value).
 type DeviceBalanceExport struct {
-	BalanceB64 string                 `json:"balanceB64"`
-	BalanceUR  string                 `json:"balanceUR"`
-	Accounts   []DeviceBalanceAccount `json:"accounts"`
-	RateUsd    float64                `json:"rateUsd"`
-	AsOf       int64                  `json:"asOf"`
-	FileName   string                 `json:"fileName"`
+	Accounts []DeviceBalanceAccount `json:"accounts"`
+	RateUsd  float64                `json:"rateUsd"`
+	AsOf     int64                  `json:"asOf"`
+	FileName string                 `json:"fileName"`
 }
 
-// AccountExportEntry is one account from a device account-export file
-// (accounts.dcr), parse-validated, with the fingerprint computed for display
-// cross-checks against the device.
+// AccountExportEntry is one account a device exported for pairing, checked,
+// with its fingerprint for comparison with the one the device shows.
 type AccountExportEntry struct {
 	Account uint32 `json:"account"`
 	Dpub    string `json:"dpub"`
 	Name    string `json:"name"`
 	Fp      string `json:"fp"`
+	// PassphraseActive is set when the device exported the account of a
+	// passphrase wallet; Device names the exporter.
+	PassphraseActive bool   `json:"passphraseActive,omitempty"`
+	Device           string `json:"device,omitempty"`
 	// AlreadyImported marks the benign duplicate (same xpub AND same index as
 	// an existing account): the UI skips it silently.
 	AlreadyImported bool `json:"alreadyImported,omitempty"`
@@ -309,7 +319,9 @@ type AccountExportEntry struct {
 }
 
 type ParseAccountExportRequest struct {
-	FileB64 string `json:"fileB64"`
+	FileB64 string `json:"fileB64,omitempty"`
+	// Text is a pasted or scanned UR:DCR-ACCOUNT code, or an account key.
+	Text string `json:"text,omitempty"`
 	// NewWallet skips the conflict annotation against the currently open
 	// wallet: the create-watch-only wizard imports into a wallet that does
 	// not exist yet, so the current wallet's accounts are irrelevant.

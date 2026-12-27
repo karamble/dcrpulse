@@ -16,34 +16,18 @@ import (
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/v3"
-	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/hdkeychain/v3"
+	"github.com/karamble/dcrairgap"
 )
 
-// The device exports account dpubs to the microSD card as a CBOR AccountExport
-// file (accounts.dcr), so a companion without a camera can import watch-only
-// accounts without typing keys:
-//
-//	AccountExport   = array[2]{format_version=1, accounts []ExportedAccount}
-//	ExportedAccount = array[3]{account u32 (BIP44 index), dpub tstr, name tstr}
-//
-// The account index is authoritative from the device - offline signing derives
-// against it. The name is a suggestion. Decoders accept arrays longer than
-// declared and ignore the extra fields (append-only evolution).
+// accountExportMaxName is the longest account name taken from an export.
+const accountExportMaxName = 50
 
-const (
-	accountExportFormatVersion = 1
-	accountExportMaxBytes      = 1 << 16
-	accountExportMaxEntries    = 64
-)
-
-// ParseAccountExport decodes and validates a device account-export file. Every
-// dpub must parse as an extended public key for the wallet's network; the
-// returned fingerprint is computed here (first 4 bytes of dcrutil.Hash160 of
-// the dpub's own compressed pubkey) for display cross-checks against the
-// device. Parse-only: nothing is imported.
+// ParseAccountExport reads what the device exports for pairing: a .dcracct
+// file, a scanned UR:DCR-ACCOUNT code or a bare account key. Every key must
+// be an account key of the wallet's network. Parse-only: nothing is imported.
 func ParseAccountExport(ctx context.Context, data []byte) ([]types.AccountExportEntry, error) {
-	params, err := hdChainParams(ctx)
+	params, err := chainParams(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -51,77 +35,30 @@ func ParseAccountExport(ctx context.Context, data []byte) ([]types.AccountExport
 }
 
 func parseAccountExport(data []byte, params *chaincfg.Params) ([]types.AccountExportEntry, error) {
-	if len(data) > accountExportMaxBytes {
-		return nil, fmt.Errorf("file too large for an account export")
-	}
-
-	r := &cborReader{buf: data}
-	top, err := r.arrayHead()
+	accounts, err := dcrairgap.ParseAccounts(data)
 	if err != nil {
-		return nil, fmt.Errorf("not an account export file: %v", err)
+		return nil, err
 	}
-	if top < 2 {
-		return nil, fmt.Errorf("not an account export file: too few fields")
-	}
-	ver, err := r.uint()
-	if err != nil {
-		return nil, fmt.Errorf("not an account export file: %v", err)
-	}
-	if ver != accountExportFormatVersion {
-		return nil, fmt.Errorf("unsupported account export version %d", ver)
-	}
-	count, err := r.arrayHead()
-	if err != nil {
-		return nil, fmt.Errorf("malformed account list: %v", err)
-	}
-	if count > accountExportMaxEntries {
-		return nil, fmt.Errorf("too many accounts in the export (%d)", count)
-	}
-
-	entries := make([]types.AccountExportEntry, 0, count)
-	seen := make(map[uint32]bool, count)
-	for i := 0; i < count; i++ {
-		fields, err := r.arrayHead()
-		if err != nil || fields < 3 {
-			return nil, fmt.Errorf("malformed account entry %d", i)
-		}
-		acct, err := r.uint()
+	entries := make([]types.AccountExportEntry, 0, len(accounts))
+	for _, a := range accounts {
+		exported, err := dcrairgap.Params(a.Network)
 		if err != nil {
-			return nil, fmt.Errorf("entry %d: bad account index: %v", i, err)
+			return nil, err
 		}
-		if acct >= 1<<31 {
-			return nil, fmt.Errorf("entry %d: account index %d out of BIP44 range", i, acct)
+		if exported.Net != params.Net {
+			return nil, fmt.Errorf("the export is for %s, this wallet runs on %s", a.Network, params.Name)
 		}
-		dpub, err := r.text(200)
-		if err != nil {
-			return nil, fmt.Errorf("entry %d: bad dpub: %v", i, err)
-		}
-		name, err := r.text(200)
-		if err != nil {
-			return nil, fmt.Errorf("entry %d: bad name: %v", i, err)
-		}
-		for f := 3; f < fields; f++ {
-			if err := r.skip(); err != nil {
-				return nil, fmt.Errorf("entry %d: %v", i, err)
-			}
-		}
-		if seen[uint32(acct)] {
-			return nil, fmt.Errorf("account index %d appears twice in the export", acct)
-		}
-		seen[uint32(acct)] = true
-
-		key, err := parseAccountXpub(dpub, params)
-		if err != nil {
-			return nil, fmt.Errorf("entry %d (account %d): %v", i, acct, err)
-		}
-		if len(name) > 50 {
-			name = strings.ToValidUTF8(name[:50], "")
+		name := a.Name
+		if len(name) > accountExportMaxName {
+			name = strings.ToValidUTF8(name[:accountExportMaxName], "")
 		}
 		entries = append(entries, types.AccountExportEntry{
-			Account: uint32(acct),
-			Dpub:    dpub,
-			Name:    name,
-			Fp:      hex.EncodeToString(dcrutil.Hash160(key.SerializedPubKey())[:4]),
+			Account:          a.Index,
+			Dpub:             a.XPub,
+			Name:             name,
+			Fp:               hex.EncodeToString(a.Fingerprint[:]),
+			PassphraseActive: a.PassphraseActive,
+			Device:           a.Device,
 		})
 	}
 	return entries, nil
@@ -156,7 +93,7 @@ func CheckAccountXpub(ctx context.Context, s string) error {
 // same extended public key. Keys are compared by their serialized pubkey, not
 // the base58 string, so differing metadata cannot mask a duplicate.
 func XpubAlreadyImported(ctx context.Context, dpub string) (string, bool, error) {
-	params, err := hdChainParams(ctx)
+	params, err := chainParams(ctx)
 	if err != nil {
 		return "", false, err
 	}
@@ -201,7 +138,7 @@ func XpubAlreadyImported(ctx context.Context, dpub string) (string, bool, error)
 // suggestion. Best-effort: if the wallet is unreachable the entries stay
 // unannotated and the import-time guards decide.
 func AnnotateAccountExportConflicts(ctx context.Context, entries []types.AccountExportEntry) {
-	params, err := hdChainParams(ctx)
+	params, err := chainParams(ctx)
 	if err != nil || rpc.WalletGrpcClient == nil {
 		return
 	}

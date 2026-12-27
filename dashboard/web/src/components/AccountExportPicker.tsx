@@ -4,14 +4,14 @@
 
 import { useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, FolderOpen, Loader2 } from 'lucide-react';
-import { AccountExportEntry, parseAccountExport } from '../services/api';
+import { AccountExportEntry, AccountExportInput, parseAccountExport } from '../services/api';
 import { KeyEnds } from './AddressGroups';
 import { apiError } from '../utils/apiError';
 import { blobToB64 } from '../utils/base64';
 
-// AccountExportPicker loads a device account-export file (accounts.dcr from a
-// Foundation Passport's SD card) and lets the user pick which accounts to
-// import. Entries the server annotated as alreadyImported (same xpub AND same
+// AccountExportPicker reads what a Foundation Passport Prime exports for
+// pairing (a .dcracct file or its UR:DCR-ACCOUNT code) and lets the user pick
+// which accounts to import. Entries the server annotated as alreadyImported (same xpub AND same
 // index) are shown checked-off and skipped silently; entries with a conflict
 // (same key under a different index, or index taken by a different key) are
 // blocked with the reason - that combination means the export and the wallet
@@ -37,6 +37,7 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
   const [names, setNames] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [code, setCode] = useState('');
 
   const emit = (
     es: AccountExportEntry[] | null,
@@ -57,13 +58,13 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
     );
   };
 
-  const onFile = async (file: File) => {
+  const load = async (input: () => Promise<AccountExportInput>) => {
     setLoading(true);
     setError('');
     try {
-      const parsed = await parseAccountExport(await blobToB64(file), !!newWallet);
+      const parsed = await parseAccountExport(await input(), !!newWallet);
       if (parsed.length === 0) {
-        throw new Error('The file contains no accounts');
+        throw new Error('The export contains no accounts');
       }
       const chk: Record<number, boolean> = {};
       const nms: Record<number, string> = {};
@@ -76,7 +77,7 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
       setNames(nms);
       emit(parsed, chk, nms);
     } catch (err: any) {
-      setError(apiError(err, 'Could not read the file'));
+      setError(apiError(err, 'Could not read the export'));
       setEntries(null);
       emit(null, {}, {});
     } finally {
@@ -102,11 +103,11 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
       <input
         ref={fileRef}
         type="file"
-        accept=".dcr,application/octet-stream"
+        accept=".dcracct,application/json"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) onFile(f);
+          if (f) load(async () => ({ fileB64: await blobToB64(f) }));
         }}
       />
       <button
@@ -116,12 +117,31 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
         className="px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition inline-flex items-center gap-2 text-sm disabled:opacity-50"
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-        Import from file (accounts.dcr)
+        Import from file (.dcracct)
       </button>
       <p className="text-xs text-muted-foreground">
-        On the device: Accounts, then "Write to SD card" (one account) or "Export all to SD card",
-        then load the accounts.dcr file from the card here.
+        On the device open the Decred app and choose "Pair Koban". Save the account file to the
+        Airlock and load it here, or enter the code it shows as QR.
       </p>
+      <div className="flex items-start gap-2">
+        <input
+          type="text"
+          value={code}
+          disabled={disabled || loading}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="UR:DCR-ACCOUNT/…"
+          aria-label="Pairing code"
+          className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-muted/10 border border-border/50 text-sm font-mono focus:border-primary/50 focus:outline-none"
+        />
+        <button
+          type="button"
+          disabled={disabled || loading || !code.trim()}
+          onClick={() => load(async () => ({ text: code.trim() }))}
+          className="px-4 py-2 rounded-lg border border-border/50 hover:border-primary/50 hover:bg-muted/10 transition text-sm disabled:opacity-50"
+        >
+          Read code
+        </button>
+      </div>
 
       {error && (
         <div className="flex items-start gap-2 text-sm text-destructive">
@@ -172,6 +192,11 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
                     <span className="text-xs text-muted-foreground font-mono">
                       m/44'/42'/{e.account}' · fp {e.fp}
                     </span>
+                    {e.passphraseActive && (
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-warning/10 border border-warning/30 text-warning">
+                        Passphrase wallet
+                      </span>
+                    )}
                   </div>
                   <KeyEnds value={e.dpub} className="text-xs text-muted-foreground" />
                   {e.alreadyImported && (
@@ -184,6 +209,11 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
               </div>
             </div>
           ))}
+          <p className="text-xs text-muted-foreground">
+            Compare the fingerprint with the one the device shows. These keys belong to the Decred
+            app of the Passport: they are recovered through the Passport and its app, not by typing
+            the backup words into another Decred wallet.
+          </p>
         </div>
       )}
     </div>
