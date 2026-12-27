@@ -614,6 +614,13 @@ export const verifyMessage = async (address: string, message: string, signature:
   return response.data.valid;
 };
 
+// scanQrFrame sends one camera frame (JPEG, base64) and returns the text of
+// the QR code on it, or '' when none could be read.
+export const scanQrFrame = async (imageB64: string): Promise<string> => {
+  const response = await api.post<{ text: string }>('/wallet/airgap/scan-frame', { imageB64 });
+  return response.data.text || '';
+};
+
 // AirgapMessageRequest is a request for an air-gapped hardware wallet to sign
 // a message, as .dcrmsg file bytes and as UR codes.
 export interface AirgapMessageRequest {

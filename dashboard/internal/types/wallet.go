@@ -277,6 +277,16 @@ type SignRequestExport struct {
 	EstimatedSignedSize uint32   `json:"estimatedSignedSize"`
 }
 
+// ScanFrameRequest carries one camera frame (JPEG or PNG, base64) to read a
+// QR code from; ScanFrameResponse holds its text, empty when none was read.
+type ScanFrameRequest struct {
+	ImageB64 string `json:"imageB64"`
+}
+
+type ScanFrameResponse struct {
+	Text string `json:"text"`
+}
+
 // AirgapMessageRequestInput asks for a message signing request for an
 // air-gapped device.
 type AirgapMessageRequestInput struct {

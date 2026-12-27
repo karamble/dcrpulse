@@ -9,6 +9,12 @@ import { parseAccountExport } from '../services/api';
 
 vi.mock('../services/api', () => ({ parseAccountExport: vi.fn() }));
 
+vi.mock('./airgap/QrScanner', () => ({
+  QrScanner: ({ onResult, label = 'Scan with the camera' }: { onResult: (text: string) => void; label?: string }) => (
+    <button onClick={() => onResult('UR:DCR-ACCOUNT/SCANNED')}>{label}</button>
+  ),
+}));
+
 const entry = { account: 2, name: 'Savings', dpub: 'dpub' + 'a'.repeat(100), fp: '6ebc8332' };
 
 describe('AccountExportPicker', () => {
@@ -42,6 +48,14 @@ describe('AccountExportPicker', () => {
 
     await waitFor(() => expect(parseAccountExport).toHaveBeenCalledWith({ fileB64: 'e30=' }, false));
     expect(await screen.findByText('Passphrase wallet')).toBeTruthy();
+  });
+
+  it('sends a scanned pairing code as text', async () => {
+    vi.mocked(parseAccountExport).mockResolvedValue([entry]);
+    render(<AccountExportPicker onSelectionChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan with the camera' }));
+    await waitFor(() => expect(parseAccountExport).toHaveBeenCalledWith({ text: 'UR:DCR-ACCOUNT/SCANNED' }, false));
+    expect(await screen.findByText(/fp 6ebc8332/)).toBeTruthy();
   });
 
   it('shows why an export was refused and selects nothing', async () => {

@@ -17,6 +17,12 @@ vi.mock('../../services/api', async (original) => ({
   broadcastSignedTransaction: vi.fn(),
 }));
 
+vi.mock('../airgap/QrScanner', () => ({
+  QrScanner: ({ onResult, label = 'Scan with the camera' }: { onResult: (text: string) => void; label?: string }) => (
+    <button onClick={() => onResult('UR:DCR-SIGNED-TX/1-2/SC UR:DCR-SIGNED-TX/2-2/AN')}>{label}</button>
+  ),
+}));
+
 beforeEach(() => {
   vi.mocked(api.getAccounts).mockReset().mockResolvedValue([]);
   vi.mocked(api.buildSignRequest).mockReset();
@@ -211,6 +217,17 @@ describe('signed transaction and its sign request', () => {
     expect(screen.queryByLabelText('Check it against the request built above')).toBeNull();
     await importSigned();
     expect(api.decodeSignedTransaction).toHaveBeenCalledWith({ signedTx: 'UR:DCR-SIGNED-TX/1-2/XX UR:DCR-SIGNED-TX/2-2/YY' });
+  });
+
+  it('decodes scanned codes at once, with the request built here', async () => {
+    vi.mocked(api.decodeSignedTransaction).mockResolvedValue({ ...preview, requestChecked: true });
+    await buildRequest();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan the signed transaction with the camera' }));
+    await screen.findByText('cc'.repeat(32));
+    expect(api.decodeSignedTransaction).toHaveBeenCalledWith({
+      signedTx: 'UR:DCR-SIGNED-TX/1-2/SC UR:DCR-SIGNED-TX/2-2/AN',
+      signRequestB64: 'UkVRVUVTVA==',
+    });
   });
 
   it('forgets the request once the form changes', async () => {

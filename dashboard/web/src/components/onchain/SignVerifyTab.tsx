@@ -20,6 +20,7 @@ import { apiError } from '../../utils/apiError';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
 import { AnimatedQr } from '../airgap/AnimatedQr';
+import { QrScanner } from '../airgap/QrScanner';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
 import { CopyButton } from '../common/CopyButton';
@@ -263,7 +264,7 @@ const SignWithDevice = () => {
             <AnimatedQr parts={request.requestParts} caption="…or scan this with your Passport" />
             <p className="text-xs text-muted-foreground">
               Compare address and message on the device before signing, then bring back the signed
-              file or enter the code it shows.
+              file, or scan or enter the code it shows.
             </p>
             <input
               ref={fileRef}
@@ -302,6 +303,11 @@ const SignWithDevice = () => {
                 Read code
               </button>
             </div>
+            <QrScanner
+              label="Scan the signature with the camera"
+              disabled={busy}
+              onResult={(text) => void read(async () => ({ signatureText: text }))}
+            />
           </div>
         )}
         {error && <Alert tone="error">{error}</Alert>}

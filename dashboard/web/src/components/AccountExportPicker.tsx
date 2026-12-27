@@ -8,6 +8,7 @@ import { AccountExportEntry, AccountExportInput, parseAccountExport } from '../s
 import { KeyEnds } from './AddressGroups';
 import { apiError } from '../utils/apiError';
 import { blobToB64 } from '../utils/base64';
+import { QrScanner } from './airgap/QrScanner';
 
 // AccountExportPicker reads what a Foundation Passport Prime exports for
 // pairing (a .dcracct file or its UR:DCR-ACCOUNT code) and lets the user pick
@@ -121,7 +122,7 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
       </button>
       <p className="text-xs text-muted-foreground">
         On the device open the Decred app and choose "Pair Koban". Save the account file to the
-        Airlock and load it here, or enter the code it shows as QR.
+        Airlock and load it here, or scan or enter the code it shows as QR.
       </p>
       <div className="flex items-start gap-2">
         <input
@@ -142,6 +143,7 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
           Read code
         </button>
       </div>
+      <QrScanner disabled={disabled || loading} onResult={(text) => void load(async () => ({ text }))} />
 
       {error && (
         <div className="flex items-start gap-2 text-sm text-destructive">

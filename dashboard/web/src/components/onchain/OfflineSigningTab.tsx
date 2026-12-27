@@ -39,6 +39,7 @@ import { downloadBlob } from '../../utils/files';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
 import { AnimatedQr } from '../airgap/AnimatedQr';
+import { QrScanner } from '../airgap/QrScanner';
 
 // Above 1 DCR a fee is almost certainly a mistake; we soft-warn (non-blocking).
 const HIGH_FEE_ATOMS = 100_000_000;
@@ -382,17 +383,20 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
     if (f) takeFile(f);
   };
 
-  const onDecode = async () => {
+  // scanned is the text of codes read with the camera, decoded at once.
+  const onDecode = async (scanned?: string) => {
     setDecoding(true);
     setDecodeError(null);
     setPreview(null);
     setResult(null);
     try {
-      const input = file
-        ? { signedTxB64: await blobToB64(file) }
-        : pasteText.trim()
-          ? { signedTx: pasteText }
-          : null;
+      const input = scanned
+        ? { signedTx: scanned }
+        : file
+          ? { signedTxB64: await blobToB64(file) }
+          : pasteText.trim()
+            ? { signedTx: pasteText }
+            : null;
       if (!input) {
         setDecodeError('Choose a file or paste a signed transaction.');
         return;
@@ -525,6 +529,18 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
         />
       </div>
 
+      <div className="mt-3">
+        <QrScanner
+          label="Scan the signed transaction with the camera"
+          disabled={decoding}
+          onResult={(text) => {
+            setFile(null);
+            setPasteText(text);
+            void onDecode(text);
+          }}
+        />
+      </div>
+
       {signRequestB64 && (
         <label className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
           <input
@@ -544,7 +560,7 @@ const ImportSignedPanel = ({ signRequestB64 }: { signRequestB64: string | null }
       <div className="mt-3">
         <button
           type="button"
-          onClick={onDecode}
+          onClick={() => void onDecode()}
           disabled={decoding || (!file && !pasteText.trim())}
           className="px-4 py-2 rounded-lg border border-border text-sm transition inline-flex items-center gap-2 hover:bg-muted/20 disabled:opacity-50 disabled:cursor-not-allowed"
         >

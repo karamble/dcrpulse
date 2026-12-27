@@ -315,3 +315,24 @@ func AirgapMessageSignatureHandler(w http.ResponseWriter, r *http.Request) {
 		respondDaemonError(w, r, services.LogComponentDcrwallet, err)
 	}
 }
+
+// AirgapScanFrameHandler reads the QR code on one camera frame for the
+// browser's scanner, which has no decoder of its own. A frame without a
+// readable code answers with empty text.
+func AirgapScanFrameHandler(w http.ResponseWriter, r *http.Request) {
+	var req types.ScanFrameRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(req.ImageB64)
+	if err != nil {
+		http.Error(w, "invalid base64 image data", http.StatusBadRequest)
+		return
+	}
+	text, err := services.DecodeQRImage(data)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, types.ScanFrameResponse{Text: text})
+}

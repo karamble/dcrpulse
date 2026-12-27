@@ -21,6 +21,12 @@ vi.mock('../../services/api', () => ({
   verifyMessage: vi.fn(),
 }));
 vi.mock('../../hooks/useWalletReady', () => ({ useWalletReady: vi.fn() }));
+vi.mock('../airgap/QrScanner', () => ({
+  QrScanner: ({ onResult, label = 'Scan with the camera' }: { onResult: (text: string) => void; label?: string }) => (
+    <button onClick={() => onResult('UR:DCR-SIGNATURE/SCANNED')}>{label}</button>
+  ),
+}));
+
 vi.mock('../wallet/PassphraseModal', () => ({
   PassphraseModal: ({ isOpen, onSubmit }: { isOpen: boolean; onSubmit: (p: string) => Promise<void> }) =>
     isOpen ? <button onClick={() => void onSubmit('hunter2')}>submit passphrase</button> : null,
@@ -133,6 +139,14 @@ describe('SignVerifyTab signing with the device', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read code' }));
     expect(await screen.findByText('c2lnbmF0dXJl')).toBeTruthy();
     expect(readAirgapMessageSignature).toHaveBeenCalledWith({ signatureText: 'UR:DCR-SIGNATURE/XX' }, 'DsOwn', ' hi \n');
+  });
+
+  it('reads a signature scanned with the camera', async () => {
+    vi.mocked(readAirgapMessageSignature).mockResolvedValue('c2lnbmF0dXJl');
+    await build();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan the signature with the camera' }));
+    expect(await screen.findByText('c2lnbmF0dXJl')).toBeTruthy();
+    expect(readAirgapMessageSignature).toHaveBeenCalledWith({ signatureText: 'UR:DCR-SIGNATURE/SCANNED' }, 'DsOwn', ' hi \n');
   });
 
   it('reads the signed file as base64', async () => {
