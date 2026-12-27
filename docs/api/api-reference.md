@@ -2,7 +2,7 @@
 
 API documentation for the Decred Pulse dashboard backend. Most endpoints use JSON for request and response bodies; fourteen upgrade to a WebSocket, and several serve or accept binary payloads (file embeds, downloads, backups, uploads). No `/api` route uses Server-Sent Events; the MCP server on its own port does, because the protocol calls for it (see [AI Agents (MCP)](../features/ai-agents-mcp.md)).
 
-This reference documents the routes that actually exist, grouped the same way they are registered in `dashboard/cmd/dcrpulse/main.go`. The Node and Wallet sections below are documented in detail, and each feature group that follows carries the endpoints worth calling out plus a pointer to the matching feature doc. Every one of the 393 registered routes is listed in [Complete Route Index](#complete-route-index) at the end.
+This reference documents the routes that actually exist, grouped the same way they are registered in `dashboard/cmd/dcrpulse/main.go`. The Node and Wallet sections below are documented in detail, and each feature group that follows carries the endpoints worth calling out plus a pointer to the matching feature doc. Every one of the 396 registered routes is listed in [Complete Route Index](#complete-route-index) at the end.
 
 ## Base URL
 
@@ -677,6 +677,14 @@ Beyond status and history, the wallet group exposes lifecycle, account, address,
 | `POST` | `/api/wallet/verify-message` | Check a base64 `signature` of `message` against `address`; returns `valid`. Needs no keys. |
 | `POST` | `/api/wallet/construct-transaction` | Build an unsigned send transaction |
 | `POST` | `/api/wallet/sign-publish-transaction` | Sign and broadcast a transaction |
+| `POST` | `/api/wallet/parse-account-export` | Read what an air-gapped hardware wallet exports for pairing: `fileB64` (a `.dcracct` file) or `text` (a `UR:DCR-ACCOUNT` code or an account key). Returns `entries` with `account`, `dpub`, `name`, `fp` (fingerprint), `passphraseActive`, `device`. Imports nothing. |
+| `POST` | `/api/wallet/build-sign-request` | Build an unsigned transaction as a sign request for the hardware wallet: `signRequestB64` (the `.dcrtx` file) and `signRequestParts` (UR codes, one per frame of an animated QR code). `400` with the reason for a transaction the device would refuse. |
+| `POST` | `/api/wallet/decode-signed-transaction` | Preview a signed transaction: `signedTxB64` (file) or `signedTx` (hex or scanned `UR:DCR-SIGNED-TX` parts). With `signRequestB64` the transaction must be the one that request asked for, with valid signatures (`requestChecked`), else `400`. |
+| `POST` | `/api/wallet/broadcast-signed-transaction` | Publish a signed transaction; takes the same fields and applies the same check when `signRequestB64` is sent. |
+| `GET` | `/api/wallet/device-balance` | Balance exports for the hardware wallet's display, one per account: `balanceB64` (`balance.dcr`) and `balanceUR`. |
+| `POST` | `/api/wallet/airgap/message-request` | Build a request for the hardware wallet to sign `message` with the key of `address`: `requestB64` (`message.dcrmsg`) and `requestParts`. |
+| `POST` | `/api/wallet/airgap/message-signature` | Read the device's answer (`signatureB64` file or `signatureText` code) and return the base64 `signature` once it verifies for `address` and `message`. |
+| `POST` | `/api/wallet/airgap/scan-frame` | Read the QR code on one camera frame (`imageB64`, JPEG or PNG up to 512 KiB); returns `text`, empty when none was read. Rate limited: 10 per second. |
 | `GET` | `/api/wallet/export` | Download wallet history as CSV. `?type=` selects `transactions` (the default), `tickets`, `votetime`, `balances`, or `dailybalances`. |
 | `GET`/`POST` | `/api/wallet/settings` | Read / save wallet dashboard settings |
 | `POST` | `/api/wallet/settings/change-passphrase` | Change the wallet passphrase |
@@ -1047,7 +1055,7 @@ Every route registered on the `/api` subrouter, in the groups above. The Notes
 column carries only what is not true of every route: `App password` for the
 routes behind `RequireAppPassword`, the allowance for a rate-limited route,
 `WebSocket` for a route that upgrades, and the payload shape for one that does
-not answer JSON. All 393 are subject to the same-origin check and, once the
+not answer JSON. All 396 are subject to the same-origin check and, once the
 gate is on, the session cookie.
 
 ### Node (3 routes)
@@ -1058,12 +1066,15 @@ gate is on, the session cookie.
 | `GET` | `/api/health` |  |
 | `GET` | `/api/node/sync/stream` | WebSocket |
 
-### Wallet (32 routes)
+### Wallet (35 routes)
 
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/wallet/account-extended-pubkey` |  |
 | `GET` | `/api/wallet/accounts` |  |
+| `POST` | `/api/wallet/airgap/message-request` |  |
+| `POST` | `/api/wallet/airgap/message-signature` |  |
+| `POST` | `/api/wallet/airgap/scan-frame` | Rate limit 10 per second |
 | `POST` | `/api/wallet/broadcast-signed-transaction` |  |
 | `POST` | `/api/wallet/build-sign-request` |  |
 | `GET` | `/api/wallet/claimable-account-names` |  |

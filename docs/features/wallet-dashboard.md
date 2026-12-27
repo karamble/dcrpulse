@@ -15,7 +15,7 @@ The Wallet Dashboard displays real-time information about your wallet's financia
 The Wallet area is organized as a hub with a left-hand sidebar. The **Overview** page (this document) is the landing view; the other sections each have their own dedicated guide:
 
 - **Overview** - balances, recent transactions, ticket summary, accounts (this page)
-- **On-Chain Transactions** - send, receive, full transaction history, export, and offline signing for watch-only wallets
+- **On-Chain Transactions** - send, receive, full transaction history, export, and offline signing with a hardware wallet for watch-only wallets
 - **Privacy** - see [Privacy Mixer](privacy-mixer.md)
 - **Staking** - see [Staking Guide](staking-guide.md)
 - **Governance** - see [Governance](governance.md)
@@ -364,7 +364,7 @@ const data = await getWalletTransactions(200);  // Total to fetch
 1. Import xpub for address monitoring
 2. For old, heavily used wallets run Address discovery with a larger one-shot gap
 3. Ticket info requires full RPC connection
-4. Cannot sign in-app; spend through the **Offline signing** tab with an external signer
+4. Cannot sign in-app; spend through the **Offline signing** tab with the Decred app of an air-gapped Foundation Passport Prime, by file or QR code
 
 ### For Transaction History
 1. Click transactions to view blockchain details
