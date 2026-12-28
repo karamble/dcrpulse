@@ -17,6 +17,7 @@ import (
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
+	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/hdkeychain/v3"
 	"github.com/decred/dcrd/wire"
 	"github.com/karamble/dcrairgap"
@@ -93,6 +94,14 @@ func addressBranch(va *pb.ValidateAddressResponse) uint32 {
 // (works for watch-only wallets): dcrwallet selects coins and derives change,
 // and every input is completed with its script, path and funding transaction.
 func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types.TxRecipient, sendAll bool) (*types.SignRequestExport, error) {
+	params, err := chainParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return buildSignRequest(ctx, params, sourceAccount, outputs, sendAll)
+}
+
+func buildSignRequest(ctx context.Context, params *chaincfg.Params, sourceAccount uint32, outputs []types.TxRecipient, sendAll bool) (*types.SignRequestExport, error) {
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC client not initialized")
 	}
@@ -103,6 +112,11 @@ func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types
 	var tx wire.MsgTx
 	if err := tx.Deserialize(bytes.NewReader(cResp.UnsignedTransaction)); err != nil {
 		return nil, fmt.Errorf("decode unsigned tx: %w", err)
+	}
+	// Told before any funding transaction is fetched, with what to do.
+	if n := len(tx.TxIn); n > dcrairgap.DeviceMaxInputs {
+		return nil, fmt.Errorf("%w: this amount takes %d coins of the account and the device signs at most %d in one transaction; send a smaller amount, or combine coins first with smaller sends to your own address",
+			ErrSignRequestRefused, n, dcrairgap.DeviceMaxInputs)
 	}
 
 	// The device derives keys by BIP44 account index (m/44'/coin'/account'/...).
@@ -126,6 +140,14 @@ func BuildSignRequest(ctx context.Context, sourceAccount uint32, outputs []types
 	} else {
 		wlltLog.Warnf("Sign request without account fingerprint: %v", err)
 	}
+
+	// Naming the network has the device refuse the request while it is
+	// switched to another one.
+	network, err := dcrairgap.WireNetworkOf(params)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSignRequestRefused, err)
+	}
+	req.Network = &network
 
 	for i := range tx.TxIn {
 		in := tx.TxIn[i]
