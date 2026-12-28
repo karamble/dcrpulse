@@ -980,7 +980,7 @@ const DeviceBalancePanel = () => {
               <HandOff
                 downloadLabel={`Download ${data.fileName}`}
                 onDownload={onDownload}
-                fileNote="Copy it to the Airlock folder of the Decred app, then restart the app. It reads the file when it starts."
+                fileNote={'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.'}
                 parts={[selected.balanceUR]}
               />
             </div>
