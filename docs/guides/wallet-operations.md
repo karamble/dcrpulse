@@ -686,6 +686,13 @@ the balance of one account with its value in USD, which the device shows on its
 home screen. Put it into the Airlock folder and open it on the device under
 **Airlock Files**, or let the device scan its QR code.
 
+The device and the dashboard each count receive addresses on their own, so
+their Receive screens can show different addresses of the same account. Both
+show the number of the address ("Address #N"), which is the way to compare
+them. The balance export also carries the number of the wallet's next receive
+address; a Decred app that reads it moves its Receive screen to that address,
+and the card shows which number that is.
+
 **Signing a message**: the **Sign & Verify** tab of a watch-only wallet builds a
 request for one of the wallet's addresses (`message.dcrmsg` or a QR code). The
 device shows address and message, signs, and returns `message-signed.dcrmsg` or
