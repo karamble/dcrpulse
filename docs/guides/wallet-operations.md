@@ -659,7 +659,9 @@ Where the device says "Koban", use the dashboard.
 
 1. **Build the transaction** - enter the account, the recipients and the
    amounts and build it. A transaction the device would refuse (a fee out of
-   proportion, a coin from a ticket) is refused here with the reason.
+   proportion, a coin from a ticket, more than 64 coins spent at once) is
+   refused here with the reason. The request names the wallet's network, so
+   the device refuses it while it is switched to the other network.
 2. **Sign on the device** - download `transaction.dcrtx`, copy it to the
    Airlock folder and open it under **Airlock Files**, or choose **Scan QR** on
    the device and scan the code on the page. A larger transaction is shown as
@@ -669,7 +671,10 @@ Where the device says "Koban", use the dashboard.
    drops the transaction, and the signed one is then not checked against it.
 3. **Import and broadcast** - drop in the device's `transaction-signed.dcrtx`
    file, scan the code it shows with the camera of this computer, or paste the
-   text of that code or the signed hex. A file or a scan is read at once. With
+   text of that code or the signed hex. A file or a scan is read at once. The
+   device shows a longer answer as an animated code that never repeats; hold
+   it in view until the page reaches 100%, a frame the camera misses does not
+   matter. With
    the transaction of step 1 still on the page, the dashboard confirms that
    this is exactly that transaction and that the signatures are valid.
    Otherwise it says that the transaction was not checked: compare the preview
@@ -678,8 +683,8 @@ Where the device says "Koban", use the dashboard.
 
 The same tab has an optional card, closed at first, that exports `balance.dcr`,
 the balance of one account with its value in USD, which the device shows on its
-home screen. Put it into the Airlock folder (the app reads it when it starts)
-or let the device scan its QR code.
+home screen. Put it into the Airlock folder and open it on the device under
+**Airlock Files**, or let the device scan its QR code.
 
 **Signing a message**: the **Sign & Verify** tab of a watch-only wallet builds a
 request for one of the wallet's addresses (`message.dcrmsg` or a QR code). The

@@ -732,6 +732,9 @@ func main() {
 	api.Handle("/wallet/airgap/scan-frame",
 		middleware.RateLimit("airgap-scan", 100*time.Millisecond, 10)(
 			http.HandlerFunc(handlers.AirgapScanFrameHandler))).Methods("POST")
+	api.Handle("/wallet/airgap/ur-progress",
+		middleware.RateLimit("airgap-ur", 100*time.Millisecond, 10)(
+			http.HandlerFunc(handlers.AirgapURProgressHandler))).Methods("POST")
 
 	// Shared wallets: multisig coordinated over Bison Relay.
 	api.HandleFunc("/msig/wallets", handlers.MsigWalletsHandler).Methods("GET")

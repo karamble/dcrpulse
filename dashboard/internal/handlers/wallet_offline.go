@@ -336,3 +336,19 @@ func AirgapScanFrameHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, types.ScanFrameResponse{Text: text})
 }
+
+// AirgapURProgressHandler tells how far the UR codes scanned so far get toward
+// one resource. The browser collects the frames of an animated code and asks
+// here when to stop; the import routes decode the frames themselves.
+func AirgapURProgressHandler(w http.ResponseWriter, r *http.Request) {
+	var req types.URProgressRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	fraction, complete, err := services.URProgress(req.Parts)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, types.URProgressResponse{Fraction: fraction, Complete: complete})
+}

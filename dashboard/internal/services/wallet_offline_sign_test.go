@@ -10,10 +10,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/decred/dcrd/chaincfg/chainhash"
+	"github.com/decred/dcrd/chaincfg/v3"
 	"github.com/decred/dcrd/dcrutil/v4"
 	"github.com/decred/dcrd/wire"
 	"google.golang.org/grpc"
@@ -215,7 +217,7 @@ func TestBuildSignRequestIsChangeRules(t *testing.T) {
 			rpc.DecodeMessageClient = &fakeDecodeClient{
 				decoded: &pb.DecodedTransaction{Outputs: decOuts},
 			}
-			res, err := BuildSignRequest(context.Background(), 0,
+			res, err := buildSignRequest(context.Background(), chaincfg.MainNetParams(), 0,
 				[]types.TxRecipient{{Address: tc.outAddrs[0][0], AmountAtoms: tc.outVals[0]}},
 				tc.sendAll)
 			if err != nil {
@@ -288,7 +290,7 @@ func TestBuildSignRequestRefusesWhatTheDeviceRefuses(t *testing.T) {
 		rpc.DecodeMessageClient = &fakeDecodeClient{
 			decoded: &pb.DecodedTransaction{Outputs: []*pb.DecodedTransaction_Output{{Value: outValue, Addresses: []string{"DsExt"}}}},
 		}
-		_, err = BuildSignRequest(context.Background(), 0, []types.TxRecipient{{Address: "DsExt", AmountAtoms: outValue}}, false)
+		_, err = buildSignRequest(context.Background(), chaincfg.MainNetParams(), 0, []types.TxRecipient{{Address: "DsExt", AmountAtoms: outValue}}, false)
 		return err
 	}
 	if err := build(wire.TxTreeRegular, 99_990_000); err != nil {
@@ -299,6 +301,68 @@ func TestBuildSignRequestRefusesWhatTheDeviceRefuses(t *testing.T) {
 	}
 	if err := build(wire.TxTreeRegular, 90_000_000); !errors.Is(err, ErrSignRequestRefused) {
 		t.Fatalf("10%% fee: %v", err)
+	}
+}
+
+// The request names the wallet's network, and a transaction of more coins
+// than the device signs is refused before anything is fetched for it.
+func TestBuildSignRequestNamesNetworkAndLimitsCoins(t *testing.T) {
+	origW, origD := rpc.WalletGrpcClient, rpc.DecodeMessageClient
+	t.Cleanup(func() {
+		rpc.WalletGrpcClient = origW
+		rpc.DecodeMessageClient = origD
+	})
+	funding, prevTx := offlineFunding(t, 100_000_000)
+	prevHash := funding.TxHash()
+	build := func(params *chaincfg.Params, coins int) (*types.SignRequestExport, error) {
+		tx := wire.NewMsgTx()
+		for range coins {
+			tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&prevHash, 0, wire.TxTreeRegular), 100_000_000, nil))
+		}
+		tx.AddTxOut(wire.NewTxOut(99_990_000, []byte{0x76, 0xa9, 0x01}))
+		raw, err := tx.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rpc.WalletGrpcClient = &fakeOfflineWallet{
+			cResp:  &pb.ConstructTransactionResponse{UnsignedTransaction: raw, ChangeIndex: -1},
+			prevTx: prevTx,
+			validate: map[string]*pb.ValidateAddressResponse{
+				"DsIn0": {IsValid: true, IsMine: true, AccountNumber: 0, Index: 1},
+			},
+		}
+		rpc.DecodeMessageClient = &fakeDecodeClient{
+			decoded: &pb.DecodedTransaction{Outputs: []*pb.DecodedTransaction_Output{{Value: 99_990_000, Addresses: []string{"DsExt"}}}},
+		}
+		return buildSignRequest(context.Background(), params, 0, []types.TxRecipient{{Address: "DsExt", AmountAtoms: 99_990_000}}, false)
+	}
+	for want, params := range map[dcrairgap.WireNetwork]*chaincfg.Params{
+		dcrairgap.WireMainnet:  chaincfg.MainNetParams(),
+		dcrairgap.WireTestnet3: chaincfg.TestNet3Params(),
+	} {
+		res, err := build(params, 1)
+		if err != nil {
+			t.Fatalf("%s: %v", params.Name, err)
+		}
+		encoded, _ := base64.StdEncoding.DecodeString(res.SignRequestB64)
+		req, err := dcrairgap.DecodeSignRequest(encoded)
+		if err != nil || req.Network == nil || *req.Network != want {
+			t.Fatalf("%s: request names network %v (%v)", params.Name, req.Network, err)
+		}
+	}
+	if _, err := build(chaincfg.SimNetParams(), 1); !errors.Is(err, ErrSignRequestRefused) {
+		t.Fatalf("simnet: %v", err)
+	}
+
+	_, err := build(chaincfg.MainNetParams(), dcrairgap.DeviceMaxInputs+1)
+	if !errors.Is(err, ErrSignRequestRefused) || !strings.Contains(err.Error(), "takes 65 coins") {
+		t.Fatalf("65 coins: %v", err)
+	}
+	// 64 coins pass the count; this transaction is then refused for spending
+	// one coin 64 times.
+	_, err = build(chaincfg.MainNetParams(), dcrairgap.DeviceMaxInputs)
+	if !errors.Is(err, ErrSignRequestRefused) || strings.Contains(err.Error(), "coins of the account") {
+		t.Fatalf("64 coins: %v", err)
 	}
 }
 

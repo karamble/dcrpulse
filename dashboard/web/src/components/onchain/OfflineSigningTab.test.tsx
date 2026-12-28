@@ -314,7 +314,7 @@ describe('device balance', () => {
     expect(row.textContent).toMatch(/default.*fingerprint 6ebc8332/);
     expect(screen.getByText('fingerprint 6ebc8332')).toBeTruthy();
     expect(screen.getByText('$20.0000 / DCR')).toBeTruthy();
-    expect(screen.getByText(/then restart the app/)).toBeTruthy();
+    expect(screen.getByText(/choose "Airlock Files" and open it/)).toBeTruthy();
 
     fireEvent.click(radios[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Download balance.dcr' }));

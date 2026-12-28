@@ -621,6 +621,20 @@ export const scanQrFrame = async (imageB64: string): Promise<string> => {
   return response.data.text || '';
 };
 
+// UrProgress tells how far scanned UR codes get toward one resource, from 0
+// to 1, and whether they complete it.
+export interface UrProgress {
+  fraction: number;
+  complete: boolean;
+}
+
+// checkUrProgress asks the node whether the scanned frames of an animated
+// code suffice. It rejects frames that cannot belong to one code.
+export const checkUrProgress = async (parts: string[]): Promise<UrProgress> => {
+  const response = await api.post<UrProgress>('/wallet/airgap/ur-progress', { parts });
+  return response.data;
+};
+
 // AirgapMessageRequest is a request for an air-gapped hardware wallet to sign
 // a message, as .dcrmsg file bytes and as UR codes.
 export interface AirgapMessageRequest {

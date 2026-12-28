@@ -287,6 +287,17 @@ type ScanFrameResponse struct {
 	Text string `json:"text"`
 }
 
+// URProgressRequest carries the UR codes scanned so far for one resource;
+// URProgressResponse tells how far they get and whether they complete it.
+type URProgressRequest struct {
+	Parts []string `json:"parts"`
+}
+
+type URProgressResponse struct {
+	Fraction float64 `json:"fraction"`
+	Complete bool    `json:"complete"`
+}
+
 // AirgapMessageRequestInput asks for a message signing request for an
 // air-gapped device.
 type AirgapMessageRequestInput struct {
