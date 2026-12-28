@@ -58,6 +58,45 @@ func TestScanFrameRefusals(t *testing.T) {
 	}
 }
 
+func urProgress(t *testing.T, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	AirgapURProgressHandler(rec, httptest.NewRequest(http.MethodPost, "/api/wallet/airgap/ur-progress", strings.NewReader(body)))
+	return rec
+}
+
+func TestURProgressAnswersForScannedFrames(t *testing.T) {
+	stream, err := os.ReadFile(filepath.Join("testdata", "airgap", "net-signed-stream.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := strings.Fields(string(stream))
+	ask := func(parts []string) types.URProgressResponse {
+		body, _ := json.Marshal(types.URProgressRequest{Parts: parts})
+		rec := urProgress(t, string(body))
+		var got types.URProgressResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+		}
+		return got
+	}
+	if got := ask(frames[:1]); got.Complete || got.Fraction <= 0 || got.Fraction >= 1 {
+		t.Fatalf("one frame: %+v", got)
+	}
+	if got := ask(frames); !got.Complete || got.Fraction != 1 {
+		t.Fatalf("all frames: %+v", got)
+	}
+	for name, body := range map[string]string{
+		"no codes":      `{"parts":[]}`,
+		"not a UR code": `{"parts":["hello"]}`,
+		"not JSON":      `parts`,
+	} {
+		if rec := urProgress(t, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d %q", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestFileOrText(t *testing.T) {
 	file := base64.StdEncoding.EncodeToString([]byte{0x87, 0x03})
 	tests := []struct {

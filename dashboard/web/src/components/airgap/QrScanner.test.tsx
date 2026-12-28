@@ -5,9 +5,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QrScanner } from './QrScanner';
-import { scanQrFrame } from '../../services/api';
+import { checkUrProgress, scanQrFrame } from '../../services/api';
 
-vi.mock('../../services/api', () => ({ scanQrFrame: vi.fn() }));
+vi.mock('../../services/api', () => ({ scanQrFrame: vi.fn(), checkUrProgress: vi.fn() }));
 
 const stop = vi.fn();
 const getUserMedia = vi.fn();
@@ -29,6 +29,7 @@ beforeEach(() => {
   stop.mockReset();
   getUserMedia.mockReset().mockResolvedValue({ getTracks: () => [{ stop }] });
   vi.mocked(scanQrFrame).mockReset().mockResolvedValue('');
+  vi.mocked(checkUrProgress).mockReset().mockResolvedValue({ fraction: 0.3, complete: false });
   Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { configurable: true, get: () => 640 });
   Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { configurable: true, get: () => 480 });
   HTMLVideoElement.prototype.play = vi.fn().mockResolvedValue(undefined);
@@ -78,26 +79,83 @@ describe('QrScanner', () => {
     expect(screen.getByRole('button', { name: 'Scan with the camera' })).toBeTruthy();
   });
 
-  it('keeps scanning until every part of a series was seen', async () => {
+  it('keeps scanning a series until the node says its frames suffice', async () => {
     openCamera();
     const onResult = vi.fn();
     render(<QrScanner onResult={onResult} />);
     fireEvent.click(screen.getByRole('button', { name: 'Scan with the camera' }));
 
-    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/2-2/BBBB');
+    // The stream is past its plain parts: every frame is numbered above them.
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/445-2/MIXA');
     await round();
-    expect(screen.getByText(/Read 1 of 2 parts/)).toBeTruthy();
+    expect(checkUrProgress).toHaveBeenLastCalledWith(['UR:DCR-SIGNED-TX/445-2/MIXA']);
+    expect(screen.getByText(/Reading the animated code: 30%/)).toBeTruthy();
+
+    // No code in view, then the frame again: nothing new to ask about.
     vi.mocked(scanQrFrame).mockResolvedValue('');
     await round();
-    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/3-2/MIXED');
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/445-2/MIXA');
     await round();
+    expect(checkUrProgress).toHaveBeenCalledTimes(1);
     expect(onResult).not.toHaveBeenCalled();
     expect(stop).not.toHaveBeenCalled();
 
-    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/1-2/AAAA');
+    vi.mocked(checkUrProgress).mockResolvedValue({ fraction: 1, complete: true });
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/9-2/MIXB');
     await round();
-    expect(onResult).toHaveBeenCalledWith('UR:DCR-SIGNED-TX/1-2/AAAA UR:DCR-SIGNED-TX/2-2/BBBB');
+    expect(checkUrProgress).toHaveBeenLastCalledWith(['UR:DCR-SIGNED-TX/9-2/MIXB', 'UR:DCR-SIGNED-TX/445-2/MIXA']);
+    expect(onResult).toHaveBeenCalledWith('UR:DCR-SIGNED-TX/9-2/MIXB UR:DCR-SIGNED-TX/445-2/MIXA');
     expect(stop).toHaveBeenCalled();
+  });
+
+  it('does not ask the node about a code that is complete on its own', async () => {
+    openCamera();
+    const onResult = vi.fn();
+    render(<QrScanner onResult={onResult} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan with the camera' }));
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNATURE/CCCC');
+    await round();
+    expect(onResult).toHaveBeenCalledWith('UR:DCR-SIGNATURE/CCCC');
+    expect(checkUrProgress).not.toHaveBeenCalled();
+  });
+
+  it('starts over when the node refuses the frames', async () => {
+    openCamera();
+    const onResult = vi.fn();
+    render(<QrScanner onResult={onResult} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan with the camera' }));
+
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/4-2/AAAA');
+    await round();
+    expect(screen.getByText(/Reading the animated code: 30%/)).toBeTruthy();
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/5-2/BADA');
+    vi.mocked(checkUrProgress).mockRejectedValue({ response: { status: 400 } });
+    await round();
+    expect(screen.queryByText(/Reading the animated code/)).toBeNull();
+
+    vi.mocked(checkUrProgress).mockResolvedValue({ fraction: 1, complete: true });
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/6-2/GOOD');
+    await round();
+    expect(checkUrProgress).toHaveBeenLastCalledWith(['UR:DCR-SIGNED-TX/6-2/GOOD']);
+    expect(onResult).toHaveBeenCalledWith('UR:DCR-SIGNED-TX/6-2/GOOD');
+  });
+
+  it('asks again with the same frames when the node could not be reached', async () => {
+    openCamera();
+    const onResult = vi.fn();
+    render(<QrScanner onResult={onResult} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan with the camera' }));
+
+    vi.mocked(scanQrFrame).mockResolvedValue('UR:DCR-SIGNED-TX/5-2/AAAA');
+    vi.mocked(checkUrProgress).mockRejectedValue(new Error('network'));
+    await round();
+    expect(onResult).not.toHaveBeenCalled();
+
+    // The same frame stays in view; the question is put again and answered.
+    vi.mocked(checkUrProgress).mockResolvedValue({ fraction: 1, complete: true });
+    await round();
+    expect(checkUrProgress).toHaveBeenCalledTimes(2);
+    expect(onResult).toHaveBeenCalledWith('UR:DCR-SIGNED-TX/5-2/AAAA');
   });
 
   it('carries on after a frame the server refused', async () => {

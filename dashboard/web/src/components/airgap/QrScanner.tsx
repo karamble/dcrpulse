@@ -4,9 +4,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
-import { scanQrFrame } from '../../services/api';
+import { checkUrProgress, scanQrFrame } from '../../services/api';
 import { blobToB64 } from '../../utils/base64';
-import { addUrPart, isUrCode, urPartsHave, urPartsText, type UrCollection } from '../../utils/urParts';
+import { addUrPart, isUrCode, urIsSingle, urParts, urPartsText, type UrCollection } from '../../utils/urParts';
 import { Alert } from '../common/Alert';
 
 // Pause between two frames sent for reading.
@@ -54,11 +54,12 @@ interface ScannerViewProps {
 }
 
 // ScannerView shows the camera picture and reads UR codes from it until one
-// code, or every part of a series, was seen.
+// code, or enough frames of a series, were seen. The node says when the
+// frames of a series suffice.
 const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState<{ have: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [stalled, setStalled] = useState(false);
   const [foreign, setForeign] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,8 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let collected: UrCollection | null = null;
+    // unasked is set while the node has not answered for the latest frames.
+    let unasked = false;
     let failed = 0;
     const canvas = document.createElement('canvas');
 
@@ -86,12 +89,35 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
           setStalled(false);
           if (text) {
             setForeign(!isUrCode(text));
-            collected = addUrPart(collected, text);
-            if (collected) setProgress({ have: urPartsHave(collected), total: collected.total });
-            const done = urPartsText(collected);
-            if (done) {
-              onResultRef.current(done);
-              return;
+            const next = addUrPart(collected, text);
+            if (next !== collected) {
+              collected = next;
+              unasked = true;
+            }
+          }
+          if (urIsSingle(collected)) {
+            onResultRef.current(urPartsText(collected));
+            return;
+          }
+          if (collected && unasked) {
+            const asked = collected;
+            try {
+              const answer = await checkUrProgress(urParts(asked));
+              if (!alive) return;
+              unasked = false;
+              if (answer.complete) {
+                onResultRef.current(urPartsText(asked));
+                return;
+              }
+              setProgress(answer.fraction);
+            } catch (err) {
+              if (!alive) return;
+              // Frames the node refuses cannot become one code: start over.
+              // Anything else is asked again with the next frame.
+              if ((err as { response?: { status?: number } } | null)?.response?.status !== 400) throw err;
+              collected = null;
+              unasked = false;
+              setProgress(null);
             }
           }
         }
@@ -145,8 +171,8 @@ const ScannerView = ({ onResult, onClose }: ScannerViewProps) => {
 
   const status = !playing
     ? 'Opening the camera…'
-    : progress && progress.total > 1
-      ? `Read ${progress.have} of ${progress.total} parts. Keep the code in view.`
+    : progress !== null
+      ? `Reading the animated code: ${Math.floor(progress * 100)}%. Keep it in view.`
       : 'Hold the QR code of the device in front of the camera';
 
   return (
