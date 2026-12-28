@@ -16,7 +16,7 @@ import (
 func TestDeviceBalanceEntry(t *testing.T) {
 	fp := [4]byte{0x6e, 0xbc, 0x83, 0x32}
 	now := time.Now()
-	text, code, err := deviceBalanceEntry(dcrairgap.Mainnet, fp, 1234560000, 20.5, now)
+	text, code, err := deviceBalanceEntry(dcrairgap.Mainnet, fp, 1234560000, 7, 20.5, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +34,9 @@ func TestDeviceBalanceEntry(t *testing.T) {
 	if b.AsOf != now.UTC().Format(deviceBalanceTimeLayout) || !strings.HasSuffix(b.AsOf, " UTC") {
 		t.Fatalf("asof %q", b.AsOf)
 	}
+	if b.NextIndex == nil || *b.NextIndex != 7 {
+		t.Fatalf("next index reads back as %v", b.NextIndex)
+	}
 
 	urType, payload, err := ur.Decode(code)
 	if err != nil || urType != dcrairgap.URBalance || string(payload) != string(text) {
@@ -42,7 +45,7 @@ func TestDeviceBalanceEntry(t *testing.T) {
 }
 
 func TestDeviceBalanceEntryWithoutRate(t *testing.T) {
-	text, _, err := deviceBalanceEntry(dcrairgap.Testnet3, [4]byte{1, 2, 3, 4}, 0, 0, time.Now())
+	text, _, err := deviceBalanceEntry(dcrairgap.Testnet3, [4]byte{1, 2, 3, 4}, 0, 0, 0, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +55,23 @@ func TestDeviceBalanceEntryWithoutRate(t *testing.T) {
 	if !strings.Contains(string(text), "network=testnet3\n") || !strings.Contains(string(text), "dcr=0.00000000\n") {
 		t.Fatalf("unexpected text:\n%s", text)
 	}
+	// An account that has handed out no address yet starts at index 0.
+	if !strings.HasSuffix(string(text), "next_index=0\n") {
+		t.Fatalf("index 0 not written:\n%s", text)
+	}
+}
+
+func TestDeviceBalanceEntryRefusesAHardenedIndex(t *testing.T) {
+	if _, _, err := deviceBalanceEntry(dcrairgap.Mainnet, [4]byte{1, 2, 3, 4}, 1, 1<<31, 0, time.Now()); err == nil {
+		t.Fatal("a balance with a hardened address index was built")
+	}
+	if _, _, err := deviceBalanceEntry(dcrairgap.Mainnet, [4]byte{1, 2, 3, 4}, 1, 1<<31-1, 0, time.Now()); err != nil {
+		t.Fatalf("the largest index was refused: %v", err)
+	}
 }
 
 func TestDeviceBalanceEntryRefusesAnUnknownNetwork(t *testing.T) {
-	if _, _, err := deviceBalanceEntry("simnet", [4]byte{}, 1, 0, time.Now()); err == nil {
+	if _, _, err := deviceBalanceEntry("simnet", [4]byte{}, 1, 0, 0, time.Now()); err == nil {
 		t.Fatal("a balance for simnet was built")
 	}
 }

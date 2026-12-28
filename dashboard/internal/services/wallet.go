@@ -1680,6 +1680,21 @@ func GetNextAddress(ctx context.Context, account uint32) (string, error) {
 	return resp.Address, nil
 }
 
+// NextReceiveAddress hands out the next receive address of an account, with
+// its index on the account's external branch when the wallet reports one.
+func NextReceiveAddress(ctx context.Context, account uint32) (address string, index *uint32, err error) {
+	if address, err = GetNextAddress(ctx, account); err != nil {
+		return "", nil, err
+	}
+	// The index only labels the address; without it the address still stands.
+	va, verr := ValidateAddress(ctx, address)
+	if verr == nil && va.IsValid && va.IsMine && !va.IsScript && !va.IsInternal && va.AccountNumber == account {
+		idx := va.Index
+		index = &idx
+	}
+	return address, index, nil
+}
+
 func ValidateAddress(ctx context.Context, address string) (*pb.ValidateAddressResponse, error) {
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC client not initialized")

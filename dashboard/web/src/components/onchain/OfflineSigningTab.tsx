@@ -975,6 +975,12 @@ const DeviceBalancePanel = () => {
                   <span className="text-muted-foreground">As of</span>
                   <span>{new Date(data.asOf * 1000).toLocaleString()}</span>
                 </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Next receive address</span>
+                  <span className="text-right">
+                    #{selected.nextIndex}. A Decred app that reads it shows this address under Receive.
+                  </span>
+                </div>
               </div>
               {refresh}
               <HandOff

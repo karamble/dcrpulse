@@ -58,7 +58,10 @@ func deviceBalanceRate(ctx context.Context) float64 {
 
 // deviceBalanceEntry builds the export of one account. rate is USD per DCR,
 // 0 leaves the fiat value out.
-func deviceBalanceEntry(network string, fp [4]byte, atoms int64, rate float64, now time.Time) (text []byte, code string, err error) {
+//
+// nextIndex is the index of the next receive address the wallet hands out for
+// the account. A device app that reads it shows that address next.
+func deviceBalanceEntry(network string, fp [4]byte, atoms int64, nextIndex uint32, rate float64, now time.Time) (text []byte, code string, err error) {
 	b := dcrairgap.Balance{
 		Network:   network,
 		AccountFP: &fp,
@@ -67,6 +70,7 @@ func deviceBalanceEntry(network string, fp [4]byte, atoms int64, rate float64, n
 		Currency:  "USD",
 		Via:       deviceBalanceVia,
 		AsOf:      now.UTC().Format(deviceBalanceTimeLayout),
+		NextIndex: &nextIndex,
 	}
 	if text, err = b.Text(); err != nil {
 		return nil, "", err
@@ -116,7 +120,9 @@ func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error)
 			wlltLog.Warnf("Device balance skips account %q: %v", a.AccountName, ferr)
 			continue
 		}
-		text, code, berr := deviceBalanceEntry(network, fp, a.TotalBalance, rate, now)
+		// dcrwallet counts the external addresses it has handed out, which is
+		// the index of the one it hands out next.
+		text, code, berr := deviceBalanceEntry(network, fp, a.TotalBalance, a.ExternalKeyCount, rate, now)
 		if berr != nil {
 			return nil, fmt.Errorf("balance of account %q: %w", a.AccountName, berr)
 		}
@@ -126,6 +132,7 @@ func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error)
 			Fp:         hex.EncodeToString(fp[:]),
 			Atoms:      a.TotalBalance,
 			Dcr:        dcrutil.Amount(a.TotalBalance).ToCoin(),
+			NextIndex:  a.ExternalKeyCount,
 			BalanceB64: base64.StdEncoding.EncodeToString(text),
 			BalanceUR:  code,
 		})
