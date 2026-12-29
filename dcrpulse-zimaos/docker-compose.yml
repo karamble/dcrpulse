@@ -45,7 +45,7 @@ services:
           create_host_path: true
 
   dcrd:
-    image: ghcr.io/karamble/dcrpulse-dcrd:2.1.7@sha256:6e214f85157fa777f14d624ca34ccf1b91136893eefe8bb521a4c4f91e758ce9
+    image: ghcr.io/karamble/dcrpulse-dcrd:2.1.7@sha256:c3297c6c82a5fac73a27b79e644ee017e987351b88f544f0a1a25c97367d1ad6
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -89,7 +89,7 @@ services:
         condition: service_completed_successfully
 
   dcrwallet:
-    image: ghcr.io/karamble/dcrpulse-dcrwallet:2.1.7@sha256:5d2e6abaf492a54858fbc8427151eebcfcc1ff6196650ddc0f79476e86e36b84
+    image: ghcr.io/karamble/dcrpulse-dcrwallet:2.1.7@sha256:60bc5bdbf5ad21e4147e7f861757fae57bbb4188b12b6a394fb85653083147a4
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -131,7 +131,7 @@ services:
         condition: service_healthy
 
   dcrlnd:
-    image: ghcr.io/karamble/dcrpulse-dcrlnd:0.8.1@sha256:f314f0fd655792f0ba874658be1e7b6f6582b920fbc8cc4a64cf70da27fbd660
+    image: ghcr.io/karamble/dcrpulse-dcrlnd:0.8.1@sha256:1726501906710c58dbf06064bd2bc65f3d2ba2cef7229756f883ee5927103f63
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -172,7 +172,7 @@ services:
         condition: service_healthy
 
   brclientd:
-    image: ghcr.io/karamble/dcrpulse-brclientd:0.3.0@sha256:9d398fabdc0caafe84d010611598cb516f3cbebb0a43f8f9e1b19a3b4d3500c8
+    image: ghcr.io/karamble/dcrpulse-brclientd:0.3.1@sha256:7b2d9f7b37f583c97e9817c5e320e86f39a8b9846831b2ec31813f161933fb05
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -213,7 +213,7 @@ services:
         condition: service_started
 
   dcrdex:
-    image: ghcr.io/karamble/dcrpulse-dcrdex:1.0.6@sha256:52956f3039c575d4e50815440264293a12780b4800a8b0b3f7bfc967496cf997
+    image: ghcr.io/karamble/dcrpulse-dcrdex:1.0.6@sha256:f63a80dcb163c8b5c9b7f30aad92cc1f094155c539b9e138cad424b75bce028e
     hostname: dcrdex
     user: "1000:1000"
     restart: unless-stopped
@@ -256,7 +256,7 @@ services:
         condition: service_started
 
   dashboard:
-    image: ghcr.io/karamble/dcrpulse-dashboard:2.0.1@sha256:72ee79a811bf2ce0403d850d05b5805d772bd377c750c88d3e05a45c831f5cf1
+    image: ghcr.io/karamble/dcrpulse-dashboard:2.0.2@sha256:21da4aadf5b4b1a91f9db338877487d2a92b462ca974b02f8d936a24046bf83c
     user: "1000:1000"
     restart: unless-stopped
     networks:
@@ -364,7 +364,7 @@ services:
         condition: service_started
 
   tor:
-    image: ghcr.io/karamble/dcrpulse-tor:0.4.9.11@sha256:7210ebbb8ce85db9dc2d2e0e489a66dc17760994148fa6fca8ec8ce161c3ce09
+    image: ghcr.io/karamble/dcrpulse-tor:0.4.9.11@sha256:04d8599e6568bd589e9a1b5db6edd219688322afb8af75f3becdfd21692827b8
     user: "1000:1000"
     restart: unless-stopped
     networks:
