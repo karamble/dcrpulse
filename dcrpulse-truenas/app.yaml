@@ -3,20 +3,20 @@ capabilities: []
 categories:
 - financial
 changelog_url: https://github.com/karamble/dcrpulse/releases
-date_added: '2026-06-14'
+date_added: '2026-12-29'
 description: A self-hosted dashboard for the full Decred stack - node, wallet, Lightning,
   DCRDEX, Bison Relay and a block explorer.
 home: https://github.com/karamble/dcrpulse
 host_mounts: []
-icon: https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/icon.png
+icon: https://media.sys.truenas.net/apps/dcrpulse/icons/icon.png
 keywords:
 - decred
 - cryptocurrency
 - blockchain
 - wallet
 - lightning
-lib_version: 2.3.24
-lib_version_hash: e7d267a3d06a268abd65e89f72f8b1d71bf4e958056a96bf69de145786bbdf06
+lib_version: 2.4.0
+lib_version_hash: 8a278167a17213e1cbb4bcd9f9fffc4b976af0bdb1d6fc796ead0324a4484a40
 maintainers:
 - email: dev@truenas.com
   name: truenas
@@ -60,15 +60,15 @@ run_as_context:
   uid: 1000
   user_name: Host user is [unknown (1000)]
 screenshots:
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-1.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-2.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-3.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-4.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-5.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot1.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot2.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot3.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot4.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot5.png
 sources:
 - https://apps.truenas.com/catalog/dcrpulse_community/
 - https://github.com/karamble/dcrpulse
 - https://decred.org
 title: Decred Pulse
 train: community
-version: 1.0.0
+version: 1.0.2

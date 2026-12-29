@@ -40,7 +40,7 @@ dcrpulse-truenas/
 ```
 
 `templates/library/` (the rendering library) is not vendored here: the catalog's
-`ci.py` copies the library version named by `lib_version` in `app.yaml` (`2.3.24`)
+`ci.py` copies the library version named by `lib_version` in `app.yaml` (`2.4.0`)
 and keeps `lib_version_hash` and `item.yaml` current.
 
 ## Images
@@ -49,22 +49,22 @@ and keeps `lib_version_hash` and `item.yaml` current.
 dashboard is the main image under the key `image`: the catalog's update bot takes
 `app_version` from that key. The other images are `<service>_image`. Each daemon image
 carries the upstream version it runs (dcrd and dcrwallet `2.1.7`, dcrlnd `0.8.1`,
-dcrdex `1.0.6`, brclientd `0.3.0`, tor `0.4.9.11`) and the dashboard the Decred Pulse
+dcrdex `1.0.6`, brclientd `0.3.1`, tor `0.4.9.11`) and the dashboard the Decred Pulse
 version.
 
 ## Configuration
 
 The TrueNAS UI exposes:
 
-- **RPC username / password** - shared by `dcrd`, `dcrwallet` and `dcrdex`. Change the
-  password before exposing the node.
+- The RPC credentials are not asked for: the template uses the user name `decred` and
+  generates a separate password for `dcrd`, `dcrwallet` and `dcrdex`. They are used
+  between the containers only.
 - **Transaction index** (`--txindex`) - on by default, required for the block explorer.
 - **Allowed hosts**, a list of extra host names for the dashboard (`DASHBOARD_ALLOWED_HOSTS`), for opening it under a
   DNS name such as `truenas.lan`; IP addresses and `.local` names work without it.
 - **Additional environment variables** for the dashboard, as in other catalog apps.
-- **Web UI port** (default `30693`) and **dcrd P2P port** (default `9108`, Decred's
-  standard peer port).
-- **Agents MCP port** (default `30694`) and **Bison Relay MCP bridge port** (default `30696`).
+- **Web UI port** (default `30726`) and **dcrd P2P port** (default `30728`).
+- **Agents MCP port** (default `30729`) and **Bison Relay MCP bridge port** (default `30730`).
   Neither is published by default: set the port to published in the app's form and
   switch MCP on in the dashboard.
 - Each of the four services listens inside its container on the port set in the form,
