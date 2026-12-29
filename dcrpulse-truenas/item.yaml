@@ -1,12 +1,12 @@
 categories:
 - financial
-icon_url: https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/icon.png
+icon_url: https://media.sys.truenas.net/apps/dcrpulse/icons/icon.png
 screenshots:
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-1.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-2.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-3.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-4.png
-- https://cdn.jsdelivr.net/gh/karamble/dcrpulse@master/store-assets/screenshot-5.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot1.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot2.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot3.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot4.png
+- https://media.sys.truenas.net/apps/dcrpulse/screenshots/screenshot5.png
 tags:
 - decred
 - cryptocurrency
