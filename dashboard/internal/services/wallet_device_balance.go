@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -54,6 +55,26 @@ func deviceBalanceRate(ctx context.Context) float64 {
 		return 0
 	}
 	return rate
+}
+
+// nextReceiveIndex asks dcrwallet for the index of the receive address it
+// hands out next for an account. The key count of the account listing is not
+// it: that one only moves when an address is used on chain.
+var nextReceiveIndex = func(ctx context.Context, accountName string) (uint32, error) {
+	if rpc.WalletClient == nil {
+		return 0, fmt.Errorf("wallet RPC client not initialized")
+	}
+	raw, err := rpc.WalletClient.RawRequest(ctx, "accountaddressindex", []json.RawMessage{
+		jsonStr(accountName), json.RawMessage("0"),
+	})
+	if err != nil {
+		return 0, err
+	}
+	var index uint32
+	if err := json.Unmarshal(raw, &index); err != nil {
+		return 0, fmt.Errorf("decode accountaddressindex: %w", err)
+	}
+	return index, nil
 }
 
 // deviceBalanceEntry builds the export of one account. rate is USD per DCR,
@@ -120,9 +141,11 @@ func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error)
 			wlltLog.Warnf("Device balance skips account %q: %v", a.AccountName, ferr)
 			continue
 		}
-		// dcrwallet counts the external addresses it has handed out, which is
-		// the index of the one it hands out next.
-		text, code, berr := deviceBalanceEntry(network, fp, a.TotalBalance, a.ExternalKeyCount, rate, now)
+		nextIndex, nerr := nextReceiveIndex(ctx, a.AccountName)
+		if nerr != nil {
+			return nil, fmt.Errorf("next receive address of account %q: %w", a.AccountName, nerr)
+		}
+		text, code, berr := deviceBalanceEntry(network, fp, a.TotalBalance, nextIndex, rate, now)
 		if berr != nil {
 			return nil, fmt.Errorf("balance of account %q: %w", a.AccountName, berr)
 		}
@@ -132,7 +155,7 @@ func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error)
 			Fp:         hex.EncodeToString(fp[:]),
 			Atoms:      a.TotalBalance,
 			Dcr:        dcrutil.Amount(a.TotalBalance).ToCoin(),
-			NextIndex:  a.ExternalKeyCount,
+			NextIndex:  nextIndex,
 			BalanceB64: base64.StdEncoding.EncodeToString(text),
 			BalanceUR:  code,
 		})
