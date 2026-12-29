@@ -5,12 +5,19 @@
 package services
 
 import (
+	"context"
+	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	pb "decred.org/dcrwallet/v5/rpc/walletrpc"
 	"github.com/karamble/dcrairgap"
 	"github.com/karamble/dcrairgap/ur"
+	"google.golang.org/grpc"
+
+	"dcrpulse/internal/rpc"
 )
 
 func TestDeviceBalanceEntry(t *testing.T) {
@@ -73,5 +80,62 @@ func TestDeviceBalanceEntryRefusesAHardenedIndex(t *testing.T) {
 func TestDeviceBalanceEntryRefusesAnUnknownNetwork(t *testing.T) {
 	if _, _, err := deviceBalanceEntry("simnet", [4]byte{}, 1, 0, 0, time.Now()); err == nil {
 		t.Fatal("a balance for simnet was built")
+	}
+}
+
+// balanceWallet is a paired wallet that also lists its accounts.
+type balanceWallet struct {
+	pairedWallet
+	accounts []*pb.AccountsResponse_Account
+}
+
+func (w balanceWallet) Accounts(context.Context, *pb.AccountsRequest, ...grpc.CallOption) (*pb.AccountsResponse, error) {
+	return &pb.AccountsResponse{Accounts: w.accounts}, nil
+}
+
+// The file and the code of every account both carry the index of the address
+// the wallet hands out next for that account.
+func TestBuildDeviceBalanceCarriesTheNextIndex(t *testing.T) {
+	onMainnet(t)
+	withRates(t, false)
+	prev := rpc.WalletGrpcClient
+	t.Cleanup(func() { rpc.WalletGrpcClient = prev })
+	rpc.WalletGrpcClient = balanceWallet{accounts: []*pb.AccountsResponse_Account{
+		{AccountNumber: 1, AccountName: "savings", TotalBalance: 5, ExternalKeyCount: 0},
+		{AccountNumber: 1<<31 - 1, AccountName: "imported", ExternalKeyCount: 9},
+		{AccountNumber: 0, AccountName: "default", TotalBalance: 100000000, ExternalKeyCount: 4},
+	}}
+
+	export, err := BuildDeviceBalance(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []uint32{4, 0}
+	if len(export.Accounts) != len(want) {
+		t.Fatalf("%d accounts exported", len(export.Accounts))
+	}
+	for i, a := range export.Accounts {
+		if a.Number != uint32(i) || a.NextIndex != want[i] {
+			t.Errorf("entry %d is account %d with index %d", i, a.Number, a.NextIndex)
+		}
+		file, err := base64.StdEncoding.DecodeString(a.BalanceB64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := fmt.Sprintf("\nnext_index=%d\n", want[i])
+		if !strings.Contains(string(file), line) {
+			t.Errorf("account %d: the file lacks %q:\n%s", a.Number, line, file)
+		}
+		urType, payload, err := ur.Decode(a.BalanceUR)
+		if err != nil || urType != dcrairgap.URBalance {
+			t.Fatalf("account %d: code is %q (%v)", a.Number, urType, err)
+		}
+		if string(payload) != string(file) {
+			t.Errorf("account %d: the code holds\n%s\nthe file\n%s", a.Number, payload, file)
+		}
+		b, err := dcrairgap.ParseBalance(payload)
+		if err != nil || b.NextIndex == nil || *b.NextIndex != want[i] {
+			t.Errorf("account %d: the code reads back as %+v (%v)", a.Number, b, err)
+		}
 	}
 }

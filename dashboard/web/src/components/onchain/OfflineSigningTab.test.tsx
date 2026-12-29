@@ -321,6 +321,12 @@ describe('device balance', () => {
     fireEvent.click(radios[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Download balance.dcr' }));
     expect(vi.mocked(downloadBlob).mock.calls[0][1]).toBe('balance.dcr');
+    // The file is the selected account's text as the node built it.
+    expect(Array.from(vi.mocked(downloadBlob).mock.calls[0][0] as Uint8Array)).toEqual([0x41]);
+    fireEvent.click(radios[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Download balance.dcr' }));
+    expect(Array.from(vi.mocked(downloadBlob).mock.calls[1][0] as Uint8Array)).toEqual([0x42]);
+    fireEvent.click(radios[0]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
