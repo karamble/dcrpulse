@@ -284,8 +284,8 @@ describe('device balance', () => {
   it('exports the account that is selected', async () => {
     vi.mocked(api.fetchDeviceBalance).mockResolvedValue({
       accounts: [
-        { name: 'default', number: 0, fp: '6ebc8332', atoms: 100_000_000, dcr: 1, balanceB64: 'QQ==', balanceUR: 'ur:dcr-balance/first' },
-        { name: 'savings', number: 1, fp: '0a0b0c0d', atoms: 200_000_000, dcr: 2, balanceB64: 'Qg==', balanceUR: 'ur:dcr-balance/second' },
+        { name: 'default', number: 0, fp: '6ebc8332', atoms: 100_000_000, dcr: 1, nextIndex: 4, balanceB64: 'QQ==', balanceUR: 'ur:dcr-balance/first' },
+        { name: 'savings', number: 1, fp: '0a0b0c0d', atoms: 200_000_000, dcr: 2, nextIndex: 0, balanceB64: 'Qg==', balanceUR: 'ur:dcr-balance/second' },
       ],
       rateUsd: 20,
       asOf: Math.floor(Date.now() / 1000),
@@ -301,11 +301,13 @@ describe('device balance', () => {
     expect(api.fetchDeviceBalance).toHaveBeenCalledTimes(1);
     const radios = (await screen.findAllByRole('radio')) as HTMLInputElement[];
     expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    expect(screen.getByText(/^#4\. A Decred app that reads it/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download balance.dcr' })).toBeTruthy();
     const qrBefore = container.querySelector('svg[role="img"], svg[height="256"]')?.innerHTML;
 
     fireEvent.click(radios[1]);
     expect(radios.map((r) => r.checked)).toEqual([false, true]);
+    expect(screen.getByText(/^#0\. A Decred app that reads it/)).toBeTruthy();
     const qrAfter = container.querySelector('svg[role="img"], svg[height="256"]')?.innerHTML;
     expect(qrBefore).toBeTruthy();
     expect(qrAfter).not.toEqual(qrBefore);
@@ -319,6 +321,12 @@ describe('device balance', () => {
     fireEvent.click(radios[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Download balance.dcr' }));
     expect(vi.mocked(downloadBlob).mock.calls[0][1]).toBe('balance.dcr');
+    // The file is the selected account's text as the node built it.
+    expect(Array.from(vi.mocked(downloadBlob).mock.calls[0][0] as Uint8Array)).toEqual([0x41]);
+    fireEvent.click(radios[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Download balance.dcr' }));
+    expect(Array.from(vi.mocked(downloadBlob).mock.calls[1][0] as Uint8Array)).toEqual([0x42]);
+    fireEvent.click(radios[0]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
@@ -337,7 +345,7 @@ describe('device balance', () => {
 
   it('says that the export carries no USD value without a rate', async () => {
     vi.mocked(api.fetchDeviceBalance).mockResolvedValue({
-      accounts: [{ name: 'default', number: 0, fp: '6ebc8332', atoms: 100_000_000, dcr: 1, balanceB64: 'QQ==', balanceUR: 'ur:dcr-balance/first' }],
+      accounts: [{ name: 'default', number: 0, fp: '6ebc8332', atoms: 100_000_000, dcr: 1, nextIndex: 1, balanceB64: 'QQ==', balanceUR: 'ur:dcr-balance/first' }],
       rateUsd: 0,
       asOf: Math.floor(Date.now() / 1000),
       fileName: 'balance.dcr',

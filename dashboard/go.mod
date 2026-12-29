@@ -30,7 +30,7 @@ require (
 	github.com/gorilla/mux v1.8.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jrick/logrotate v1.1.2
-	github.com/karamble/dcrairgap v0.2.0
+	github.com/karamble/dcrairgap v0.2.1-0.20261229094936-518ba485ed32
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -169,7 +169,6 @@ require (
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	k8s.io/utils v0.0.0-20261209134722-0fdc4ec4e9cd // indirect
 	lukechampine.com/blake3 v1.5.3 // indirect
-	seedhammer.com v1.4.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 

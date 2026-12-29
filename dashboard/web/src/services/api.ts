@@ -354,6 +354,8 @@ export const importXpub = async (
 export interface NextAddressResponse {
   address: string;
   accountNumber: number;
+  // Number of the address on the account's receive branch, when known.
+  index?: number;
 }
 
 export const getAccounts = async (): Promise<AccountInfo[]> => {
@@ -766,6 +768,9 @@ export interface DeviceBalanceAccount {
   fp: string;
   atoms: number;
   dcr: number;
+  // Index of the account's next receive address, as the export tells it to
+  // the device.
+  nextIndex: number;
   balanceB64: string;
   balanceUR: string;
 }

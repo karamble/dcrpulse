@@ -25,6 +25,9 @@ export const ReceiveTab = () => {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<number | null>(null);
   const [address, setAddress] = useState<string | null>(null);
+  // Number of the shown address on the account's receive branch, the
+  // "Address #N" a hardware wallet shows for the same address.
+  const [addressIndex, setAddressIndex] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -63,9 +66,11 @@ export const ReceiveTab = () => {
     try {
       const resp = await getNextAddress(selectedAccount);
       setAddress(resp.address);
+      setAddressIndex(resp.index ?? null);
     } catch (err: any) {
       setGenerateError(apiError(err, 'Failed to generate address'));
       setAddress(null);
+      setAddressIndex(null);
     } finally {
       setGenerating(false);
     }
@@ -74,6 +79,7 @@ export const ReceiveTab = () => {
   const handleAccountChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setSelectedAccount(Number(e.target.value));
     setAddress(null);
+    setAddressIndex(null);
     setGenerateError(null);
   };
 
@@ -171,7 +177,9 @@ export const ReceiveTab = () => {
               <QRCodeSVG value={uri} size={192} level="H" />
             </div>
             <div className="flex-1 min-w-0 w-full">
-              <p className="text-sm text-muted-foreground mb-2">Address</p>
+              <p className="text-sm text-muted-foreground mb-2">
+                {addressIndex !== null ? `Address #${addressIndex}` : 'Address'}
+              </p>
               <div className="p-3 rounded-lg bg-background border border-border mb-3">
                 <AddressGroups value={address} className="text-base md:text-lg" />
               </div>

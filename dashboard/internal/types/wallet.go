@@ -140,6 +140,9 @@ type ImportXpubResponse struct {
 type NextAddressResponse struct {
 	Address       string `json:"address"`
 	AccountNumber uint32 `json:"accountNumber"`
+	// Index is the address's number on the account's receive branch, the
+	// "Address #N" a hardware wallet shows. Absent when it is not known.
+	Index *uint32 `json:"index,omitempty"`
 }
 
 type ValidateAddressResponse struct {
@@ -336,13 +339,16 @@ type AirgapMessageSignature struct {
 // air-gapped device reads for its display, as file bytes and as a UR code.
 // The device matches it to its account by the fingerprint.
 type DeviceBalanceAccount struct {
-	Name       string  `json:"name"`
-	Number     uint32  `json:"number"`
-	Fp         string  `json:"fp"`
-	Atoms      int64   `json:"atoms"`
-	Dcr        float64 `json:"dcr"`
-	BalanceB64 string  `json:"balanceB64"`
-	BalanceUR  string  `json:"balanceUR"`
+	Name   string  `json:"name"`
+	Number uint32  `json:"number"`
+	Fp     string  `json:"fp"`
+	Atoms  int64   `json:"atoms"`
+	Dcr    float64 `json:"dcr"`
+	// NextIndex is the index of the next receive address of the account, as
+	// the export tells it to the device.
+	NextIndex  uint32 `json:"nextIndex"`
+	BalanceB64 string `json:"balanceB64"`
+	BalanceUR  string `json:"balanceUR"`
 }
 
 // DeviceBalanceExport carries the balance exports of every account. RateUsd

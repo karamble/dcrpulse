@@ -1254,7 +1254,7 @@ func NextAddressHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	addr, err := services.GetNextAddress(ctx, uint32(accountU64))
+	addr, index, err := services.NextReceiveAddress(ctx, uint32(accountU64))
 	if err != nil {
 		wlltLog.Errorf("NextAddress RPC failed: %v", err)
 		http.Error(w, fmt.Sprintf("failed to derive address: %v", err), http.StatusInternalServerError)
@@ -1263,5 +1263,6 @@ func NextAddressHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, types.NextAddressResponse{
 		Address:       addr,
 		AccountNumber: uint32(accountU64),
+		Index:         index,
 	})
 }

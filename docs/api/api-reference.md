@@ -671,7 +671,7 @@ Beyond status and history, the wallet group exposes lifecycle, account, address,
 | `POST` | `/api/wallet/create-account` | Create a new account |
 | `POST` | `/api/wallet/rename-account` | Rename an account (reserved accounts are protected) |
 | `GET` | `/api/wallet/account-extended-pubkey` | Extended public key for an account |
-| `GET` | `/api/wallet/next-address` | Fresh receive address |
+| `GET` | `/api/wallet/next-address` | Fresh receive address of `account`, with its `index` on the receive branch (the "Address #N" a hardware wallet shows) when the wallet reports it |
 | `GET` | `/api/wallet/validate-address` | Validate an address: `isValid`, `isMine`, `accountNumber`, and for an own address `isInternal` (change branch) and `index` |
 | `POST` | `/api/wallet/sign-message` | Sign a message with the key behind one of the wallet's addresses (`address`, `message`, `passphrase`); returns a base64 `signature`. Only the owning account is unlocked. |
 | `POST` | `/api/wallet/verify-message` | Check a base64 `signature` of `message` against `address`; returns `valid`. Needs no keys. |
@@ -681,7 +681,7 @@ Beyond status and history, the wallet group exposes lifecycle, account, address,
 | `POST` | `/api/wallet/build-sign-request` | Build an unsigned transaction as a sign request for the hardware wallet: `signRequestB64` (the `.dcrtx` file) and `signRequestParts` (UR codes, one per frame of an animated QR code). `400` with the reason for a transaction the device would refuse, such as one that spends more than 64 coins. The request names the wallet's network. |
 | `POST` | `/api/wallet/decode-signed-transaction` | Preview a signed transaction: `signedTxB64` (file) or `signedTx` (hex or scanned `UR:DCR-SIGNED-TX` parts). With `signRequestB64` the transaction must be the one that request asked for, with valid signatures (`requestChecked`), else `400`. |
 | `POST` | `/api/wallet/broadcast-signed-transaction` | Publish a signed transaction; takes the same fields and applies the same check when `signRequestB64` is sent. |
-| `GET` | `/api/wallet/device-balance` | Balance exports for the hardware wallet's display, one per account: `balanceB64` (`balance.dcr`) and `balanceUR`. |
+| `GET` | `/api/wallet/device-balance` | Balance exports for the hardware wallet's display, one per account: `balanceB64` (`balance.dcr`) and `balanceUR`. Each export names `nextIndex`, the index of the account's next receive address; a Decred app that reads it moves its Receive screen there. |
 | `POST` | `/api/wallet/airgap/message-request` | Build a request for the hardware wallet to sign `message` with the key of `address`: `requestB64` (`message.dcrmsg`) and `requestParts`. |
 | `POST` | `/api/wallet/airgap/message-signature` | Read the device's answer (`signatureB64` file or `signatureText` code) and return the base64 `signature` once it verifies for `address` and `message`. |
 | `POST` | `/api/wallet/airgap/scan-frame` | Read the QR code on one camera frame (`imageB64`, JPEG or PNG up to 512 KiB); returns `text`, empty when none was read. Rate limited: 10 per second. |
