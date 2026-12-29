@@ -7,6 +7,7 @@ package services
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -93,18 +94,34 @@ func (w balanceWallet) Accounts(context.Context, *pb.AccountsRequest, ...grpc.Ca
 	return &pb.AccountsResponse{Accounts: w.accounts}, nil
 }
 
+// withNextIndexes answers the wallet's live address counter per account name.
+func withNextIndexes(t *testing.T, next map[string]uint32) {
+	t.Helper()
+	prev := nextReceiveIndex
+	t.Cleanup(func() { nextReceiveIndex = prev })
+	nextReceiveIndex = func(_ context.Context, name string) (uint32, error) {
+		index, ok := next[name]
+		if !ok {
+			return 0, errors.New("no such account")
+		}
+		return index, nil
+	}
+}
+
 // The file and the code of every account both carry the index of the address
-// the wallet hands out next for that account.
+// the wallet hands out next for that account. The key counts of the account
+// listing lag behind it and are not what is sent.
 func TestBuildDeviceBalanceCarriesTheNextIndex(t *testing.T) {
 	onMainnet(t)
 	withRates(t, false)
 	prev := rpc.WalletGrpcClient
 	t.Cleanup(func() { rpc.WalletGrpcClient = prev })
 	rpc.WalletGrpcClient = balanceWallet{accounts: []*pb.AccountsResponse_Account{
-		{AccountNumber: 1, AccountName: "savings", TotalBalance: 5, ExternalKeyCount: 0},
+		{AccountNumber: 1, AccountName: "savings", TotalBalance: 5, ExternalKeyCount: 7},
 		{AccountNumber: 1<<31 - 1, AccountName: "imported", ExternalKeyCount: 9},
-		{AccountNumber: 0, AccountName: "default", TotalBalance: 100000000, ExternalKeyCount: 4},
+		{AccountNumber: 0, AccountName: "default", TotalBalance: 100000000, ExternalKeyCount: 1},
 	}}
+	withNextIndexes(t, map[string]uint32{"default": 4, "savings": 0})
 
 	export, err := BuildDeviceBalance(context.Background())
 	if err != nil {
@@ -137,5 +154,21 @@ func TestBuildDeviceBalanceCarriesTheNextIndex(t *testing.T) {
 		if err != nil || b.NextIndex == nil || *b.NextIndex != want[i] {
 			t.Errorf("account %d: the code reads back as %+v (%v)", a.Number, b, err)
 		}
+	}
+}
+
+// Without the wallet's counter no balance is built: a guessed index would
+// point the device at the wrong address.
+func TestBuildDeviceBalanceNeedsTheNextIndex(t *testing.T) {
+	onMainnet(t)
+	withRates(t, false)
+	prev := rpc.WalletGrpcClient
+	t.Cleanup(func() { rpc.WalletGrpcClient = prev })
+	rpc.WalletGrpcClient = balanceWallet{accounts: []*pb.AccountsResponse_Account{
+		{AccountNumber: 0, AccountName: "default", ExternalKeyCount: 3},
+	}}
+	withNextIndexes(t, nil)
+	if export, err := BuildDeviceBalance(context.Background()); err == nil {
+		t.Fatalf("a balance was built without the counter: %+v", export)
 	}
 }
