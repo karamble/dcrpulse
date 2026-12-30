@@ -364,7 +364,7 @@ const data = await getWalletTransactions(200);  // Total to fetch
 1. Import xpub for address monitoring
 2. For old, heavily used wallets run Address discovery with a larger one-shot gap
 3. Ticket info requires full RPC connection
-4. Cannot sign in-app; spend through the **Offline signing** tab with the Decred app of an air-gapped Foundation Passport Prime, by file or QR code
+4. Cannot sign in-app; spend through the **Offline signing** tab with an air-gapped signing device: the Decred app of a Foundation Passport Prime (file or QR code) or a Keystone 3 Pro with the Decred firmware (QR code)
 
 ### For Transaction History
 1. Click transactions to view blockchain details

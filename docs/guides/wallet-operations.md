@@ -71,11 +71,13 @@ In the Wallet Dashboard:
 #### 3. Enter Xpub Information
 
 **From the hardware wallet** (optional)
-- Reads what the Decred app of a Foundation Passport Prime exports for pairing, so you pick accounts instead of pasting a key
-- On the device: open the Decred app and choose **"Pair Koban"**. Save the `.dcracct` file to the Airlock and load it, or scan the QR code it shows with the camera of this computer, or type in its `UR:DCR-ACCOUNT` code
+- Reads what a signing device exports for pairing, so you pick accounts instead of pasting a key: the Decred app of a Foundation Passport Prime, or a Keystone 3 Pro with the Decred firmware
+- On a Keystone: open the menu, choose **"Connect Software Wallet"** and then **"Decred Koban"**, and scan the animated QR code it shows with the camera of this computer. It lists accounts 0 to 4; the first one that can be imported starts selected
+- On a Passport: open the Decred app and choose **"Pair Koban"**. Save the `.dcracct` file to the Airlock and load it, or scan the QR code it shows with the camera of this computer, or type in its `UR:DCR-ACCOUNT` code
 - Each account is listed with its fingerprint; compare it with the one on the device. An account of a passphrase wallet is marked as such
 - A selection replaces the manual fields below, and the chosen accounts import one at a time, waiting out the 30-second rate limit between each
-- These keys belong to the Decred app of the Passport. They are recovered through the Passport and its app, not by typing the backup words into another Decred wallet
+- The keys of a Passport belong to its Decred app. They are recovered through the Passport and its app, not by typing the backup words into another Decred wallet
+- A watch-only wallet signs with one device. A wallet paired with one device refuses the pairing export of the other
 
 **Extended Public Key (xpub)** (required)
 - Paste your extended public key
@@ -651,11 +653,29 @@ Gap Limit 1000: ~50 minutes
 A watch-only wallet holds no private keys, so it cannot sign in the app. It
 spends through the **Offline signing** tab under **On-Chain Transactions**,
 which replaces the **Send** tab for watch-only wallets and is the tab they open
-by default. The flow is built for the Decred app of an air-gapped Foundation
-Passport Prime, so the keys never leave the device. Everything travels as a
-file through the Airlock folder of the app or as QR codes, in both directions.
+by default. The keys never leave the signing device. Two devices are
+supported, and a wallet signs with one of them:
 
-Where the device says "Koban", use the dashboard.
+- the Decred app of an air-gapped **Foundation Passport Prime**: everything
+  travels as a file through the Airlock folder of the app or as QR codes, in
+  both directions, and the device can show a balance sent to it;
+- an air-gapped **Keystone 3 Pro** with the Decred firmware: everything travels
+  as QR codes. The page also saves the code as a text file (`.ur`). It signs
+  at most 32 coins and 32 outputs in one transaction and messages of up to
+  2048 bytes.
+
+The device is set when the wallet is created: a pairing code or file names its
+device, which the page shows as detected and asks you to confirm, and a typed
+account key needs the choice. A wallet created before this choice existed
+signs with the Passport. The tab shows the device of the wallet and can change
+it; a transaction built for one device is not taken to the other.
+
+When a new wallet is created with several accounts of the device selected, the
+further accounts are added in one step right after creation, and the wallet's
+first sync finds their history.
+
+The steps below describe the Passport; with a Keystone the file parts fall
+away. Where the device says "Koban", use the dashboard.
 
 1. **Build the transaction** - enter the account, the recipients and the
    amounts and build it. A transaction the device would refuse (a fee out of
@@ -708,6 +728,8 @@ files do the same job.
 `POST /api/wallet/decode-signed-transaction`,
 `POST /api/wallet/broadcast-signed-transaction`,
 `GET /api/wallet/device-balance`,
+`POST /api/wallet/signing-device`,
+`POST /api/wallet/import-accounts`,
 `POST /api/wallet/airgap/message-request`,
 `POST /api/wallet/airgap/message-signature` and
 `POST /api/wallet/airgap/scan-frame`. None of them use private keys.
