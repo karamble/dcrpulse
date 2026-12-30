@@ -176,6 +176,7 @@ const buildRequest = async () => {
     { accountName: 'default', accountNumber: 0, spendableBalance: 1, sharedWallet: false },
   ] as any);
   vi.mocked(api.buildSignRequest).mockResolvedValue({
+    device: 'passport',
     signRequestB64: 'UkVRVUVTVA==',
     signRequestParts: ['ur:dcr-sign-request/1-2/aaaa', 'ur:dcr-sign-request/2-2/bbbb'],
     accountFp: '6ebc8332',
@@ -533,6 +534,7 @@ describe('import inputs', () => {
       { accountName: 'default', accountNumber: 0, spendableBalance: 1, sharedWallet: false },
     ] as any);
     vi.mocked(api.buildSignRequest).mockResolvedValue({
+      device: 'passport',
       signRequestB64: 'UkVRVUVTVA==',
       signRequestParts: ['ur:dcr-sign-request/1-1/aaaa'],
       accountFp: '6ebc8332',

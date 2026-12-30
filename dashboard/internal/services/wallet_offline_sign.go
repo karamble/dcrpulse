@@ -218,6 +218,7 @@ func buildSignRequest(ctx context.Context, params *chaincfg.Params, sourceAccoun
 
 	export := &types.SignRequestExport{
 		Device:              device.String(),
+		SignRequestB64:      base64.StdEncoding.EncodeToString(req.Encode()),
 		SignRequestParts:    ur.EncodeParts(dcrairgap.URSignRequest, payload, ur.MaxFragment),
 		InputsTotalAtoms:    req.InputTotal(),
 		OutputsTotalAtoms:   req.OutputTotal(),
@@ -225,9 +226,6 @@ func buildSignRequest(ctx context.Context, params *chaincfg.Params, sourceAccoun
 		FeeAtoms:            req.InputTotal() - req.OutputTotal(),
 		TotalDebitedAtoms:   req.InputTotal() - change,
 		EstimatedSignedSize: cResp.EstimatedSignedSize,
-	}
-	if device.HasFiles() {
-		export.SignRequestB64 = base64.StdEncoding.EncodeToString(req.Encode())
 	}
 	if req.AccountFP != nil {
 		export.AccountFp = hex.EncodeToString(req.AccountFP[:])

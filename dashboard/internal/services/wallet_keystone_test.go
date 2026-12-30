@@ -7,6 +7,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -218,12 +219,17 @@ func TestBuildSignRequestForKeystone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Device != "keystone" || res.SignRequestB64 != "" {
-		t.Errorf("device %q, %d file bytes", res.Device, len(res.SignRequestB64))
+	if res.Device != "keystone" {
+		t.Errorf("device %q", res.Device)
 	}
-	req, err := dcrairgap.DecodeSignRequest(unwrapKeystone(t, res.SignRequestParts, dcrairgap.URSignRequest))
+	inner := unwrapKeystone(t, res.SignRequestParts, dcrairgap.URSignRequest)
+	req, err := dcrairgap.DecodeSignRequest(inner)
 	if err != nil || len(req.Inputs) != 1 || req.Inputs[0].PrevHash != prevHash {
 		t.Fatalf("the code does not carry the request: %v", err)
+	}
+	// The request a signed transaction is checked against is the one sent.
+	if bare, _ := base64.StdEncoding.DecodeString(res.SignRequestB64); !bytes.Equal(bare, inner) {
+		t.Error("the request kept for the check differs from the one in the code")
 	}
 	if _, err := build(33); !errors.Is(err, ErrSignRequestRefused) || !strings.Contains(err.Error(), "takes 33 coins") {
 		t.Errorf("33 coins for the Keystone: %v", err)

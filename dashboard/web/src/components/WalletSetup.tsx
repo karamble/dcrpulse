@@ -7,6 +7,8 @@ import { Copy, Check, AlertCircle, Lock, Key, Shield, CheckCircle, Eye, EyeOff, 
 import { generateSeed, createNamedWallet, importXpub, listWallets } from '../services/api';
 import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
+import { SigningDeviceChoice, SigningDeviceDialog } from './airgap/SigningDeviceChoice';
+import { SIGNING_DEVICES, type SigningDevice } from '../utils/signingDevice';
 import { SeedEntry } from './wallet/SeedEntry';
 import { apiError } from '../utils/apiError';
 import { useClipboard } from '../hooks/useClipboard';
@@ -26,8 +28,7 @@ const DEFAULT_WALLET_NAME = 'default-wallet';
 const walletNamePattern = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Hardware wallets a watch-only wallet can spend through (via offline signing).
-// Foundation Passport is the only one supported today; add future devices here.
-const HARDWARE_WALLETS = [{ name: 'Foundation', logo: '/images/foundation.svg' }];
+const HARDWARE_WALLETS = SIGNING_DEVICES.map((d) => ({ name: d.maker, logo: d.logo }));
 
 type WizardMode = 'create' | 'restore' | 'watchonly';
 type WizardStep =
@@ -64,6 +65,11 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   // Selection from a device account-export file: the first entry creates the
   // wallet (with its true BIP44 index), the rest import after creation.
   const [fileAccounts, setFileAccounts] = useState<SelectedAccountEntry[]>([]);
+  // The device the wallet signs with: detected from the pairing export and
+  // confirmed by the user, or chosen for a typed key.
+  const [signingDevice, setSigningDevice] = useState<SigningDevice | null>(null);
+  const [detectedDevice, setDetectedDevice] = useState<SigningDevice | null>(null);
+  const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
   const [importNote, setImportNote] = useState<string | null>(null);
   const [seedBackupConfirmed, setSeedBackupConfirmed] = useState(false);
   const [confirmWords, setConfirmWords] = useState<Record<number, string>>({});
@@ -236,6 +242,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         watchOnly: isWatchOnly,
         extendedPubKey: isWatchOnly ? xpub.trim() : '',
         accountIndex: isWatchOnly && fileAccounts.length > 0 ? fileAccounts[0].account : undefined,
+        signingDevice: isWatchOnly && signingDevice ? signingDevice : undefined,
       });
 
       if (response.success) {
@@ -312,6 +319,7 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   const canSubmitWatchOnly =
     xpubValid &&
     fileZeroOk &&
+    signingDevice !== null &&
     !publicTooShort &&
     (publicPassphrase === '' || (confirmPublicPass !== '' && publicPassphrase === confirmPublicPass));
 
@@ -875,6 +883,11 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 <p className="text-sm font-semibold">From the hardware wallet</p>
                 <AccountExportPicker
                   newWallet
+                  onDevice={(device, loaded) => {
+                    setDetectedDevice(device);
+                    setSigningDevice(device);
+                    setDeviceDialogOpen(loaded);
+                  }}
                   onSelectionChange={(sel) => {
                     // The lowest device index creates the wallet, so a
                     // selected account 0 always becomes the default account.
@@ -938,6 +951,29 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                   </div>
                 )}
               </div>
+
+              {xpubValid && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">
+                    Signing device <span className="text-red-500">*</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    The device that holds the key. The wallet writes every request in the form this device reads.
+                  </p>
+                  <SigningDeviceChoice value={signingDevice} onChange={setSigningDevice} detected={detectedDevice} />
+                </div>
+              )}
+              {deviceDialogOpen && (
+                <SigningDeviceDialog
+                  detected={detectedDevice}
+                  initial={signingDevice}
+                  onClose={() => setDeviceDialogOpen(false)}
+                  onConfirm={(device) => {
+                    setSigningDevice(device);
+                    setDeviceDialogOpen(false);
+                  }}
+                />
+              )}
 
               <div className="space-y-2">
                 <label className="text-sm font-medium">Public Passphrase <span className="text-muted-foreground">(Optional)</span></label>

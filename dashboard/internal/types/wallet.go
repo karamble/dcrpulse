@@ -268,9 +268,9 @@ type BroadcastSignedTxResponse struct {
 }
 
 // SignRequestExport carries a sign request for an air-gapped hardware wallet:
-// the bytes of the .dcrtx file and the same request as UR codes, one part per
-// frame of an animated QR code. SignRequestB64 is empty for a device that
-// reads no files.
+// the request itself, which is the .dcrtx file of a device that reads files
+// and what a signed transaction is checked against, and the request as the UR
+// codes the device scans, one part per frame of an animated QR code.
 type SignRequestExport struct {
 	Device              string   `json:"device"`
 	SignRequestB64      string   `json:"signRequestB64"`

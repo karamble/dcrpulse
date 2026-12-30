@@ -8,6 +8,7 @@ import { AccountExportEntry, AccountExportInput, parseAccountExport } from '../s
 import { KeyEnds } from './AddressGroups';
 import { apiError } from '../utils/apiError';
 import { blobToB64 } from '../utils/base64';
+import { SIGNING_DEVICES, knownSigningDevice, separateUrParts, type SigningDevice } from '../utils/signingDevice';
 import { QrScanner } from './airgap/QrScanner';
 import { Alert } from './common/Alert';
 
@@ -18,9 +19,9 @@ const TEXT_BUTTON = 'text-sm text-primary hover:underline disabled:opacity-50';
 // Where the export being read came from.
 type Source = 'file' | 'scan' | 'code';
 
-// AccountExportPicker reads what a Foundation Passport Prime exports for
-// pairing (a .dcracct file or its UR:DCR-ACCOUNT code) and lets the user pick
-// which accounts to import. Entries the server annotated as alreadyImported (same xpub AND same
+// AccountExportPicker reads what a signing device exports for pairing (the
+// Passport Prime's .dcracct file or UR:DCR-ACCOUNT code, the Keystone's
+// UR:DCR-ACCOUNTS code) and lets the user pick which accounts to import. Entries the server annotated as alreadyImported (same xpub AND same
 // index) are shown checked-off and skipped silently; entries with a conflict
 // (same key under a different index, or index taken by a different key) are
 // blocked with the reason - that combination means the export and the wallet
@@ -33,15 +34,19 @@ export interface SelectedAccountEntry extends AccountExportEntry {
 
 interface AccountExportPickerProps {
   onSelectionChange: (selected: SelectedAccountEntry[]) => void;
+  // onDevice reports the device an export that was just read tells of (null
+  // when it tells none), and null again when the export is cleared.
+  onDevice?: (device: SigningDevice | null, loaded: boolean) => void;
   disabled?: boolean;
   // The create-watch-only wizard imports into a wallet that does not exist
   // yet, so entries must not be checked against the currently open wallet.
   newWallet?: boolean;
 }
 
-export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: AccountExportPickerProps) => {
+export const AccountExportPicker = ({ onSelectionChange, onDevice, disabled, newWallet }: AccountExportPickerProps) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [entries, setEntries] = useState<AccountExportEntry[] | null>(null);
+  const [device, setDevice] = useState<SigningDevice | null>(null);
   const [checked, setChecked] = useState<Record<number, boolean>>({});
   const [names, setNames] = useState<Record<number, string>>({});
   const [loadingFrom, setLoadingFrom] = useState<Source | null>(null);
@@ -74,17 +79,26 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
     setLoadingFrom(source);
     setError('');
     try {
-      const parsed = await parseAccountExport(await input(), !!newWallet);
+      const exported = await parseAccountExport(await input(), !!newWallet);
+      const parsed = exported.entries;
       if (parsed.length === 0) {
         throw new Error('The export contains no accounts');
       }
+      const from = knownSigningDevice(exported.device);
       const chk: Record<number, boolean> = {};
       const nms: Record<number, string> = {};
+      // A Keystone lists five accounts at once; only the first one that can
+      // be imported starts selected.
+      let preselected = false;
       for (const e of parsed) {
-        chk[e.account] = !e.conflict && !e.alreadyImported;
+        const importable = !e.conflict && !e.alreadyImported;
+        chk[e.account] = importable && !(from === 'keystone' && preselected);
+        preselected = preselected || importable;
         nms[e.account] = e.name || `account-${e.account}`;
       }
       setEntries(parsed);
+      setDevice(from);
+      onDevice?.(from, true);
       setChecked(chk);
       setNames(nms);
       setCode('');
@@ -92,6 +106,8 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
     } catch (err: any) {
       setError(apiError(err, 'Could not read the export'));
       setEntries(null);
+      setDevice(null);
+      onDevice?.(null, false);
       emit(null, {}, {});
     } finally {
       setLoadingFrom(null);
@@ -101,6 +117,8 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
 
   const clear = () => {
     setEntries(null);
+    setDevice(null);
+    onDevice?.(null, false);
     setChecked({});
     setNames({});
     setCode('');
@@ -125,11 +143,16 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        On the device, open the Decred app and choose "Pair Koban". It shows a QR code and can save
-        the same data with "Save .dcracct to Airlock". Where the device says "Koban", use this
-        dashboard.
-      </p>
+      <div className="text-sm text-muted-foreground space-y-1">
+        <p>Show the pairing code on the device. Where the device says "Koban", use this dashboard.</p>
+        <ul className="list-disc pl-5 space-y-0.5">
+          {SIGNING_DEVICES.map((d) => (
+            <li key={d.id}>
+              <span className="text-foreground">{d.name}:</span> {d.pairingHint}
+            </li>
+          ))}
+        </ul>
+      </div>
       <input
         ref={fileRef}
         type="file"
@@ -170,7 +193,7 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
               value={code}
               disabled={disabled || loading}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="UR:DCR-ACCOUNT/…"
+              placeholder="UR:DCR-ACCOUNT…"
               aria-label="Pairing code"
               aria-describedby={codeHelpId}
               className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-muted/10 border border-border/50 text-sm font-mono focus:border-primary/50 focus:outline-none"
@@ -178,14 +201,15 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
             <button
               type="button"
               disabled={disabled || loading || !code.trim()}
-              onClick={() => load('code', async () => ({ text: code.trim() }))}
+              onClick={() => load('code', async () => ({ text: separateUrParts(code) }))}
               className={OUTLINE_BUTTON}
             >
               {loadingFrom === 'code' ? 'Reading…' : 'Read code'}
             </button>
           </div>
           <p id={codeHelpId} className="text-xs text-muted-foreground">
-            Text of the pairing QR code. It starts with UR:DCR-ACCOUNT.
+            Text of the pairing QR code. It starts with UR:DCR-ACCOUNT. For an animated code, paste
+            all its parts.
           </p>
         </div>
       ) : (
@@ -211,8 +235,9 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
             </button>
           </div>
           <Alert tone="info">
-            Compare each fingerprint with the device before you import. On the pairing screen it is
-            the 8 characters at the end of the line under the title.
+            {device === 'keystone'
+              ? 'Each fingerprint identifies an account key. The device checks it on every request and refuses one made for another wallet.'
+              : 'Compare each fingerprint with the device before you import. On the pairing screen it is the 8 characters at the end of the line under the title.'}
           </Alert>
           {entries.map((e) => {
             const shownName = names[e.account] || e.name || `account-${e.account}`;
@@ -283,11 +308,13 @@ export const AccountExportPicker = ({ onSelectionChange, disabled, newWallet }: 
                 : 'No account in this export can be imported. See the reason on each row.'}
             </p>
           )}
-          <p className="text-xs text-muted-foreground">
-            These keys belong to the Decred app of the Passport Prime. They are recovered with the
-            device and its app. Typing the backup words into another Decred wallet does not restore
-            them.
-          </p>
+          {device !== 'keystone' && (
+            <p className="text-xs text-muted-foreground">
+              These keys belong to the Decred app of the Passport Prime. They are recovered with the
+              device and its app. Typing the backup words into another Decred wallet does not restore
+              them.
+            </p>
+          )}
         </div>
       )}
     </div>

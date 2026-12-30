@@ -11,6 +11,7 @@ import {
   type AccountInfo,
 } from '../../services/api';
 import { useWalletReady } from '../../hooks/useWalletReady';
+import { downloadBlob } from '../../utils/files';
 
 vi.mock('../../services/api', () => ({
   buildAirgapMessageRequest: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('../../services/api', () => ({
   verifyMessage: vi.fn(),
 }));
 vi.mock('../../hooks/useWalletReady', () => ({ useWalletReady: vi.fn() }));
+vi.mock('../../utils/files', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../airgap/QrScanner', () => ({
   QrScanner: ({ onResult, label = 'Scan with the camera' }: { onResult: (text: string) => void; label?: string }) => (
     <button onClick={() => onResult('UR:DCR-SIGNATURE/SCANNED')}>{label}</button>
@@ -117,7 +119,7 @@ describe('SignVerifyTab signing', () => {
 });
 
 describe('SignVerifyTab signing with the device', () => {
-  const request = { requestB64: 'UkVR', requestParts: ['ur:dcr-sign-message/aaaa'], fileName: 'message.dcrmsg', accountFp: '6ebc8332' };
+  const request = { device: 'passport', requestB64: 'UkVR', requestParts: ['ur:dcr-sign-message/aaaa'], fileName: 'message.dcrmsg', accountFp: '6ebc8332' };
 
   const fill = () => {
     vi.mocked(useWalletReady).mockReturnValue({ isWatchOnly: true } as never);
@@ -319,5 +321,33 @@ describe('SignVerifyTab verifying', () => {
     render(<SignVerifyTab />);
     fill();
     expect(await screen.findByText('Invalid signature')).toBeTruthy();
+  });
+});
+
+describe('SignVerifyTab signing with a Keystone', () => {
+  const parts = ['ur:dcr-sign-message/aaaa'];
+
+  it('offers the code alone, as a QR code and as a text file, and no signature file', async () => {
+    vi.mocked(useWalletReady).mockReturnValue({ isWatchOnly: true, signingDevice: 'keystone' } as never);
+    vi.mocked(buildAirgapMessageRequest).mockResolvedValue({
+      device: 'keystone',
+      requestB64: '',
+      requestParts: parts,
+      fileName: '',
+      accountFp: '34038f53',
+    });
+    render(<SignVerifyTab />);
+    expect(screen.getByText(/The Keystone 3 Pro signs the message/)).toBeTruthy();
+    fireEvent.change(document.getElementById('device-sign-address')!, { target: { value: 'DsOwn' } });
+    fireEvent.change(document.getElementById('device-sign-message')!, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build request' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download code (.ur)' }));
+    expect(downloadBlob).toHaveBeenCalledWith('UR:DCR-SIGN-MESSAGE/AAAA\n', 'message.ur', 'text/plain');
+    expect(screen.queryByRole('button', { name: /Download message/ })).toBeNull();
+    expect(screen.queryByText(/Airlock/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load signature file (.dcrmsg)' })).toBeNull();
+    expect(screen.getByText('The device shows the signature as a QR code.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Scan the signature with the camera' })).toBeTruthy();
   });
 });
