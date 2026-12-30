@@ -26,11 +26,12 @@ require (
 	github.com/decred/dcrlnlpd v0.0.0-20251217180901-d4bdfe0dc52c
 	github.com/decred/go-socks v1.1.0
 	github.com/decred/slog v1.2.0
+	github.com/fxamacker/cbor/v2 v2.9.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/gorilla/mux v1.8.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jrick/logrotate v1.1.2
-	github.com/karamble/dcrairgap v0.3.1
+	github.com/karamble/dcrairgap v0.3.2-0.20261230173117-fda49dcd9869
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -84,7 +85,6 @@ require (
 	github.com/decred/vspd/types/v3 v3.0.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fergusstrange/embedded-postgres v1.34.0 // indirect
-	github.com/fxamacker/cbor/v2 v2.9.0 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
