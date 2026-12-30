@@ -194,158 +194,147 @@ func ImportXpubHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Decode the key for the connected network: another network's key, a
-	// corrupt one or a private one is refused.
-	if err := services.CheckAccountXpub(r.Context(), strings.TrimSpace(req.Xpub)); err != nil {
-		writeJSON(w, types.ImportXpubResponse{Success: false, Message: err.Error()})
+	accountName, refusal := services.CheckXpubImport(r.Context(), req)
+	if refusal != nil {
+		if refusal.Status == http.StatusOK {
+			writeJSON(w, types.ImportXpubResponse{Success: false, Message: refusal.Message})
+			return
+		}
+		http.Error(w, refusal.Message, refusal.Status)
 		return
 	}
 
-	// Validate the account name. An xpub import creates its own new watch-only
-	// account, so it must never reuse a reserved system account (imported/mixed/
-	// unmixed/lightning/dex) or an existing account name.
-	accountName := strings.TrimSpace(req.AccountName)
-	if accountName == "" {
-		http.Error(w, "accountName required", http.StatusBadRequest)
-		return
-	}
-	if len(accountName) > 50 {
-		http.Error(w, "accountName must be 50 characters or fewer", http.StatusBadRequest)
-		return
-	}
-	// AccountIndex is optional (only set when the user will spend from this account
-	// via offline signing). When provided it must be a valid hardened account index
-	// that no existing account already maps - a duplicate index would make offline
-	// signing ambiguous about which account to derive against.
-	if req.AccountIndex != nil {
-		if *req.AccountIndex >= 1<<31 {
-			http.Error(w, "accountIndex must be a BIP44 account index (0 to 2147483647)", http.StatusBadRequest)
-			return
-		}
-		guardCtx, guardCancel := context.WithTimeout(r.Context(), 5*time.Second)
-		acct, used := services.Bip44IndexInUse(guardCtx, *req.AccountIndex)
-		guardCancel()
-		if used {
-			http.Error(w, fmt.Sprintf("BIP44 account index %d is already imported (wallet account %s)", *req.AccountIndex, acct), http.StatusConflict)
-			return
-		}
-	}
-	if services.IsReservedAccountName(accountName) {
-		http.Error(w, fmt.Sprintf("%q is a reserved account name", accountName), http.StatusBadRequest)
-		return
-	}
-	checkCtx, checkCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	accts, aerr := services.FetchAllAccounts(checkCtx)
-	checkCancel()
-	if aerr != nil {
-		wlltLog.Errorf("Import xpub: list accounts: %v", aerr)
-		http.Error(w, "failed to check existing accounts", http.StatusBadGateway)
-		return
-	}
-	for _, a := range accts {
-		if strings.EqualFold(a.AccountName, accountName) {
-			http.Error(w, "An account with that name already exists", http.StatusConflict)
-			return
-		}
-	}
-	// Reject re-importing a key that already backs an existing account, under
-	// any name or index (compared by pubkey, so metadata cannot mask it).
-	dupCtx, dupCancel := context.WithTimeout(r.Context(), 10*time.Second)
-	dupAcct, dup, dupErr := services.XpubAlreadyImported(dupCtx, strings.TrimSpace(req.Xpub))
-	dupCancel()
-	if dupErr == nil && dup {
-		http.Error(w, fmt.Sprintf("this xpub is already imported as account %q", dupAcct), http.StatusConflict)
-		return
-	}
-
-	// Import the xpub asynchronously
-	// We run it in a goroutine and return immediately so the frontend doesn't timeout
+	// The import runs in the background and the route answers at once, so the
+	// frontend does not time out; the sync stream shows the rescan.
 	wlltLog.Infof("Starting xpub import for account: %s", accountName)
 
 	startGen := services.WalletGeneration()
 	doneMaint := services.BeginWalletMaintenance()
 
-	// Start the import in a goroutine
-	// WebSocket stream will automatically detect and show rescan progress
 	go func() {
 		defer doneMaint()
-		ctx := context.Background()
 		if services.WalletGeneration() != startGen {
 			return
 		}
-
-		// Step 1: Import xpub
-		// Encode params with json.Marshal so a quote or backslash in the account
-		// name or xpub cannot break the JSON-RPC request.
-		acctParam, _ := json.Marshal(accountName)
-		xpubParam, _ := json.Marshal(req.Xpub)
-		params := []json.RawMessage{acctParam, xpubParam}
-
-		wlltLog.Infof("Step 1/3: Importing xpub for account '%s'", accountName)
-		result, err := rpc.WalletClient.RawRequest(ctx, "importxpub", params)
+		imported, err := services.ImportXpubAccount(context.Background(), accountName, strings.TrimSpace(req.Xpub), req.AccountIndex)
 		if err != nil {
-			wlltLog.Errorf("Failed to import xpub: %v", err)
+			wlltLog.Errorf("Import of account %q: %v", accountName, err)
+		}
+		if !imported {
 			return
 		}
-		wlltLog.Infof("Xpub import completed: %v", string(result))
-
-		if services.WalletGeneration() != startGen {
-			wlltLog.Warnf("Aborting xpub post-import setup for %q: active wallet changed", accountName)
-			return
-		}
-
-		// If the user supplied a BIP44 account index, record it so offline signing
-		// derives against the right account on the device. The imported account's
-		// dcrwallet number (>= 2^31) is resolved by name. Omitted for a monitor-only
-		// xpub - no mapping is stored.
-		if req.AccountIndex != nil {
-			accts, aerr := services.FetchAllAccounts(ctx)
-			if aerr != nil {
-				wlltLog.Warnf("Failed to resolve imported account %q to record BIP44 index: %v", accountName, aerr)
-			} else if services.WalletGeneration() == startGen {
-				for _, a := range accts {
-					if strings.EqualFold(a.AccountName, accountName) && a.AccountNumber >= importedAccountNumber {
-						if serr := services.SetXpubAccountIndex(ctx, a.AccountNumber, *req.AccountIndex); serr != nil {
-							wlltLog.Warnf("Failed to record BIP44 index for account %q: %v", accountName, serr)
-						}
-						break
-					}
-				}
-			}
-		}
-
-		if services.WalletGeneration() != startGen {
-			return
-		}
-
-		// Step 2: Discover address usage
-		wlltLog.Info("Step 2/3: Discovering address usage across blockchain...")
-		_, err = rpc.WalletClient.RawRequest(ctx, "discoverusage", nil)
-		if err != nil {
-			wlltLog.Errorf("Failed to discover address usage: %v", err)
-			return
-		}
-		wlltLog.Info("Address discovery completed - wallet database updated")
-
-		// Step 3: Wait for wallet to be ready, then rescan from block 0 via gRPC
-		wlltLog.Info("Step 3/3: Waiting 5 seconds for wallet to load transaction filter...")
-		time.Sleep(5 * time.Second)
-		if services.WalletGeneration() != startGen {
-			return
-		}
-
-		// Start gRPC rescan from genesis
-		wlltLog.Info("Starting gRPC rescan from block 0...")
-		startRescanForGen(startGen, 0)
+		finishXpubImports(startGen)
 	}()
 
-	// Return immediately - the frontend will poll wallet status to track rescan progress
 	response := types.ImportXpubResponse{
 		Success: true,
 		Message: fmt.Sprintf("Xpub import started for account '%s'. Now discovering addresses and rescanning blockchain. This typically takes 5-30 minutes.", accountName),
 	}
 
 	writeJSON(w, response)
+}
+
+// ImportAccountsHandler imports several accounts in one request and answers
+// when all are in the wallet. Address discovery and the rescan for them run
+// once, in the background.
+func ImportAccountsHandler(w http.ResponseWriter, r *http.Request) {
+	if !walletRPCReady(w) {
+		return
+	}
+	var req types.ImportAccountsRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	if len(req.Accounts) == 0 || len(req.Accounts) > services.MaxImportAccounts {
+		http.Error(w, fmt.Sprintf("between 1 and %d accounts are imported at once", services.MaxImportAccounts), http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), importAccountsTimeout)
+	defer cancel()
+
+	startGen := services.WalletGeneration()
+	doneMaint := services.BeginWalletMaintenance()
+	wlltLog.Infof("Importing %d accounts", len(req.Accounts))
+	results, imported := services.ImportAccounts(ctx, req.Accounts)
+	if imported == 0 {
+		doneMaint()
+	} else {
+		go func() {
+			defer doneMaint()
+			finishXpubImports(startGen)
+		}()
+	}
+	writeJSON(w, types.ImportAccountsResponse{Results: results, Imported: imported})
+}
+
+// importAccountsTimeout bounds the import of one request's accounts.
+const importAccountsTimeout = 2 * time.Minute
+
+// Hooks of the import finish step, replaceable in tests.
+var (
+	importSyncPhase = func() services.SyncPhase { return services.GetSyncSnapshot().Phase }
+	importDiscover  = func(ctx context.Context) error {
+		_, err := rpc.WalletClient.RawRequest(ctx, "discoverusage", nil)
+		return err
+	}
+	// importWalletSynced asks the wallet itself, for when no sync was reported yet.
+	importWalletSynced = func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		status, err := services.FetchWalletStatus(ctx)
+		return err == nil && status != nil && status.Status == "synced"
+	}
+	importRescan = startRescanForGen
+	// importSettle lets the wallet load its transaction filter after discovery.
+	importSettle = 5 * time.Second
+	// importSyncPoll and importSyncWait pace and bound the wait for a wallet
+	// that is still syncing.
+	importSyncPoll = 2 * time.Second
+	importSyncWait = 6 * time.Hour
+)
+
+// finishXpubImports makes the wallet find the history of accounts just
+// imported. A wallet that has not reached address discovery does it in its
+// own sync, which discovers addresses and scans afterwards. Any other wallet
+// is waited for until synced, then asked to discover address usage and
+// rescanned once. A wallet whose sync was not reported yet, as right after
+// it was created, is watched until it says where it is.
+func finishXpubImports(startGen uint64) {
+	deadline := time.Now().Add(importSyncWait)
+wait:
+	for {
+		if services.WalletGeneration() != startGen {
+			return
+		}
+		switch importSyncPhase() {
+		case services.SyncPhaseUnsynced, services.SyncPhaseFetchingCfilters, services.SyncPhaseFetchingHeaders:
+			wlltLog.Info("Imported accounts are covered by the wallet's own sync, no rescan started")
+			return
+		case services.SyncPhaseSynced:
+			break wait
+		case services.SyncPhaseUnknown:
+			if importWalletSynced() {
+				break wait
+			}
+		}
+		if time.Now().After(deadline) {
+			wlltLog.Warn("Wallet did not finish syncing, the imported accounts were not rescanned")
+			return
+		}
+		time.Sleep(importSyncPoll)
+	}
+
+	wlltLog.Info("Discovering address usage of the imported accounts...")
+	if err := importDiscover(context.Background()); err != nil {
+		wlltLog.Errorf("Failed to discover address usage: %v", err)
+		return
+	}
+	time.Sleep(importSettle)
+	if services.WalletGeneration() != startGen {
+		return
+	}
+	wlltLog.Info("Starting gRPC rescan from block 0...")
+	importRescan(startGen, 0)
 }
 
 // RescanWalletHandler handles wallet rescan requests

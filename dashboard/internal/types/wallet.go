@@ -26,6 +26,8 @@ type WalletStatus struct {
 	RescanInProgress bool    `json:"rescanInProgress"`
 	SyncMessage      string  `json:"syncMessage"`
 	IsWatchOnly      bool    `json:"isWatchOnly"` // dcrwallet reports the wallet is watching-only (no spending keys)
+	// SigningDevice names the air-gapped device a watch-only wallet signs with.
+	SigningDevice string `json:"signingDevice,omitempty"`
 }
 
 type AccountInfo struct {
@@ -129,6 +131,27 @@ type ImportXpubRequest struct {
 	// omitted value is distinguishable from a deliberate 0.
 	AccountIndex *uint32 `json:"accountIndex,omitempty"`
 	Rescan       bool    `json:"rescan"`
+}
+
+// ImportAccountsRequest lists accounts to import in one go.
+type ImportAccountsRequest struct {
+	Accounts []ImportXpubRequest `json:"accounts"`
+}
+
+// ImportAccountResult reports one account of an ImportAccountsRequest. Error
+// may be set beside Imported when the account is in the wallet but its device
+// index was not recorded.
+type ImportAccountResult struct {
+	AccountName  string  `json:"accountName"`
+	AccountIndex *uint32 `json:"accountIndex,omitempty"`
+	Imported     bool    `json:"imported"`
+	Error        string  `json:"error,omitempty"`
+}
+
+// ImportAccountsResponse reports every account of the request, in its order.
+type ImportAccountsResponse struct {
+	Results  []ImportAccountResult `json:"results"`
+	Imported int                   `json:"imported"`
 }
 
 type ImportXpubResponse struct {
@@ -266,9 +289,11 @@ type BroadcastSignedTxResponse struct {
 }
 
 // SignRequestExport carries a sign request for an air-gapped hardware wallet:
-// the bytes of the .dcrtx file and the same request as UR codes, one part per
-// frame of an animated QR code.
+// the request itself, which is the .dcrtx file of a device that reads files
+// and what a signed transaction is checked against, and the request as the UR
+// codes the device scans, one part per frame of an animated QR code.
 type SignRequestExport struct {
+	Device              string   `json:"device"`
 	SignRequestB64      string   `json:"signRequestB64"`
 	SignRequestParts    []string `json:"signRequestParts"`
 	AccountFp           string   `json:"accountFp,omitempty"`
@@ -309,8 +334,10 @@ type AirgapMessageRequestInput struct {
 }
 
 // AirgapMessageRequest carries a message signing request as .dcrmsg file
-// bytes and as UR codes.
+// bytes and as UR codes. RequestB64 and FileName are empty for a device that
+// reads no files.
 type AirgapMessageRequest struct {
+	Device       string   `json:"device"`
 	RequestB64   string   `json:"requestB64"`
 	RequestParts []string `json:"requestParts"`
 	FileName     string   `json:"fileName"`
@@ -389,8 +416,16 @@ type ParseAccountExportRequest struct {
 	NewWallet bool `json:"newWallet,omitempty"`
 }
 
+// ParseAccountExportResponse lists the accounts of an export. Device names
+// the device the export tells of, empty when it tells none (a bare key).
 type ParseAccountExportResponse struct {
 	Entries []AccountExportEntry `json:"entries"`
+	Device  string               `json:"device,omitempty"`
+}
+
+// SigningDeviceRequest names the device a watch-only wallet signs with.
+type SigningDeviceRequest struct {
+	Device string `json:"device"`
 }
 
 type RescanRequest struct {

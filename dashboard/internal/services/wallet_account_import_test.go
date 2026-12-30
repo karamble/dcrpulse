@@ -34,7 +34,7 @@ func airgapFixture(t *testing.T, name string) []byte {
 func TestParseAccountExportFromDevice(t *testing.T) {
 	want := types.AccountExportEntry{Account: 0, Dpub: deviceDpub, Name: "Default", Fp: deviceFp, Device: "Passport Prime"}
 	for _, name := range []string{"account.dcracct", "account.ur"} {
-		entries, err := parseAccountExport(airgapFixture(t, name), chaincfg.MainNetParams())
+		entries, _, err := parseAccountExport(airgapFixture(t, name), chaincfg.MainNetParams())
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -44,7 +44,7 @@ func TestParseAccountExportFromDevice(t *testing.T) {
 	}
 
 	// A bare account key carries its index but no name or device.
-	entries, err := parseAccountExport([]byte(deviceDpub), chaincfg.MainNetParams())
+	entries, _, err := parseAccountExport([]byte(deviceDpub), chaincfg.MainNetParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestParseAccountExportRejects(t *testing.T) {
 	file := string(airgapFixture(t, "account.dcracct"))
 	mainnet := chaincfg.MainNetParams()
 
-	if _, err := parseAccountExport([]byte(file), chaincfg.TestNet3Params()); err == nil ||
+	if _, _, err := parseAccountExport([]byte(file), chaincfg.TestNet3Params()); err == nil ||
 		!strings.Contains(err.Error(), "this wallet runs on") {
 		t.Fatalf("mainnet export accepted by a testnet wallet: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestParseAccountExportRejects(t *testing.T) {
 		"the old balance":     "dcr=1.23\n",
 	}
 	for name, input := range tests {
-		if _, err := parseAccountExport([]byte(input), mainnet); err == nil {
+		if _, _, err := parseAccountExport([]byte(input), mainnet); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -79,7 +79,7 @@ func TestParseAccountExportRejects(t *testing.T) {
 func TestParseAccountExportShortensLongNames(t *testing.T) {
 	long := strings.Repeat("n", 60)
 	file := strings.Replace(string(airgapFixture(t, "account.dcracct")), `"name": "Default"`, `"name": "`+long+`"`, 1)
-	entries, err := parseAccountExport([]byte(file), chaincfg.MainNetParams())
+	entries, _, err := parseAccountExport([]byte(file), chaincfg.MainNetParams())
 	if err != nil {
 		t.Fatal(err)
 	}

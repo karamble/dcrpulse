@@ -48,15 +48,20 @@ func ParseSignedTransaction(data []byte) ([]byte, *wire.MsgTx, error) {
 
 	// Scanned codes: the parts of the device's UR:DCR-SIGNED-TX series.
 	if text := strings.TrimSpace(string(data)); len(text) > 3 && strings.EqualFold(text[:3], "ur:") {
-		urType, payload, err := ur.Decode(strings.Fields(text)...)
+		urType, _, err := ur.Decode(strings.Fields(text)...)
 		if err != nil {
 			return nil, nil, err
 		}
 		if urType != dcrairgap.URSignedTx {
 			return nil, nil, fmt.Errorf("the code is %q, not a signed transaction", urType)
 		}
-		if txBytes, tx, ok := deserializeTx(payload); ok {
-			return txBytes, tx, nil
+		// The module reads the code of either device.
+		if signed, err := dcrairgap.ParseSignedTx([]byte(text)); err == nil {
+			if raw, err := signed.Bytes(); err == nil {
+				if txBytes, tx, ok := deserializeTx(raw); ok {
+					return txBytes, tx, nil
+				}
+			}
 		}
 		return nil, nil, fmt.Errorf("the code holds no valid Decred transaction")
 	}

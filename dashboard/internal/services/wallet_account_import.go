@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -24,29 +25,62 @@ import (
 const accountExportMaxName = 50
 
 // ParseAccountExport reads what the device exports for pairing: a .dcracct
-// file, a scanned UR:DCR-ACCOUNT code or a bare account key. Every key must
-// be an account key of the wallet's network. Parse-only: nothing is imported.
-func ParseAccountExport(ctx context.Context, data []byte) ([]types.AccountExportEntry, error) {
+// file, a scanned UR:DCR-ACCOUNT or UR:DCR-ACCOUNTS code or a bare account
+// key, and names the device the export tells of. Every key must be an account
+// key of the wallet's network; a Keystone code lists both networks, of which
+// the wallet's is kept. Parse-only: nothing is imported.
+func ParseAccountExport(ctx context.Context, data []byte) ([]types.AccountExportEntry, dcrairgap.Device, error) {
 	params, err := chainParams(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	return parseAccountExport(data, params)
 }
 
-func parseAccountExport(data []byte, params *chaincfg.Params) ([]types.AccountExportEntry, error) {
-	accounts, err := dcrairgap.ParseAccounts(data)
-	if err != nil {
-		return nil, err
+// ErrOtherSigningDevice marks an export of another device than the one the
+// wallet signs with.
+var ErrOtherSigningDevice = errors.New("the export is from another device than the one this wallet signs with")
+
+// CheckExportDevice refuses an export that names another device than the
+// active watch-only wallet signs with.
+func CheckExportDevice(ctx context.Context, exported dcrairgap.Device) error {
+	if exported.String() == "" || !ActiveWalletIsWatchOnly(ctx) {
+		return nil
 	}
+	if bound := walletSigningDevice(ctx); bound != exported {
+		return fmt.Errorf("%w: the wallet is paired with a %s, the export is from a %s", ErrOtherSigningDevice, deviceLabel(bound), deviceLabel(exported))
+	}
+	return nil
+}
+
+// deviceLabel names a device in messages.
+func deviceLabel(d dcrairgap.Device) string {
+	switch d {
+	case dcrairgap.DevicePassport:
+		return "Passport Prime"
+	case dcrairgap.DeviceKeystone:
+		return "Keystone"
+	}
+	return "device"
+}
+
+func parseAccountExport(data []byte, params *chaincfg.Params) ([]types.AccountExportEntry, dcrairgap.Device, error) {
+	pairing, err := dcrairgap.ParsePairing(data)
+	if err != nil {
+		return nil, 0, err
+	}
+	accounts := pairing.Accounts
 	entries := make([]types.AccountExportEntry, 0, len(accounts))
 	for _, a := range accounts {
 		exported, err := dcrairgap.Params(a.Network)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if exported.Net != params.Net {
-			return nil, fmt.Errorf("the export is for %s, this wallet runs on %s", a.Network, params.Name)
+			if pairing.Device == dcrairgap.DeviceKeystone {
+				continue
+			}
+			return nil, 0, fmt.Errorf("the export is for %s, this wallet runs on %s", a.Network, params.Name)
 		}
 		name := a.Name
 		if len(name) > accountExportMaxName {
@@ -61,7 +95,10 @@ func parseAccountExport(data []byte, params *chaincfg.Params) ([]types.AccountEx
 			Device:           a.Device,
 		})
 	}
-	return entries, nil
+	if len(entries) == 0 {
+		return nil, 0, fmt.Errorf("the export holds no account for %s", params.Name)
+	}
+	return entries, pairing.Device, nil
 }
 
 // parseAccountXpub decodes an account extended public key for params and

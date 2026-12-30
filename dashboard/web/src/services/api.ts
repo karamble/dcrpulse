@@ -179,6 +179,8 @@ export interface WalletStatus {
   rescanInProgress: boolean;
   syncMessage: string;
   isWatchOnly: boolean;
+  // signingDevice names the air-gapped device a watch-only wallet signs with.
+  signingDevice?: string;
 }
 
 export interface AccountInfo {
@@ -349,6 +351,30 @@ export const importXpub = async (
   if (accountIndex !== undefined) body.accountIndex = accountIndex;
   const response = await api.post<ImportXpubResponse>('/wallet/importxpub', body);
   return response.data;
+};
+
+// AccountImport is one account to add to the active wallet from an account
+// key; accountIndex is the index the signing device derives it under.
+export interface AccountImport {
+  xpub: string;
+  accountName: string;
+  accountIndex?: number;
+}
+
+// AccountImportResult reports one account of importAccounts. error may be set
+// beside imported when the account is in the wallet without its device index.
+export interface AccountImportResult {
+  accountName: string;
+  accountIndex?: number;
+  imported: boolean;
+  error?: string;
+}
+
+// importAccounts adds several accounts in one request and answers when all are
+// in the wallet. The wallet scans for their history once, afterwards.
+export const importAccounts = async (accounts: AccountImport[]): Promise<AccountImportResult[]> => {
+  const response = await api.post<{ results: AccountImportResult[] }>('/wallet/import-accounts', { accounts });
+  return response.data.results || [];
 };
 
 export interface NextAddressResponse {
@@ -638,8 +664,10 @@ export const checkUrProgress = async (parts: string[]): Promise<UrProgress> => {
 };
 
 // AirgapMessageRequest is a request for an air-gapped hardware wallet to sign
-// a message, as .dcrmsg file bytes and as UR codes.
+// a message, as UR codes and, for a device that reads files, as .dcrmsg file
+// bytes with their name.
 export interface AirgapMessageRequest {
+  device: string;
   requestB64: string;
   requestParts: string[];
   fileName: string;
@@ -741,9 +769,12 @@ export const broadcastSignedTransaction = async (input: SignedTxInput): Promise<
 };
 
 // SignRequestExport carries the sign request an air-gapped hardware wallet
-// signs, as .dcrtx file bytes and as UR codes (one part per frame of an
-// animated QR code), plus the same amount/fee summary the send preview shows.
+// signs: the request itself (the .dcrtx file of a device that reads files,
+// and what a signed transaction is checked against) and the UR codes the
+// device scans (one part per frame of an animated QR code), plus the same
+// amount/fee summary the send preview shows.
 export interface SignRequestExport {
+  device: string;
   signRequestB64: string;
   signRequestParts: string[];
   accountFp?: string;
@@ -804,7 +835,7 @@ export interface AccountExportEntry {
 }
 
 // AccountExportInput is a .dcracct file as base64, or text: a pasted or
-// scanned UR:DCR-ACCOUNT code or an account key.
+// scanned pairing code or an account key.
 export interface AccountExportInput {
   fileB64?: string;
   text?: string;
@@ -813,12 +844,24 @@ export interface AccountExportInput {
 // newWallet skips the conflict annotation against the currently open wallet
 // (used by the create-watch-only wizard, which imports into a wallet that does
 // not exist yet).
-export const parseAccountExport = async (input: AccountExportInput, newWallet = false): Promise<AccountExportEntry[]> => {
-  const response = await api.post<{ entries: AccountExportEntry[] }>('/wallet/parse-account-export', {
+// AccountExport lists the accounts of an export. device names the device the
+// export tells of, empty when it tells none (a bare account key).
+export interface AccountExport {
+  entries: AccountExportEntry[];
+  device: string;
+}
+
+export const parseAccountExport = async (input: AccountExportInput, newWallet = false): Promise<AccountExport> => {
+  const response = await api.post<{ entries: AccountExportEntry[]; device?: string }>('/wallet/parse-account-export', {
     ...input,
     newWallet,
   });
-  return response.data.entries || [];
+  return { entries: response.data.entries || [], device: response.data.device || '' };
+};
+
+// setSigningDevice records the device the active watch-only wallet signs with.
+export const setSigningDevice = async (device: string): Promise<void> => {
+  await api.post('/wallet/signing-device', { device });
 };
 
 export const triggerRescan = async (): Promise<any> => {
@@ -905,6 +948,7 @@ export interface CreateWalletRequest {
   watchOnly?: boolean;               // True to create a watching-only wallet from extendedPubKey (no seed)
   extendedPubKey?: string;           // Required when watchOnly: dpub/tpub extended public key
   accountIndex?: number;             // Optional: BIP44 index of extendedPubKey's device account (offline signing)
+  signingDevice?: string;            // Optional when watchOnly: the air-gapped device the wallet signs with
 }
 
 export interface CreateWalletResponse {
@@ -963,6 +1007,7 @@ export interface WalletInfo {
   hasDb: boolean;
   isDefault: boolean;
   isWatchOnly: boolean;
+  signingDevice?: string;
   isPrivacy: boolean;
   lastAccess?: number;
   active: boolean;

@@ -22,9 +22,11 @@ type WalletInfo struct {
 	HasDB       bool   `json:"hasDb"`
 	IsDefault   bool   `json:"isDefault"`
 	IsWatchOnly bool   `json:"isWatchOnly"`
-	IsPrivacy   bool   `json:"isPrivacy"`
-	LastAccess  int64  `json:"lastAccess,omitempty"`
-	Active      bool   `json:"active"`
+	// SigningDevice names the device a watch-only wallet signs with.
+	SigningDevice string `json:"signingDevice,omitempty"`
+	IsPrivacy     bool   `json:"isPrivacy"`
+	LastAccess    int64  `json:"lastAccess,omitempty"`
+	Active        bool   `json:"active"`
 	// Service data filed under the wallet's name, which a delete also removes.
 	HasLightning  bool `json:"hasLightning"`
 	HasBisonRelay bool `json:"hasBisonRelay"`
@@ -72,6 +74,9 @@ func ListWallets(ctx context.Context) ([]WalletInfo, error) {
 		if cfg, err := config.LoadWalletCfg(network, name); err == nil {
 			info.LastAccess = cfg.LastAccess()
 			_, _ = cfg.Get(config.KeyIsWatchOnly, &info.IsWatchOnly)
+			if info.IsWatchOnly {
+				info.SigningDevice = storedSigningDevice(cfg).String()
+			}
 			_, _ = cfg.Get(config.KeyEnablePrivacy, &info.IsPrivacy)
 		}
 		out = append(out, info)

@@ -19,6 +19,7 @@ import (
 	"dcrpulse/internal/alerts"
 	"dcrpulse/internal/config"
 	"dcrpulse/internal/rpc"
+	"github.com/karamble/dcrairgap"
 )
 
 var walletNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -221,7 +222,7 @@ func CreateNamedWallet(ctx context.Context, name, publicPass string, privatePass
 // accountIndex optionally records the BIP44 index of the xpub's device account
 // for the wallet's default account 0, so offline signing derives against the
 // right account even when the wallet was created from a non-zero device account.
-func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub string, accountIndex *uint32) error {
+func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub string, accountIndex *uint32, device dcrairgap.Device) error {
 	walletLifecycleMu.Lock()
 	defer walletLifecycleMu.Unlock()
 	network, err := newWalletSlot(ctx, name)
@@ -253,6 +254,11 @@ func CreateNamedWatchOnlyWallet(ctx context.Context, name, publicPass, xpub stri
 		wlltLog.Warnf("Watch-only create: ensure open: %v", err)
 	}
 	cacheWatchOnly(ctx, true)
+	if device.String() != "" {
+		if err := SetSigningDevice(ctx, device); err != nil {
+			wlltLog.Warnf("Watch-only create: record signing device %s: %v", device, err)
+		}
+	}
 	if accountIndex != nil {
 		if err := SetXpubAccountIndex(ctx, 0, *accountIndex); err != nil {
 			wlltLog.Warnf("Watch-only create: record account index %d: %v", *accountIndex, err)

@@ -16,6 +16,7 @@ import {
   type ValidateAddressResponse,
 } from '../../services/api';
 import { useWalletReady } from '../../hooks/useWalletReady';
+import { signingDeviceInfo, urLinesFile } from '../../utils/signingDevice';
 import { apiError } from '../../utils/apiError';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
@@ -182,6 +183,7 @@ const SignMessage = () => {
 // watch-only wallet holds no key, so the request goes to the device as a file
 // or QR code and the signature comes back the same way.
 const SignWithDevice = () => {
+  const device = signingDeviceInfo(useWalletReady().signingDevice);
   const [address, setAddress] = useState('');
   const [message, setMessage] = useState('');
   const [request, setRequest] = useState<AirgapMessageRequest | null>(null);
@@ -240,7 +242,11 @@ const SignWithDevice = () => {
         icon={PenLine}
         variant="section"
         title="Sign a message with the hardware wallet"
-        subtitle="Prove you hold an address. The Decred app of a Passport Prime signs the message with the key of that address."
+        subtitle={
+          device.id === 'passport'
+            ? 'Prove you hold an address. The Decred app of a Passport Prime signs the message with the key of that address.'
+            : `Prove you hold an address. The ${device.name} signs the message with the key of that address.`
+        }
         className="mb-4"
       />
       <div className="space-y-4">
@@ -279,23 +285,37 @@ const SignWithDevice = () => {
           </button>
           {request && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="p-4 rounded-lg bg-background border border-border space-y-3">
-                  <h4 className="text-sm font-semibold">By file</h4>
-                  <button
-                    type="button"
-                    onClick={() => downloadBlob(b64ToBytes(request.requestB64), request.fileName)}
-                    className={OUTLINE}
-                  >
-                    Download {request.fileName}
-                  </button>
-                  <p className="text-xs text-muted-foreground">
-                    Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.
-                  </p>
-                </div>
+              <div className={request.fileName ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>
+                {request.fileName && (
+                  <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+                    <h4 className="text-sm font-semibold">By file</h4>
+                    <button
+                      type="button"
+                      onClick={() => downloadBlob(b64ToBytes(request.requestB64), request.fileName)}
+                      className={OUTLINE}
+                    >
+                      Download {request.fileName}
+                    </button>
+                    <p className="text-xs text-muted-foreground">
+                      Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.
+                    </p>
+                  </div>
+                )}
                 <div className="p-4 rounded-lg bg-background border border-border space-y-3">
                   <h4 className="text-sm font-semibold">By QR code</h4>
-                  <AnimatedQr parts={request.requestParts} caption={'On the device, choose "Scan QR".'} />
+                  <AnimatedQr
+                    parts={request.requestParts}
+                    caption={request.fileName ? 'On the device, choose "Scan QR".' : 'On the device, tap the scan button.'}
+                  />
+                  {!request.fileName && (
+                    <button
+                      type="button"
+                      onClick={() => downloadBlob(urLinesFile(request.requestParts), 'message.ur', 'text/plain')}
+                      className={OUTLINE}
+                    >
+                      Download code (.ur)
+                    </button>
+                  )}
                 </div>
               </div>
               <Alert tone="info" title="Check on the device before you sign">
@@ -308,7 +328,9 @@ const SignWithDevice = () => {
           <section className="space-y-3 pt-4 border-t border-border/50">
             <h3 className="text-sm font-semibold">2. Bring the signature back</h3>
             <p className="text-sm text-muted-foreground">
-              The device saves message-signed.dcrmsg to the Airlock folder, or shows the signature as a QR code.
+              {device.hasFiles
+                ? 'The device saves message-signed.dcrmsg to the Airlock folder, or shows the signature as a QR code.'
+                : 'The device shows the signature as a QR code.'}
             </p>
             <input
               ref={fileRef}
@@ -322,14 +344,16 @@ const SignWithDevice = () => {
               }}
             />
             <div className="flex flex-wrap items-start gap-2">
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => fileRef.current?.click()}
-                className={OUTLINE}
-              >
-                Load signature file (.dcrmsg)
-              </button>
+              {device.hasFiles && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => fileRef.current?.click()}
+                  className={OUTLINE}
+                >
+                  Load signature file (.dcrmsg)
+                </button>
+              )}
               <QrScanner
                 label="Scan the signature with the camera"
                 disabled={busy !== null}

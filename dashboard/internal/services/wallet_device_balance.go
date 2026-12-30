@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -99,11 +100,17 @@ func deviceBalanceEntry(network string, fp [4]byte, atoms int64, nextIndex uint3
 	return text, ur.Encode(dcrairgap.URBalance, text), nil
 }
 
+// ErrDeviceShowsNoBalance marks a signing device that takes no balance.
+var ErrDeviceShowsNoBalance = errors.New("the signing device of this wallet shows no balance sent to it")
+
 // BuildDeviceBalance assembles the balance exports of the active wallet: one
 // per account except dcrwallet's literal "imported" private-key bucket, which
 // has no account key and so no fingerprint. It uses no private keys and works
 // for watch-only wallets.
 func BuildDeviceBalance(ctx context.Context) (*types.DeviceBalanceExport, error) {
+	if !walletSigningDevice(ctx).HasBalance() {
+		return nil, ErrDeviceShowsNoBalance
+	}
 	if rpc.WalletGrpcClient == nil {
 		return nil, fmt.Errorf("wallet gRPC client not initialized")
 	}

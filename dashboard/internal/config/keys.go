@@ -20,6 +20,9 @@ const (
 	// (not a Decrediton key); needed because the device derives keys by BIP44 index.
 	KeyXpubAccountIndexes = "xpub_account_indexes"
 	KeyGapLimit           = "gap_limit"
+	// KeySigningDevice names the air-gapped device a watch-only wallet signs
+	// with ("passport", "keystone"). Absent means the Passport. dcrpulse-only.
+	KeySigningDevice = "signing_device"
 
 	// Global config keys (live in /dashboard-data/config.json).
 	KeyAllowedExternalRequests = "allowed_external_requests"

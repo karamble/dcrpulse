@@ -276,8 +276,8 @@ github.com/juju/qthttptest v0.0.1/go.mod h1://LCf/Ls22/rPw2u1yWukUJvYtfPY4nYpWUl
 github.com/juju/schema v1.0.0/go.mod h1:Y+ThzXpUJ0E7NYYocAbuvJ7vTivXfrof/IfRPq/0abI=
 github.com/juju/webbrowser v0.0.0-20160309143629-54b8c57083b4/go.mod h1:G6PCelgkM6cuvyD10iYJsjLBsSadVXtJ+nBxFAxE2BU=
 github.com/julienschmidt/httprouter v1.2.0/go.mod h1:SYymIcj16QtmaHHD7aYtjjsJG7VTCxuUUipMqKk8s4w=
-github.com/karamble/dcrairgap v0.3.1 h1:AlhamWLSON4czoDxWJuVOs+SpjMg4z8QhL+s8mZYSnk=
-github.com/karamble/dcrairgap v0.3.1/go.mod h1:4l5bFzr4NOD68oavpq0X2LS1pzPhFcsYUxmUYjD+rNk=
+github.com/karamble/dcrairgap v0.4.0 h1:Ys4Hdzv1ABMjIcE/VwZVQLZQPL+bjHhLfcSuEGiCgYM=
+github.com/karamble/dcrairgap v0.4.0/go.mod h1:4l5bFzr4NOD68oavpq0X2LS1pzPhFcsYUxmUYjD+rNk=
 github.com/karamble/dcrlnlpd v0.0.0-20260925100731-e0a7424d2d11 h1:wtLa4Y48dDc1IiBo7c++/YW+NFARr4Af2YZ9CIokylg=
 github.com/karamble/dcrlnlpd v0.0.0-20260925100731-e0a7424d2d11/go.mod h1:BUzN1bYiiymWqEYKf2sGDW+Qd9yVzb3wc57Nc2IoM48=
 github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=

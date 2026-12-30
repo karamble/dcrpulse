@@ -15,6 +15,8 @@ export interface WalletReadiness {
   // isWatchOnly mirrors dcrwallet's watching-only flag for the active wallet;
   // gates spend features that cannot work without private keys.
   isWatchOnly: boolean;
+  // signingDevice names the air-gapped device a watch-only wallet signs with.
+  signingDevice: string;
   // version is the daemon-reported dcrwallet version, exposed so the footer
   // needs no separate /wallet/status fetch.
   version: string;
@@ -22,7 +24,7 @@ export interface WalletReadiness {
 
 const store = createPolledStore<WalletReadiness>({
   ms: 5000,
-  initial: { ready: false, message: '', progress: 0, loading: true, isWatchOnly: false, version: '' },
+  initial: { ready: false, message: '', progress: 0, loading: true, isWatchOnly: false, signingDevice: '', version: '' },
   load: async () => {
     const s = await getWalletStatus();
     const ready = s.status === 'synced';
@@ -32,6 +34,7 @@ const store = createPolledStore<WalletReadiness>({
       progress: typeof s.syncProgress === 'number' ? s.syncProgress : 0,
       loading: false,
       isWatchOnly: !!s.isWatchOnly,
+      signingDevice: s.signingDevice || '',
       version: s.version || '',
     };
   },
@@ -43,6 +46,7 @@ const store = createPolledStore<WalletReadiness>({
       progress: 0,
       loading: false,
       isWatchOnly: false,
+      signingDevice: '',
       version: '',
     };
   },
@@ -55,3 +59,7 @@ const store = createPolledStore<WalletReadiness>({
 export function useWalletReady(): WalletReadiness {
   return store.use();
 }
+
+// refreshWalletReady asks for the wallet status now, after a change the next
+// poll would only show seconds later.
+export const refreshWalletReady = (): void => store.refresh();

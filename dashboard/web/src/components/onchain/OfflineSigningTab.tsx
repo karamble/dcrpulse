@@ -32,6 +32,7 @@ import {
   buildSignRequest,
   decodeSignedTransaction,
   fetchDeviceBalance,
+  setSigningDevice,
   getAccounts,
 } from '../../services/api';
 import { AddressGroups } from '../AddressGroups';
@@ -40,6 +41,9 @@ import { formatAtoms, parseDcrAmount, validateDcrAmount } from '../../utils/amou
 import { apiError } from '../../utils/apiError';
 import { b64ToBytes, blobToB64 } from '../../utils/base64';
 import { downloadBlob } from '../../utils/files';
+import { signingDeviceInfo, urLinesFile, type SigningDevice } from '../../utils/signingDevice';
+import { refreshWalletReady, useWalletReady } from '../../hooks/useWalletReady';
+import { SigningDeviceDialog } from '../airgap/SigningDeviceChoice';
 import { Alert } from '../common/Alert';
 import { CardHeader } from '../common/CardHeader';
 import { Spinner } from '../common/Spinner';
@@ -59,27 +63,41 @@ const textButtonClass = 'text-sm text-primary hover:underline disabled:opacity-5
 const scriptClassLabel = (sc: string): string => (sc === 'NULL_DATA' ? 'OP_RETURN' : sc);
 
 interface HandOffProps {
-  downloadLabel: string;
-  onDownload: () => void;
-  fileNote: string;
+  // file is the way by file, of a device that reads files.
+  file?: { label: string; onDownload: () => void; note: string };
   parts: string[];
+  // codeFile names the text file the code is saved as, for a device without
+  // files of its own.
+  codeFile?: string;
 }
 
-// HandOff offers the two ways to the device as equal halves: a file for the
-// Airlock folder, or a QR code for its camera.
-const HandOff = ({ downloadLabel, onDownload, fileNote, parts }: HandOffProps) => (
-  <div className="grid gap-4 sm:grid-cols-2">
-    <div className="p-4 rounded-lg bg-background border border-border space-y-3">
-      <h3 className="text-sm font-semibold">By file</h3>
-      <button type="button" onClick={onDownload} className={outlineClass}>
-        <Download className="h-4 w-4" />
-        {downloadLabel}
-      </button>
-      <p className="text-xs text-muted-foreground">{fileNote}</p>
-    </div>
+// HandOff offers the ways to the device: a file for the Airlock folder beside
+// a QR code for its camera, or the QR code alone with its text as a file.
+const HandOff = ({ file, parts, codeFile }: HandOffProps) => (
+  <div className={file ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4'}>
+    {file && (
+      <div className="p-4 rounded-lg bg-background border border-border space-y-3">
+        <h3 className="text-sm font-semibold">By file</h3>
+        <button type="button" onClick={file.onDownload} className={outlineClass}>
+          <Download className="h-4 w-4" />
+          {file.label}
+        </button>
+        <p className="text-xs text-muted-foreground">{file.note}</p>
+      </div>
+    )}
     <div className="p-4 rounded-lg bg-background border border-border space-y-3">
       <h3 className="text-sm font-semibold">By QR code</h3>
-      <AnimatedQr parts={parts} caption={'On the device, choose "Scan QR".'} />
+      <AnimatedQr parts={parts} caption={file ? 'On the device, choose "Scan QR".' : 'On the device, tap the scan button.'} />
+      {codeFile && (
+        <button
+          type="button"
+          onClick={() => downloadBlob(urLinesFile(parts), codeFile, 'text/plain')}
+          className={smallOutlineClass}
+        >
+          <Download className="h-4 w-4" />
+          Download code (.ur)
+        </button>
+      )}
     </div>
   </div>
 );
@@ -376,33 +394,45 @@ const BuildPanel = ({ construct, onRequest }: BuildPanelProps) => {
 
 // SignOnDevicePanel hands the built transaction to the device and says what
 // to check there before signing.
-const SignOnDevicePanel = ({ construct }: { construct: SignRequestExport | null }) => (
+const SignOnDevicePanel = ({ construct, hasFiles }: { construct: SignRequestExport | null; hasFiles: boolean }) => (
   <div className={cardClass}>
     <CardHeader
       icon={Smartphone}
       variant="section"
       title="2. Sign on the device"
-      subtitle="Take the transaction to the device as a file or as a QR code."
+      subtitle={
+        hasFiles
+          ? 'Take the transaction to the device as a file or as a QR code.'
+          : 'Take the transaction to the device as a QR code.'
+      }
       className="mb-4"
     />
     {construct ? (
       <div className="space-y-4">
-        <HandOff
-          downloadLabel="Download transaction.dcrtx"
-          onDownload={() =>
-            downloadBlob(b64ToBytes(construct.signRequestB64), 'transaction.dcrtx', 'application/octet-stream')
-          }
-          fileNote={'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.'}
-          parts={construct.signRequestParts}
-        />
+        {hasFiles ? (
+          <HandOff
+            file={{
+              label: 'Download transaction.dcrtx',
+              onDownload: () =>
+                downloadBlob(b64ToBytes(construct.signRequestB64), 'transaction.dcrtx', 'application/octet-stream'),
+              note: 'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.',
+            }}
+            parts={construct.signRequestParts}
+          />
+        ) : (
+          <HandOff parts={construct.signRequestParts} codeFile="transaction.ur" />
+        )}
         <Alert tone="info" icon={ShieldCheck} title="Check on the device before you sign">
-          Compare the recipient, the amount and the network fee with step 1. The device lists the change as
-          verified change to its own keys. Sign only if everything matches, otherwise choose "Reject".
+          {hasFiles
+            ? 'Compare the recipient, the amount and the network fee with step 1. The device lists the change as verified change to its own keys. Sign only if everything matches, otherwise choose "Reject".'
+            : 'Compare the recipient, the amount and the network fee with step 1. Confirm only if everything matches, otherwise go back on the device.'}
         </Alert>
         <p className="text-sm text-muted-foreground">
-          The device saves transaction-signed.dcrtx to the Airlock folder, or shows the signed transaction as a
-          QR code. Keep this page open until then. If you leave it or change step 1, the signed transaction is
-          no longer checked against this one.
+          {hasFiles
+            ? 'The device saves transaction-signed.dcrtx to the Airlock folder, or shows the signed transaction as a QR code.'
+            : 'The device shows the signed transaction as a QR code.'}{' '}
+          Keep this page open until then. If you leave it or change step 1, the signed transaction is no longer
+          checked against this one.
         </p>
       </div>
     ) : (
@@ -425,12 +455,14 @@ interface ReadError {
 interface ImportSignedPanelProps {
   // signRequestB64 is the transaction of step 1, or null when there is none.
   signRequestB64: string | null;
+  // hasFiles: the device also returns its answer as a file.
+  hasFiles: boolean;
   onBroadcast: () => void;
 }
 
 // ImportSignedPanel reads a signed transaction into a preview, then broadcasts
 // it on a click. Broadcasting uses no private keys, so watch-only wallets work.
-const ImportSignedPanel = ({ signRequestB64, onBroadcast: onBroadcastDone }: ImportSignedPanelProps) => {
+const ImportSignedPanel = ({ signRequestB64, hasFiles, onBroadcast: onBroadcastDone }: ImportSignedPanelProps) => {
   const [source, setSource] = useState<Source | null>(null);
   const [checkRequest, setCheckRequest] = useState(true);
   // The transaction of step 1 the preview was checked against, sent again on broadcast.
@@ -641,7 +673,7 @@ const ImportSignedPanel = ({ signRequestB64, onBroadcast: onBroadcastDone }: Imp
               Clear
             </button>
           </div>
-        ) : (
+        ) : !hasFiles ? null : (
           <button
             type="button"
             disabled={busy}
@@ -984,9 +1016,11 @@ const DeviceBalancePanel = () => {
               </div>
               {refresh}
               <HandOff
-                downloadLabel={`Download ${data.fileName}`}
-                onDownload={onDownload}
-                fileNote={'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.'}
+                file={{
+                  label: `Download ${data.fileName}`,
+                  onDownload,
+                  note: 'Copy it to the Airlock folder of the Decred app. On the device, choose "Airlock Files" and open it.',
+                }}
                 parts={[selected.balanceUR]}
               />
             </div>
@@ -1008,16 +1042,48 @@ export const OfflineSigningTab = () => {
   const [construct, setConstruct] = useState<SignRequestExport | null>(null);
   // round restarts step 1 and the balance card after a broadcast.
   const [round, setRound] = useState(0);
+  const { signingDevice } = useWalletReady();
+  const device = signingDeviceInfo(signingDevice);
+  const [choosing, setChoosing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // A transaction built for one device is not taken to another.
+  const built = construct && construct.device === device.id ? construct : null;
+
+  const changeDevice = async (next: SigningDevice) => {
+    if (next === device.id) {
+      setChoosing(false);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await setSigningDevice(next);
+      refreshWalletReady();
+      setConstruct(null);
+      setRound((r) => r + 1);
+      setChoosing(false);
+    } catch (err: any) {
+      setSaveError(apiError(err, 'Could not change the signing device'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="p-4 rounded-xl bg-muted/10 border border-border/50 flex items-start gap-3">
         <ShieldCheck className="h-5 w-5 text-primary mt-0.5 shrink-0" />
         <div>
-          <h2 className="text-base font-semibold">Sign with a Foundation Passport Prime</h2>
+          <h2 className="text-base font-semibold">
+            Sign with a {device.id === 'passport' ? `${device.maker} ${device.name}` : device.name}
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Spend from the Decred app of an air-gapped Passport Prime. Build the transaction here, sign it on the
-            device, then load the signed transaction here and broadcast it. Where the device says "Koban", use
-            this dashboard. The keys never leave the device.
+            {device.id === 'passport'
+              ? 'Spend from the Decred app of an air-gapped Passport Prime.'
+              : 'Spend from an air-gapped Keystone 3 Pro running the Decred firmware.'}{' '}
+            Build the transaction here, sign it on the device, then load the signed transaction here and broadcast
+            it. Where the device says "Koban", use this dashboard. The keys never leave the device.
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             To sign a message with the device, use{' '}
@@ -1026,23 +1092,46 @@ export const OfflineSigningTab = () => {
             </Link>
             .
           </p>
+          <p className="mt-2 text-sm">
+            <span className="text-muted-foreground">Signing device of this wallet:</span>{' '}
+            <span className="font-medium">{device.name}</span>{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setSaveError(null);
+                setChoosing(true);
+              }}
+              className={textButtonClass}
+            >
+              Change
+            </button>
+          </p>
         </div>
-        <img
-          src="/images/foundation.svg"
-          alt="Foundation"
-          className="hidden sm:block h-5 w-auto ml-auto shrink-0 mt-0.5"
-        />
+        <img src={device.logo} alt={device.maker} className="hidden sm:block h-5 w-auto ml-auto shrink-0 mt-0.5" />
       </div>
-      <BuildPanel key={`build-${round}`} construct={construct} onRequest={setConstruct} />
-      <SignOnDevicePanel construct={construct} />
+      {choosing && (
+        <SigningDeviceDialog
+          detected={null}
+          initial={device.id}
+          title="Signing device of this wallet"
+          confirmLabel="Save"
+          busy={saving}
+          error={saveError}
+          onClose={() => setChoosing(false)}
+          onConfirm={(next) => void changeDevice(next)}
+        />
+      )}
+      <BuildPanel key={`build-${round}`} construct={built} onRequest={setConstruct} />
+      <SignOnDevicePanel construct={built} hasFiles={device.hasFiles} />
       <ImportSignedPanel
-        signRequestB64={construct?.signRequestB64 ?? null}
+        signRequestB64={built?.signRequestB64 ?? null}
+        hasFiles={device.hasFiles}
         onBroadcast={() => {
           setConstruct(null);
           setRound((r) => r + 1);
         }}
       />
-      <DeviceBalancePanel key={`balance-${round}`} />
+      {device.hasBalance && <DeviceBalancePanel key={`balance-${round}`} />}
     </div>
   );
 };
