@@ -16,6 +16,7 @@ import (
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
 	"dcrpulse/internal/utils"
+	"github.com/karamble/dcrairgap"
 )
 
 // daemonSwitchTimeout bounds operations that relaunch the dcrwallet daemon and
@@ -132,7 +133,15 @@ func CreateNamedWalletHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "a new watch-only wallet must be created from the device's account 0 (index 0); import further accounts after creation")
 			return
 		}
-		if err := services.CreateNamedWatchOnlyWallet(ctx, name, req.PublicPassphrase, strings.TrimSpace(req.ExtendedPubKey), req.AccountIndex); err != nil {
+		var device dcrairgap.Device
+		if req.SigningDevice != "" {
+			var derr error
+			if device, derr = dcrairgap.ParseDevice(req.SigningDevice); derr != nil {
+				writeJSONError(w, http.StatusBadRequest, derr.Error())
+				return
+			}
+		}
+		if err := services.CreateNamedWatchOnlyWallet(ctx, name, req.PublicPassphrase, strings.TrimSpace(req.ExtendedPubKey), req.AccountIndex, device); err != nil {
 			wlltLog.Errorf("Error creating watch-only wallet %q: %v", name, err)
 			writeJSONStatus(w, http.StatusInternalServerError, types.CreateWalletResponse{Success: false, Message: err.Error()})
 			return

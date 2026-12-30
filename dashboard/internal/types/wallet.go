@@ -26,6 +26,8 @@ type WalletStatus struct {
 	RescanInProgress bool    `json:"rescanInProgress"`
 	SyncMessage      string  `json:"syncMessage"`
 	IsWatchOnly      bool    `json:"isWatchOnly"` // dcrwallet reports the wallet is watching-only (no spending keys)
+	// SigningDevice names the air-gapped device a watch-only wallet signs with.
+	SigningDevice string `json:"signingDevice,omitempty"`
 }
 
 type AccountInfo struct {
@@ -267,8 +269,10 @@ type BroadcastSignedTxResponse struct {
 
 // SignRequestExport carries a sign request for an air-gapped hardware wallet:
 // the bytes of the .dcrtx file and the same request as UR codes, one part per
-// frame of an animated QR code.
+// frame of an animated QR code. SignRequestB64 is empty for a device that
+// reads no files.
 type SignRequestExport struct {
+	Device              string   `json:"device"`
 	SignRequestB64      string   `json:"signRequestB64"`
 	SignRequestParts    []string `json:"signRequestParts"`
 	AccountFp           string   `json:"accountFp,omitempty"`
@@ -309,8 +313,10 @@ type AirgapMessageRequestInput struct {
 }
 
 // AirgapMessageRequest carries a message signing request as .dcrmsg file
-// bytes and as UR codes.
+// bytes and as UR codes. RequestB64 and FileName are empty for a device that
+// reads no files.
 type AirgapMessageRequest struct {
+	Device       string   `json:"device"`
 	RequestB64   string   `json:"requestB64"`
 	RequestParts []string `json:"requestParts"`
 	FileName     string   `json:"fileName"`
@@ -389,8 +395,16 @@ type ParseAccountExportRequest struct {
 	NewWallet bool `json:"newWallet,omitempty"`
 }
 
+// ParseAccountExportResponse lists the accounts of an export. Device names
+// the device the export tells of, empty when it tells none (a bare key).
 type ParseAccountExportResponse struct {
 	Entries []AccountExportEntry `json:"entries"`
+	Device  string               `json:"device,omitempty"`
+}
+
+// SigningDeviceRequest names the device a watch-only wallet signs with.
+type SigningDeviceRequest struct {
+	Device string `json:"device"`
 }
 
 type RescanRequest struct {

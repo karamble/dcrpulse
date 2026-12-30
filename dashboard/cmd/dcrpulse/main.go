@@ -727,6 +727,7 @@ func main() {
 	api.HandleFunc("/wallet/build-sign-request", handlers.BuildSignRequestHandler).Methods("POST")
 	api.HandleFunc("/wallet/device-balance", handlers.DeviceBalanceHandler).Methods("GET")
 	api.HandleFunc("/wallet/parse-account-export", handlers.ParseAccountExportHandler).Methods("POST")
+	api.HandleFunc("/wallet/signing-device", handlers.SigningDeviceHandler).Methods("POST")
 	api.HandleFunc("/wallet/airgap/message-request", handlers.AirgapMessageRequestHandler).Methods("POST")
 	api.HandleFunc("/wallet/airgap/message-signature", handlers.AirgapMessageSignatureHandler).Methods("POST")
 	api.Handle("/wallet/airgap/scan-frame",

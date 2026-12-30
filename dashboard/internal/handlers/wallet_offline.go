@@ -16,6 +16,7 @@ import (
 	"dcrpulse/internal/rpc"
 	"dcrpulse/internal/services"
 	"dcrpulse/internal/types"
+	"github.com/karamble/dcrairgap"
 )
 
 // decodeSignedTxInput resolves the request's signed-transaction bytes. A
@@ -173,17 +174,47 @@ func ParseAccountExportHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	entries, err := services.ParseAccountExport(ctx, data)
+	entries, device, err := services.ParseAccountExport(ctx, data)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	// The create-new-wallet wizard imports into a wallet that does not exist
-	// yet; the open wallet's accounts must not flag its entries.
+	// yet; the open wallet's accounts and device must not flag its entries.
 	if !req.NewWallet {
+		if err := services.CheckExportDevice(ctx, device); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		services.AnnotateAccountExportConflicts(ctx, entries)
 	}
-	writeJSON(w, types.ParseAccountExportResponse{Entries: entries})
+	writeJSON(w, types.ParseAccountExportResponse{Entries: entries, Device: device.String()})
+}
+
+// SigningDeviceHandler records the air-gapped device the active watch-only
+// wallet signs with.
+func SigningDeviceHandler(w http.ResponseWriter, r *http.Request) {
+	var req types.SigningDeviceRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+	device, err := dcrairgap.ParseDevice(req.Device)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := services.SetSigningDevice(ctx, device); err != nil {
+		if errors.Is(err, services.ErrNotWatchOnly) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		wlltLog.Errorf("SetSigningDevice failed: %v", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, types.SigningDeviceRequest{Device: device.String()})
 }
 
 // DeviceBalanceHandler exports the balance of every account for an air-gapped
@@ -198,6 +229,10 @@ func DeviceBalanceHandler(w http.ResponseWriter, r *http.Request) {
 
 	export, err := services.BuildDeviceBalance(ctx)
 	if err != nil {
+		if errors.Is(err, services.ErrDeviceShowsNoBalance) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if services.IsDaemonUnreachable(err) {
 			respondDaemonError(w, r, services.LogComponentDcrwallet, err)
 			return

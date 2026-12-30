@@ -154,6 +154,7 @@ func FetchWalletStatus(ctx context.Context) (*types.WalletStatus, error) {
 		RescanInProgress: rescanInProgress,
 		SyncMessage:      syncMessage,
 		IsWatchOnly:      ActiveWalletIsWatchOnly(ctx),
+		SigningDevice:    activeSigningDeviceName(ctx),
 	}, nil
 }
 

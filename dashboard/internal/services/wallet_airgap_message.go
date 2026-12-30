@@ -36,7 +36,8 @@ var ErrMessageSignatureRefused = errors.New("the signature was refused")
 // BuildMessageSignRequest asks an air-gapped device to sign message with the
 // key of one of the wallet's addresses. It uses no private keys.
 func BuildMessageSignRequest(ctx context.Context, address, message string) (*types.AirgapMessageRequest, error) {
-	if message == "" || len(message) > dcrairgap.MaxMessageSize {
+	device := walletSigningDevice(ctx)
+	if message == "" || len(message) > device.Limits().MessageSize {
 		return nil, ErrMessageNotSignable
 	}
 	va, err := ValidateAddress(ctx, address)
@@ -66,24 +67,32 @@ func BuildMessageSignRequest(ctx context.Context, address, message string) (*typ
 		return nil, err
 	}
 	req := dcrairgap.MessageRequest{
-		Network:         network,
-		Account:         account,
-		Branch:          addressBranch(va),
-		Index:           va.Index,
-		AccountFP:       &fp,
-		Message:         message,
-		ExpectedAddress: address,
+		Network:   network,
+		Account:   account,
+		Branch:    addressBranch(va),
+		Index:     va.Index,
+		AccountFP: &fp,
+		Message:   message,
 	}
-	encoded, err := req.Encode()
+	// A device that reads files is told the address it must sign with. The
+	// other one returns the signature alone, checked here against the address.
+	if device.HasFiles() {
+		req.ExpectedAddress = address
+	}
+	payload, err := req.Payload(device)
 	if err != nil {
 		return nil, err
 	}
-	return &types.AirgapMessageRequest{
-		RequestB64:   base64.StdEncoding.EncodeToString(encoded),
-		RequestParts: ur.EncodeParts(dcrairgap.URSignMessage, encoded, ur.MaxFragment),
-		FileName:     airgapMessageFile,
+	out := &types.AirgapMessageRequest{
+		Device:       device.String(),
+		RequestParts: ur.EncodeParts(dcrairgap.URSignMessage, payload, ur.MaxFragment),
 		AccountFp:    hex.EncodeToString(fp[:]),
-	}, nil
+	}
+	if device.HasFiles() {
+		out.RequestB64 = base64.StdEncoding.EncodeToString(payload)
+		out.FileName = airgapMessageFile
+	}
+	return out, nil
 }
 
 // ReadMessageSignature reads the device's answer to a message request (the
@@ -105,6 +114,9 @@ func readMessageSignature(data []byte, address, message, walletNetwork string) (
 	if err != nil {
 		return refuse(err)
 	}
+	// A signature that names no address is checked against the one asked for.
+	bare := sig.Address == ""
+	sig.Bind(walletNetwork, address)
 	signed, err := dcrairgap.Params(sig.Network)
 	if err != nil {
 		return refuse(err)
@@ -118,9 +130,9 @@ func readMessageSignature(data []byte, address, message, walletNetwork string) (
 	if err := sig.Verify(message); err != nil {
 		return refuse(err)
 	}
-	return &types.AirgapMessageSignature{
-		Address:   sig.Address,
-		Signature: sig.Base64(),
-		AccountFp: hex.EncodeToString(sig.AccountFP[:]),
-	}, nil
+	out := &types.AirgapMessageSignature{Address: sig.Address, Signature: sig.Base64()}
+	if !bare {
+		out.AccountFp = hex.EncodeToString(sig.AccountFP[:])
+	}
+	return out, nil
 }
