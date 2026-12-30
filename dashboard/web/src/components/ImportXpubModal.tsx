@@ -4,31 +4,27 @@
 
 import { useState, useEffect } from 'react';
 import { X, CheckCircle, Loader2 } from 'lucide-react';
-import { importXpub, getAccounts } from '../services/api';
+import { importAccounts, importXpub, getAccounts } from '../services/api';
 import { useWalletReady } from '../hooks/useWalletReady';
 import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { apiError } from '../utils/apiError';
 import { Modal } from './common/Modal';
 import { Alert } from './common/Alert';
+import { Spinner } from './common/Spinner';
 
 // Reserved system accounts that other daemons / dcrwallet bind to by name and
 // must never be reused for an imported xpub. Mirrors services.IsReservedAccountName.
 const RESERVED_ACCOUNT_NAMES = ['mixed', 'unmixed', 'lightning', 'dex', 'imported'];
 
-// Seconds between two imports: importxpub takes one call per 30 s.
-const IMPORT_PAUSE_S = 31;
-
 // One account of a device import: where it stands and the text of its row.
 interface QueueRow {
-  state: 'pending' | 'importing' | 'waiting' | 'imported' | 'failed';
+  state: 'importing' | 'imported' | 'failed';
   text: string;
 }
 
 const ROW_TONE: Record<QueueRow['state'], string> = {
-  pending: 'text-muted-foreground shrink-0',
   importing: 'text-foreground shrink-0',
-  waiting: 'text-muted-foreground shrink-0',
   imported: 'text-success shrink-0',
   failed: 'text-destructive text-right break-words min-w-0',
 };
@@ -53,9 +49,9 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   // Selection from a device account-export file; non-empty switches the modal
-  // from manual entry to the sequential file import.
+  // from manual entry to the import of the selection.
   const [fileSelected, setFileSelected] = useState<SelectedAccountEntry[]>([]);
-  // account -> live status while the sequential file import runs.
+  // account -> status of its row while and after the import of the selection.
   const [queue, setQueue] = useState<Record<number, QueueRow> | null>(null);
   // Result of the last device import run, null before one has ended.
   const [summary, setSummary] = useState<{ imported: number; total: number } | null>(null);
@@ -100,42 +96,42 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
     return value.startsWith('dpub') || value.startsWith('tpub');
   };
 
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-  // Sequential import of the file selection through the existing single-import
-  // path. importxpub is rate-limited (one call per 30s) and each import starts
-  // an async rescan that dcrwallet serializes, so the entries are spaced out.
+  // The selection is added in one request, which answers when every account
+  // is in the wallet; the wallet then scans for their history once.
   const runFileImport = async () => {
     setLoading(true);
     setSummary(null);
     const status: Record<number, QueueRow> = {};
     fileSelected.forEach((en) => {
-      status[en.account] = { state: 'pending', text: 'waiting' };
+      status[en.account] = { state: 'importing', text: 'importing…' };
     });
     setQueue({ ...status });
     let imported = 0;
-    for (let i = 0; i < fileSelected.length; i++) {
-      const en = fileSelected[i];
-      status[en.account] = { state: 'importing', text: 'importing…' };
-      setQueue({ ...status });
-      try {
-        const result = await importXpub(en.dpub, en.editedName || `account-${en.account}`, en.account, true);
-        if (!result.success) throw new Error(result.message || 'import failed');
-        status[en.account] = { state: 'imported', text: 'imported' };
-        imported++;
-      } catch (err: any) {
-        status[en.account] = { state: 'failed', text: apiError(err, 'failed') };
-      }
-      setQueue({ ...status });
-      if (i < fileSelected.length - 1) {
-        const next = fileSelected[i + 1].account;
-        for (let left = IMPORT_PAUSE_S; left > 0; left--) {
-          status[next] = { state: 'waiting', text: `next import in ${left} s` };
-          setQueue({ ...status });
-          await sleep(1000);
+    try {
+      const results = await importAccounts(
+        fileSelected.map((en) => ({
+          xpub: en.dpub,
+          accountName: en.editedName || `account-${en.account}`,
+          accountIndex: en.account,
+        })),
+      );
+      // The answer lists the accounts in the order they were sent.
+      fileSelected.forEach((en, i) => {
+        const r = results[i];
+        if (r?.imported && !r.error) {
+          status[en.account] = { state: 'imported', text: 'imported' };
+          imported++;
+        } else {
+          status[en.account] = { state: 'failed', text: r?.error || 'not imported' };
         }
-      }
+      });
+    } catch (err: any) {
+      const reason = apiError(err, 'failed');
+      fileSelected.forEach((en) => {
+        status[en.account] = { state: 'failed', text: reason };
+      });
     }
+    setQueue({ ...status });
     setLoading(false);
     setSummary({ imported, total: fileSelected.length });
     if (imported > 0) {
@@ -310,6 +306,19 @@ export const ImportXpubModal = ({ isOpen, onClose, onSuccess }: ImportXpubModalP
           <div className="p-4 rounded-lg bg-muted/5 border border-border/50 space-y-2">
             <h4 className="text-sm font-semibold">From the hardware wallet</h4>
             <AccountExportPicker disabled={loading} onSelectionChange={setFileSelected} />
+          </div>
+        )}
+
+        {queue && loading && (
+          <div role="status" className="p-4 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
+            <div className="flex items-center gap-3">
+              <Spinner className="inline-block h-5 w-5" />
+              <p className="font-semibold">Please wait, creating accounts</p>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Adding {fileSelected.length} {fileSelected.length === 1 ? 'account' : 'accounts'} of the device to the
+              wallet. Keep this window open.
+            </p>
           </div>
         )}
 

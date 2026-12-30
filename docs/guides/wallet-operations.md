@@ -75,7 +75,7 @@ In the Wallet Dashboard:
 - On a Keystone: open the menu, choose **"Connect Software Wallet"** and then **"Decred Koban"**, and scan the animated QR code it shows with the camera of this computer. It lists accounts 0 to 4; the first one that can be imported starts selected
 - On a Passport: open the Decred app and choose **"Pair Koban"**. Save the `.dcracct` file to the Airlock and load it, or scan the QR code it shows with the camera of this computer, or type in its `UR:DCR-ACCOUNT` code
 - Each account is listed with its fingerprint; compare it with the one on the device. An account of a passphrase wallet is marked as such
-- A selection replaces the manual fields below, and the chosen accounts import one at a time, waiting out the 30-second rate limit between each
+- A selection replaces the manual fields below, and the chosen accounts are added in one step; each is then listed as imported or with the reason it was not
 - The keys of a Passport belong to its Decred app. They are recovered through the Passport and its app, not by typing the backup words into another Decred wallet
 - A watch-only wallet signs with one device. A wallet paired with one device refuses the pairing export of the other
 
