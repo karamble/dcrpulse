@@ -2,15 +2,15 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WalletSetup } from './WalletSetup';
-import { createNamedWallet, generateSeed, listWallets, parseAccountExport } from '../services/api';
+import { createNamedWallet, generateSeed, importAccounts, listWallets, parseAccountExport } from '../services/api';
 
 vi.mock('../services/api', () => ({
   generateSeed: vi.fn(),
   createNamedWallet: vi.fn(),
-  importXpub: vi.fn(),
+  importAccounts: vi.fn(),
   listWallets: vi.fn(),
   parseAccountExport: vi.fn(),
 }));
@@ -214,5 +214,105 @@ describe('watch-only signing device', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByRole('radio')).toBeNull();
     expect((screen.getByRole('button', { name: 'Create Watch-only Wallet' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('watch-only wallet with several device accounts', () => {
+  const dpub = (n: number) => `dpub${n}` + 'k'.repeat(100);
+  const entries = [0, 1, 2].map((account) => ({ account, name: '', dpub: dpub(account), fp: `0000000${account}` }));
+
+  // create builds the wallet from a Keystone export with all three accounts
+  // ticked and returns what the wizard was given to call when it is done.
+  const create = async () => {
+    vi.mocked(createNamedWallet).mockReset();
+    vi.mocked(importAccounts).mockReset();
+    vi.mocked(listWallets).mockResolvedValue({ wallets: [] } as never);
+    vi.mocked(createNamedWallet).mockResolvedValue({ success: true } as never);
+    vi.mocked(parseAccountExport).mockResolvedValue({ device: 'keystone', entries } as never);
+    const onComplete = vi.fn();
+    const { container } = render(<WalletSetup onComplete={onComplete} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Watch-only wallet/ }));
+    const fakeFile = { name: 'pairing.dcracct', arrayBuffer: async () => new Uint8Array([123, 125]).buffer } as unknown as File;
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [fakeFile] } });
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Use this device' }));
+    for (const box of screen.getAllByRole('checkbox') as HTMLInputElement[]) {
+      if (!box.checked) fireEvent.click(box);
+    }
+    return onComplete;
+  };
+
+  it('adds the further accounts in one request and says to wait while it runs', async () => {
+    let finish: (results: unknown) => void = () => {};
+    const onComplete = await create();
+    vi.mocked(importAccounts).mockReturnValue(new Promise((resolve) => { finish = resolve as never; }) as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Watch-only Wallet' }));
+
+    expect(await screen.findByText('Please wait, creating accounts')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Adding 2 more accounts of the device to the wallet. Keep this page open.');
+    expect(screen.queryByText('Redirecting to your dashboard...')).toBeNull();
+    expect(importAccounts).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(importAccounts).mock.calls[0][0]).toEqual([
+      { xpub: dpub(1), accountName: 'account-1', accountIndex: 1 },
+      { xpub: dpub(2), accountName: 'account-2', accountIndex: 2 },
+    ]);
+    // The wallet itself was created from account 0.
+    expect(vi.mocked(createNamedWallet).mock.calls[0][0].extendedPubKey).toBe(dpub(0));
+    expect(onComplete).not.toHaveBeenCalled();
+
+    finish([
+      { accountName: 'account-1', accountIndex: 1, imported: true },
+      { accountName: 'account-2', accountIndex: 2, imported: true },
+    ]);
+    expect(await screen.findByText('Accounts created')).toBeTruthy();
+    expect(screen.queryByText('Please wait, creating accounts')).toBeNull();
+    expect(screen.getAllByText('added')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(onComplete).not.toHaveBeenCalled();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1), { timeout: 4000 });
+  });
+
+  it('shows why an account was not added and waits for a click', async () => {
+    const onComplete = await create();
+    vi.mocked(importAccounts).mockResolvedValue([
+      { accountName: 'account-1', accountIndex: 1, imported: true },
+      { accountName: 'account-2', accountIndex: 2, imported: false, error: 'An account with that name already exists' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Watch-only Wallet' }));
+
+    expect(await screen.findByText('Some accounts were not added')).toBeTruthy();
+    expect(screen.getByText('An account with that name already exists')).toBeTruthy();
+    expect(screen.getAllByText('added')).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 2300));
+    expect(onComplete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the accounts could not be added at all', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onComplete = await create();
+    vi.mocked(importAccounts).mockRejectedValue(
+      Object.assign(new Error('failed'), { response: { data: 'Too many requests' } }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create Watch-only Wallet' }));
+
+    expect(await screen.findByText('Some accounts were not added')).toBeTruthy();
+    expect(screen.getByText('Too many requests')).toBeTruthy();
+    expect(onComplete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for no import when only the first account is chosen', async () => {
+    const onComplete = await create();
+    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    fireEvent.click(boxes[1]);
+    fireEvent.click(boxes[2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Watch-only Wallet' }));
+    expect(await screen.findByText('Redirecting to your dashboard...')).toBeTruthy();
+    expect(screen.queryByText('Please wait, creating accounts')).toBeNull();
+    expect(importAccounts).not.toHaveBeenCalled();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1), { timeout: 4000 });
   });
 });

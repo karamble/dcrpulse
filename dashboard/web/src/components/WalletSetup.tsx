@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { Copy, Check, AlertCircle, Lock, Key, Shield, CheckCircle, Eye, EyeOff, Sprout, RotateCcw } from 'lucide-react';
-import { generateSeed, createNamedWallet, importXpub, listWallets } from '../services/api';
+import { generateSeed, createNamedWallet, importAccounts, listWallets, type AccountImportResult } from '../services/api';
 import { KeyEnds } from './AddressGroups';
 import { AccountExportPicker, SelectedAccountEntry } from './AccountExportPicker';
 import { SigningDeviceChoice, SigningDeviceDialog } from './airgap/SigningDeviceChoice';
@@ -70,7 +70,13 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
   const [signingDevice, setSigningDevice] = useState<SigningDevice | null>(null);
   const [detectedDevice, setDetectedDevice] = useState<SigningDevice | null>(null);
   const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
-  const [importNote, setImportNote] = useState<string | null>(null);
+  // The import of the further device accounts after the wallet was created:
+  // results is null while it runs.
+  const [accountImport, setAccountImport] = useState<{
+    total: number;
+    results: AccountImportResult[] | null;
+    failure: string | null;
+  } | null>(null);
   const [seedBackupConfirmed, setSeedBackupConfirmed] = useState(false);
   const [confirmWords, setConfirmWords] = useState<Record<number, string>>({});
   const [randomWordIndices, setRandomWordIndices] = useState<number[]>([]);
@@ -214,6 +220,15 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     setConfirmPrivatePass('');
   };
 
+  // leaveSetup hands over to the wallet overview.
+  const leaveSetup = () => {
+    if (onComplete) {
+      onComplete();
+    } else {
+      window.location.assign('/wallet');
+    }
+  };
+
   const handleCreateWallet = async () => {
     const isWatchOnly = mode === 'watchonly';
     const failureStep: WizardStep = isWatchOnly ? 'watchonly' : mode === 'restore' ? 'passphrases' : 'confirm';
@@ -251,36 +266,37 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
         setSeedHex('');
         clearPassphrases();
         setConfirmWords({});
-        // Any further accounts selected from the device file import now,
-        // spaced for the importxpub rate limit (one call per 30s); each
-        // import kicks an async rescan dcrwallet serializes internally.
+        // Any further accounts selected from the device export are added in
+        // one request; the wallet's first sync finds their history.
         const remaining = isWatchOnly ? fileAccounts.slice(1) : [];
-        for (let i = 0; i < remaining.length; i++) {
-          const en = remaining[i];
-          setImportNote(`Importing account "${en.editedName}" (${i + 1}/${remaining.length})...`);
+        let allAdded = true;
+        if (remaining.length > 0) {
+          setAccountImport({ total: remaining.length, results: null, failure: null });
           try {
-            if (i > 0) await new Promise((r) => setTimeout(r, 31_000));
-            const res = await importXpub(en.dpub, en.editedName || `account-${en.account}`, en.account, true);
-            if (!res.success) throw new Error(res.message || 'import failed');
+            const results = await importAccounts(
+              remaining.map((en) => ({
+                xpub: en.dpub,
+                accountName: en.editedName || `account-${en.account}`,
+                accountIndex: en.account,
+              })),
+            );
+            allAdded = results.length === remaining.length && results.every((r) => r.imported && !r.error);
+            setAccountImport({ total: remaining.length, results, failure: null });
           } catch (impErr: any) {
             console.error('post-create account import failed:', impErr);
-            setImportNote(
-              `Account "${en.editedName}": ${apiError(impErr, 'import failed')}`,
-            );
-            await new Promise((r) => setTimeout(r, 1500));
+            allAdded = false;
+            setAccountImport({
+              total: remaining.length,
+              results: [],
+              failure: apiError(impErr, 'The accounts could not be added'),
+            });
           }
         }
-        if (remaining.length > 0) setImportNote('Accounts imported.');
         // Send the user to the Overview after a brief success screen so
         // they land on the sync-progress card even if they navigated
-        // away from /wallet before triggering creation.
-        setTimeout(() => {
-          if (onComplete) {
-            onComplete();
-          } else {
-            window.location.assign('/wallet');
-          }
-        }, 2000);
+        // away from /wallet before triggering creation. A failed account
+        // waits for a click instead, so its reason can be read.
+        if (allAdded) setTimeout(leaveSetup, 2000);
       } else {
         setError(response.message || 'Failed to create wallet');
         failed();
@@ -304,6 +320,13 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
     : null;
   const publicTooShort = publicPassphrase !== '' && publicPassphrase.length < 8;
   const privateTooShort = privatePassphrase !== '' && privatePassphrase.length < 8;
+  const importFailed =
+    !!accountImport &&
+    accountImport.results !== null &&
+    (accountImport.failure !== null ||
+      accountImport.results.length !== accountImport.total ||
+      accountImport.results.some((r) => !r.imported || !!r.error));
+
   const canSubmitPassphrases =
     privatePassphrase !== '' &&
     confirmPrivatePass !== '' &&
@@ -1056,8 +1079,62 @@ export const WalletSetup = ({ onComplete, onCancel }: WalletSetupProps = {}) => 
                 </div>
               </div>
               <h2 className="text-2xl font-bold text-green-500">Wallet Created Successfully!</h2>
-              <p className="text-muted-foreground">Redirecting to your dashboard...</p>
-              {importNote && <p className="text-sm text-muted-foreground">{importNote}</p>}
+              {!accountImport && <p className="text-muted-foreground">Redirecting to your dashboard...</p>}
+              {accountImport && accountImport.results === null && (
+                <div role="status" className="p-5 rounded-xl border border-primary/30 bg-primary/5 space-y-3">
+                  <div className="flex items-center justify-center gap-3">
+                    <Spinner className="inline-block h-6 w-6" />
+                    <p className="text-lg font-semibold">Please wait, creating accounts</p>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Adding {accountImport.total} more {accountImport.total === 1 ? 'account' : 'accounts'} of the
+                    device to the wallet. Keep this page open.
+                  </p>
+                </div>
+              )}
+              {accountImport && accountImport.results !== null && (
+                <div className="p-5 rounded-xl border border-border/50 bg-muted/10 space-y-3 text-left">
+                  <p className="text-base font-semibold text-center">
+                    {importFailed ? 'Some accounts were not added' : 'Accounts created'}
+                  </p>
+                  {accountImport.failure && (
+                    <p className="text-sm text-red-500 break-words">{accountImport.failure}</p>
+                  )}
+                  <ul className="space-y-1.5">
+                    {accountImport.results.map((r) => (
+                      <li key={r.accountName} className="flex items-start gap-2 text-sm">
+                        {r.imported && !r.error ? (
+                          <CheckCircle className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
+                        )}
+                        <span className="min-w-0 break-words">
+                          <span className="font-medium">{r.accountName}</span>{' '}
+                          <span className="text-muted-foreground">
+                            {r.imported && !r.error ? 'added' : r.error || 'not added'}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {importFailed ? (
+                    <div className="text-center space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        An account that is missing can be added later under the wallet's accounts.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={leaveSetup}
+                        className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90"
+                      >
+                        Continue
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground text-center">Redirecting to your dashboard...</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

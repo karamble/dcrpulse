@@ -353,6 +353,30 @@ export const importXpub = async (
   return response.data;
 };
 
+// AccountImport is one account to add to the active wallet from an account
+// key; accountIndex is the index the signing device derives it under.
+export interface AccountImport {
+  xpub: string;
+  accountName: string;
+  accountIndex?: number;
+}
+
+// AccountImportResult reports one account of importAccounts. error may be set
+// beside imported when the account is in the wallet without its device index.
+export interface AccountImportResult {
+  accountName: string;
+  accountIndex?: number;
+  imported: boolean;
+  error?: string;
+}
+
+// importAccounts adds several accounts in one request and answers when all are
+// in the wallet. The wallet scans for their history once, afterwards.
+export const importAccounts = async (accounts: AccountImport[]): Promise<AccountImportResult[]> => {
+  const response = await api.post<{ results: AccountImportResult[] }>('/wallet/import-accounts', { accounts });
+  return response.data.results || [];
+};
+
 export interface NextAddressResponse {
   address: string;
   accountNumber: number;

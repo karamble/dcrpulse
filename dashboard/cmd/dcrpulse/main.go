@@ -399,6 +399,9 @@ func main() {
 	api.Handle("/wallet/importxpub",
 		middleware.RateLimit("importxpub", 30*time.Second, 1)(
 			http.HandlerFunc(handlers.ImportXpubHandler))).Methods("POST")
+	api.Handle("/wallet/import-accounts",
+		middleware.RateLimit("importxpub", 30*time.Second, 1)(
+			http.HandlerFunc(handlers.ImportAccountsHandler))).Methods("POST")
 	api.HandleFunc("/wallet/accounts", handlers.GetAccountsHandler).Methods("GET")
 	api.HandleFunc("/wallet/create-account", handlers.CreateAccountHandler).Methods("POST")
 	api.HandleFunc("/wallet/rename-account", handlers.RenameAccountHandler).Methods("POST")

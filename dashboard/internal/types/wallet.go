@@ -133,6 +133,27 @@ type ImportXpubRequest struct {
 	Rescan       bool    `json:"rescan"`
 }
 
+// ImportAccountsRequest lists accounts to import in one go.
+type ImportAccountsRequest struct {
+	Accounts []ImportXpubRequest `json:"accounts"`
+}
+
+// ImportAccountResult reports one account of an ImportAccountsRequest. Error
+// may be set beside Imported when the account is in the wallet but its device
+// index was not recorded.
+type ImportAccountResult struct {
+	AccountName  string  `json:"accountName"`
+	AccountIndex *uint32 `json:"accountIndex,omitempty"`
+	Imported     bool    `json:"imported"`
+	Error        string  `json:"error,omitempty"`
+}
+
+// ImportAccountsResponse reports every account of the request, in its order.
+type ImportAccountsResponse struct {
+	Results  []ImportAccountResult `json:"results"`
+	Imported int                   `json:"imported"`
+}
+
 type ImportXpubResponse struct {
 	Success    bool   `json:"success"`
 	Message    string `json:"message"`
