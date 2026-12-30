@@ -31,7 +31,7 @@ require (
 	github.com/gorilla/mux v1.8.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jrick/logrotate v1.1.2
-	github.com/karamble/dcrairgap v0.3.2-0.20261230173117-fda49dcd9869
+	github.com/karamble/dcrairgap v0.4.0
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.1
