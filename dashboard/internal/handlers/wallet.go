@@ -277,6 +277,13 @@ var (
 		_, err := rpc.WalletClient.RawRequest(ctx, "discoverusage", nil)
 		return err
 	}
+	// importWalletSynced asks the wallet itself, for when no sync was reported yet.
+	importWalletSynced = func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		status, err := services.FetchWalletStatus(ctx)
+		return err == nil && status != nil && status.Status == "synced"
+	}
 	importRescan = startRescanForGen
 	// importSettle lets the wallet load its transaction filter after discovery.
 	importSettle = 5 * time.Second
@@ -287,23 +294,28 @@ var (
 )
 
 // finishXpubImports makes the wallet find the history of accounts just
-// imported. A wallet still fetching headers does it in its own sync, which
-// discovers addresses and scans afterwards. Any other wallet is waited for
-// until synced, then asked to discover address usage and rescanned once.
+// imported. A wallet that has not reached address discovery does it in its
+// own sync, which discovers addresses and scans afterwards. Any other wallet
+// is waited for until synced, then asked to discover address usage and
+// rescanned once. A wallet whose sync was not reported yet, as right after
+// it was created, is watched until it says where it is.
 func finishXpubImports(startGen uint64) {
-	switch importSyncPhase() {
-	case services.SyncPhaseUnsynced, services.SyncPhaseFetchingCfilters, services.SyncPhaseFetchingHeaders:
-		wlltLog.Info("Imported accounts are covered by the wallet's own sync, no rescan started")
-		return
-	}
 	deadline := time.Now().Add(importSyncWait)
+wait:
 	for {
 		if services.WalletGeneration() != startGen {
 			return
 		}
-		phase := importSyncPhase()
-		if phase == services.SyncPhaseSynced || phase == services.SyncPhaseUnknown {
-			break
+		switch importSyncPhase() {
+		case services.SyncPhaseUnsynced, services.SyncPhaseFetchingCfilters, services.SyncPhaseFetchingHeaders:
+			wlltLog.Info("Imported accounts are covered by the wallet's own sync, no rescan started")
+			return
+		case services.SyncPhaseSynced:
+			break wait
+		case services.SyncPhaseUnknown:
+			if importWalletSynced() {
+				break wait
+			}
 		}
 		if time.Now().After(deadline) {
 			wlltLog.Warn("Wallet did not finish syncing, the imported accounts were not rescanned")

@@ -18,6 +18,8 @@ import (
 type finishRun struct {
 	steps  []string
 	phases []services.SyncPhase
+	// walletSynced is what the wallet answers while no sync was reported.
+	walletSynced bool
 }
 
 // withFinishHooks runs the finish step against a wallet whose sync goes
@@ -27,6 +29,8 @@ func withFinishHooks(t *testing.T, discoverErr error, phases ...services.SyncPha
 	run := &finishRun{phases: phases}
 	prevPhase, prevDiscover, prevRescan := importSyncPhase, importDiscover, importRescan
 	prevSettle, prevPoll, prevWait := importSettle, importSyncPoll, importSyncWait
+	prevSynced := importWalletSynced
+	importWalletSynced = func() bool { return run.walletSynced }
 	importSyncPhase = func() services.SyncPhase {
 		p := run.phases[0]
 		if len(run.phases) > 1 {
@@ -48,6 +52,7 @@ func withFinishHooks(t *testing.T, discoverErr error, phases ...services.SyncPha
 	t.Cleanup(func() {
 		importSyncPhase, importDiscover, importRescan = prevPhase, prevDiscover, prevRescan
 		importSettle, importSyncPoll, importSyncWait = prevSettle, prevPoll, prevWait
+		importWalletSynced = prevSynced
 	})
 	return run
 }
@@ -66,12 +71,36 @@ func TestFinishXpubImportsLeavesAStartingSyncAlone(t *testing.T) {
 }
 
 func TestFinishXpubImportsScansASyncedWalletOnce(t *testing.T) {
-	for _, phase := range []services.SyncPhase{services.SyncPhaseSynced, services.SyncPhaseUnknown} {
-		run := withFinishHooks(t, nil, phase)
-		finishXpubImports(services.WalletGeneration())
-		if got := strings.Join(run.steps, ","); got != "discover,rescan" {
-			t.Errorf("%s: %s", phase, got)
-		}
+	run := withFinishHooks(t, nil, services.SyncPhaseSynced)
+	finishXpubImports(services.WalletGeneration())
+	if got := strings.Join(run.steps, ","); got != "discover,rescan" {
+		t.Errorf("synced: %s", got)
+	}
+	// No sync was reported, as after a restart of the dashboard, and the
+	// wallet says it is synced.
+	run = withFinishHooks(t, nil, services.SyncPhaseUnknown)
+	run.walletSynced = true
+	finishXpubImports(services.WalletGeneration())
+	if got := strings.Join(run.steps, ","); got != "discover,rescan" {
+		t.Errorf("unreported and synced: %s", got)
+	}
+}
+
+func TestFinishXpubImportsWatchesAWalletJustCreated(t *testing.T) {
+	// No sync reported yet and the wallet is not synced: its sync then starts
+	// with the headers and covers the accounts.
+	run := withFinishHooks(t, nil,
+		services.SyncPhaseUnknown, services.SyncPhaseUnknown, services.SyncPhaseFetchingHeaders, services.SyncPhaseSynced)
+	finishXpubImports(services.WalletGeneration())
+	if len(run.steps) != 0 || len(run.phases) != 1 {
+		t.Errorf("steps %v, %d phases left", run.steps, len(run.phases))
+	}
+	// Or it shows up past discovery: waited for, then scanned once.
+	run = withFinishHooks(t, nil,
+		services.SyncPhaseUnknown, services.SyncPhaseRescanning, services.SyncPhaseSynced)
+	finishXpubImports(services.WalletGeneration())
+	if got := strings.Join(run.steps, ","); got != "discover,rescan" {
+		t.Errorf("past discovery: %s", got)
 	}
 }
 
