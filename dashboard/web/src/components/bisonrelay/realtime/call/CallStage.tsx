@@ -20,12 +20,10 @@ const avatarWidth = (roomy: boolean) => (roomy ? 'w-1/2 sm:w-1/3 lg:w-1/4' : 'w-
 export const CallStage = memo(function CallStage({
   participants,
   video,
-  localStream,
   onToggleVideo,
 }: {
   participants: Participant[];
   video: VideoCall | null;
-  localStream: MediaStream | null;
   onToggleVideo: (peerID: number) => void;
 }) {
   const tiles = arrangeStage(participants);
@@ -47,7 +45,6 @@ export const CallStage = memo(function CallStage({
               videoCount={videoCount}
               roomy={roomy}
               video={video}
-              localStream={localStream}
               onToggleVideo={onToggleVideo}
             />
           </li>

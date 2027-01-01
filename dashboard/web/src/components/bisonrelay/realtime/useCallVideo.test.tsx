@@ -8,18 +8,19 @@ import type { RealtimeAudioPipeline } from './AudioPipeline';
 import { setStartWithCamera } from './callIntent';
 import { useCallVideo } from './useCallVideo';
 
-const made = vi.hoisted(() => [] as { pipeline: unknown; setCamera: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; emit: (camera: string) => void }[]);
+const made = vi.hoisted(() => [] as { pipeline: unknown; setCamera: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; emit: (camera: string) => void; v: { chosenSide: string | null } }[]);
 vi.mock('./VideoPipeline', () => ({
   VideoPipeline: class {
     private cb: (() => void) | null = null;
     private camera = 'off';
+    chosenSide: string | null = null;
     setCamera = vi.fn(async (on: boolean) => {
       this.camera = on ? 'on' : 'off';
       this.cb?.();
     });
     stop = vi.fn();
     constructor(pipeline: unknown) {
-      made.push({ pipeline, setCamera: this.setCamera, stop: this.stop, emit: (c) => { this.camera = c; this.cb?.(); } });
+      made.push({ pipeline, setCamera: this.setCamera, stop: this.stop, v: this, emit: (c) => { this.camera = c; this.cb?.(); } });
     }
     getState = () => ({ camera: this.camera });
     onChange = (cb: () => void) => {
@@ -55,6 +56,15 @@ describe('useCallVideo', () => {
     rerender({ p: pipe() });
     expect(made[0].stop).toHaveBeenCalled();
     expect(made[1].setCamera).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps the back camera when the socket is rebuilt', () => {
+    setStartWithCamera(rv, true);
+    const { rerender } = renderHook(({ p }) => useCallVideo(p, rv), { initialProps: { p: pipe() } });
+    expect(made[0].v.chosenSide).toBeNull();
+    made[0].v.chosenSide = 'environment';
+    rerender({ p: pipe() });
+    expect(made[1].v.chosenSide).toBe('environment');
   });
 
   it('remembers a camera the user switched off across a rebuilt socket', () => {

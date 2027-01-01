@@ -6,7 +6,7 @@ import { Eye, EyeOff, MicOff, Video } from 'lucide-react';
 import { AuthorAvatar } from '../../AuthorAvatar';
 import type { VideoCall } from '../videoCall';
 import type { Participant, StageTile } from './participants';
-import { PeerVideo, SelfVideo } from './VideoTile';
+import { FlipButton, PeerVideo, SelfVideo } from './VideoTile';
 
 const Avatar = ({ p, size }: { p: Participant; size: 'sm' | 'md' | 'lg' }) => (
   <span
@@ -34,7 +34,6 @@ export const ParticipantTile = ({
   videoCount,
   roomy,
   video,
-  localStream,
   onToggleVideo,
 }: {
   tile: StageTile;
@@ -43,7 +42,6 @@ export const ParticipantTile = ({
   videoCount: number;
   roomy: boolean;
   video: VideoCall | null;
-  localStream: MediaStream | null;
   onToggleVideo: (peerID: number) => void;
 }) => {
   const { p } = tile;
@@ -63,11 +61,12 @@ export const ParticipantTile = ({
         }`}
       >
         {p.isSelf ? (
-          <SelfVideo stream={localStream} fallback={centered} />
+          <SelfVideo video={video} fallback={centered} />
         ) : (
           <PeerVideo video={video} peerID={p.peerID} label={`Video from ${p.name}`} fallback={centered} />
         )}
         <NameChip p={p} />
+        {p.isSelf && <FlipButton video={video} />}
         {!p.isSelf && (
           <button
             type="button"

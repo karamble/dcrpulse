@@ -212,7 +212,6 @@ export const InCallView = (props: InCallViewProps) => {
           <CallStage
             participants={participants}
             video={video}
-            localStream={videoState.localStream}
             onToggleVideo={toggleVideo}
           />
         </section>

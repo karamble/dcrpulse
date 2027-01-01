@@ -7,11 +7,18 @@ import { useSyncExternalStore } from 'react';
 // CameraState is the local camera as the call view shows it.
 export type CameraState = 'off' | 'starting' | 'on' | 'denied' | 'error';
 
+// Facing is the side of the device a camera looks from.
+export type Facing = 'user' | 'environment';
+
 export interface VideoCallState {
   camera: CameraState;
   cameraError: string | null;
   // localStream feeds the self-view; null while the camera is off.
   localStream: MediaStream | null;
+  facing: Facing;
+  // canFlip: there is a second camera; flipping: changing over to it now.
+  canFlip: boolean;
+  flipping: boolean;
   // videoPeers are the peers whose video arrived within the last few
   // seconds, i.e. the ones that get a large tile.
   videoPeers: number[];
@@ -24,6 +31,8 @@ export interface VideoCall {
   // onChange fires whenever getState() would return something different.
   onChange(cb: () => void): () => void;
   setCamera(on: boolean): Promise<void>;
+  // flipCamera changes between the front and the back camera.
+  flipCamera(): Promise<void>;
   // subscribe hands each decoded frame of a peer to draw. The frame is
   // closed right after draw returns, so draw must paint it at once.
   subscribe(peerID: number, draw: (frame: VideoFrame) => void): () => void;
@@ -32,7 +41,15 @@ export interface VideoCall {
   setPeerVisible(peerID: number, visible: boolean): void;
 }
 
-export const OFF_STATE: VideoCallState = { camera: 'off', cameraError: null, localStream: null, videoPeers: [] };
+export const OFF_STATE: VideoCallState = {
+  camera: 'off',
+  cameraError: null,
+  localStream: null,
+  facing: 'user',
+  canFlip: false,
+  flipping: false,
+  videoPeers: [],
+};
 
 // useVideoCall follows a VideoCall's state; a null call reads as camera off.
 export const useVideoCall = (call: VideoCall | null): VideoCallState =>
@@ -58,6 +75,7 @@ export const createFakeVideoCall = () => {
       return () => listeners.delete(cb);
     },
     setCamera: async (on) => set({ camera: on ? 'on' : 'off' }),
+    flipCamera: async () => set({ facing: state.facing === 'user' ? 'environment' : 'user' }),
     subscribe: () => () => undefined,
     setPeerVisible: (peerID, v) => {
       visible.set(peerID, v);
@@ -68,6 +86,7 @@ export const createFakeVideoCall = () => {
     // Test helpers: show or drop a peer's video, and read what the UI asked.
     setVideoPeers: (peers: number[]) => set({ videoPeers: peers }),
     setCameraState: (camera: CameraState, cameraError: string | null = null) => set({ camera, cameraError }),
+    setCameras: (next: Partial<Pick<VideoCallState, 'canFlip' | 'flipping' | 'facing'>>) => set(next),
     isVisible: (peerID: number) => visible.get(peerID) ?? true,
   };
 };

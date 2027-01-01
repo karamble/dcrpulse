@@ -4,7 +4,7 @@
 
 import { LANDSCAPE, createFrameFitter } from './frameShape';
 import { FrameAssembler, encodeVideo, type VideoPiece } from './mediaFrame';
-import { OFF_STATE, type VideoCall, type VideoCallState } from './videoCall';
+import { OFF_STATE, type Facing, type VideoCall, type VideoCallState } from './videoCall';
 
 // VideoTransport is what the video side needs from the call's media socket.
 export interface VideoTransport {
@@ -94,6 +94,8 @@ export class VideoPipeline implements VideoCall {
   private cameraGen = 0;
   private frameNo = 0;
   private framesEncoded = 0;
+  // chosenSide is the camera the user changed to; null leaves it to the browser.
+  chosenSide: Facing | null = null;
 
   constructor(
     private transport: VideoTransport,
@@ -121,46 +123,91 @@ export class VideoPipeline implements VideoCall {
     const gen = ++this.cameraGen;
     this.stopSending();
     if (!on) {
-      this.set({ camera: 'off', cameraError: null, localStream: null });
+      this.set({ camera: 'off', cameraError: null, localStream: null, flipping: false });
       return;
     }
-    this.set({ camera: 'starting', cameraError: null });
-    let stream: MediaStream;
+    this.set({ camera: 'starting', cameraError: null, flipping: false });
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { width: { ideal: LANDSCAPE.width }, height: { ideal: LANDSCAPE.height }, frameRate: { ideal: FPS }, resizeMode: 'crop-and-scale' } as MediaTrackConstraints,
-      });
-    } catch (err: any) {
-      if (gen !== this.cameraGen) return;
-      const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
-      this.set({
-        camera: denied ? 'denied' : 'error',
-        cameraError: denied ? 'Camera access was refused.' : String(err?.message ?? err),
-      });
-      return;
+      await this.openCamera(gen, this.chosenSide ? { ideal: this.chosenSide } : undefined);
+    } catch (err) {
+      this.cameraFailed(gen, err);
     }
+  }
+
+  async flipCamera(): Promise<void> {
+    const { camera, flipping, facing } = this.state;
+    if (camera !== 'on' || flipping) return;
+    const gen = ++this.cameraGen;
+    const other: Facing = facing === 'user' ? 'environment' : 'user';
+    // Many phones cannot run two cameras, so the old one stops first.
+    this.stopSending();
+    this.set({ flipping: true });
+    try {
+      await this.openCamera(gen, { exact: other });
+      if (gen === this.cameraGen) this.chosenSide = other;
+    } catch {
+      if (gen !== this.cameraGen) return;
+      try {
+        await this.openCamera(gen, { ideal: facing });
+      } catch (err) {
+        this.cameraFailed(gen, err);
+      }
+    }
+  }
+
+  // openCamera starts the camera and its encoder, and throws when either
+  // fails. A newer camera action makes it clean up and do nothing.
+  private async openCamera(gen: number, facingMode?: ConstrainDOMStringParameters): Promise<void> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        width: { ideal: LANDSCAPE.width },
+        height: { ideal: LANDSCAPE.height },
+        frameRate: { ideal: FPS },
+        resizeMode: 'crop-and-scale',
+        ...(facingMode && { facingMode }),
+      } as MediaTrackConstraints,
+    });
     const drop = () => stream.getTracks().forEach((t) => t.stop());
     if (gen !== this.cameraGen) return drop();
-    let encoder: VideoEncoder;
-    let config: VideoEncoderConfig;
+    let made: { encoder: VideoEncoder; config: VideoEncoderConfig };
     try {
-      ({ encoder, config } = await this.createEncoder());
-    } catch (err: any) {
+      made = await this.createEncoder();
+    } catch (err) {
       drop();
-      if (gen === this.cameraGen) this.set({ camera: 'error', cameraError: String(err?.message ?? err) });
-      return;
+      throw err;
     }
     if (gen !== this.cameraGen) {
-      encoder.close();
+      made.encoder.close();
       return drop();
     }
-    this.encoder = encoder;
-    this.encoderConfig = config;
+    this.encoder = made.encoder;
+    this.encoderConfig = made.config;
     this.stream = stream;
     this.framesEncoded = 0;
-    this.stopCapture = this.capture(stream.getVideoTracks()[0], FPS, (f) => this.encode(f));
-    this.set({ camera: 'on', localStream: stream });
+    const track = stream.getVideoTracks()[0];
+    this.stopCapture = this.capture(track, FPS, (f) => this.encode(f));
+    const side = track.getSettings().facingMode ?? facingMode?.exact ?? facingMode?.ideal;
+    this.set({ camera: 'on', localStream: stream, flipping: false, facing: side === 'environment' ? 'environment' : 'user' });
+    void this.countCameras();
+  }
+
+  // countCameras runs once access was granted: before, browsers hide cameras.
+  private async countCameras(): Promise<void> {
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const canFlip = devices.filter((d) => d.kind === 'videoinput').length > 1;
+    if (canFlip !== this.state.canFlip) this.set({ canFlip });
+  }
+
+  private cameraFailed(gen: number, err: any): void {
+    if (gen !== this.cameraGen) return;
+    const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+    this.set({
+      camera: denied ? 'denied' : 'error',
+      cameraError: denied ? 'Camera access was refused.' : String(err?.message ?? err),
+      localStream: null,
+      flipping: false,
+    });
   }
 
   private async createEncoder(): Promise<{ encoder: VideoEncoder; config: VideoEncoderConfig }> {

@@ -3,8 +3,10 @@
 // license that can be found in the LICENSE file.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SwitchCamera } from 'lucide-react';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { MAX_RX_HEIGHT, MAX_RX_WIDTH } from '../VideoPipeline';
-import type { VideoCall } from '../videoCall';
+import { useVideoCall, type VideoCall } from '../videoCall';
 
 // PeerVideo paints a peer's frames onto a canvas as they are decoded. The
 // canvas takes each frame's display size; CSS fits it into the tile unstretched.
@@ -62,8 +64,10 @@ export const PeerVideo = ({
   );
 };
 
-// SelfVideo is our own camera, mirrored the way people expect to see themselves.
-export const SelfVideo = ({ stream, fallback }: { stream: MediaStream | null; fallback?: ReactNode }) => {
+// SelfVideo is our own camera. The front camera is mirrored the way people
+// expect to see themselves, the back camera shows the scene as it is.
+export const SelfVideo = ({ video, fallback }: { video: VideoCall; fallback?: ReactNode }) => {
+  const { localStream: stream, facing } = useVideoCall(video);
   const ref = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -80,8 +84,27 @@ export const SelfVideo = ({ stream, fallback }: { stream: MediaStream | null; fa
         autoPlay
         playsInline
         aria-label="Your camera"
-        className="absolute inset-0 h-full w-full -scale-x-100 object-cover"
+        className={`absolute inset-0 h-full w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`}
       />
     </>
+  );
+};
+
+// FlipButton changes between the front and back camera of a phone.
+export const FlipButton = ({ video }: { video: VideoCall }) => {
+  const { canFlip, flipping } = useVideoCall(video);
+  const phone = useIsPhone();
+  if (!phone || !canFlip) return null;
+  return (
+    <button
+      type="button"
+      aria-label="Switch camera"
+      title="Switch between front and back camera"
+      disabled={flipping}
+      onClick={() => void video.flipCamera()}
+      className="absolute right-1.5 top-1.5 inline-flex h-9 w-9 items-center justify-center rounded-full bg-background/75 text-foreground backdrop-blur-sm hover:bg-background disabled:opacity-60"
+    >
+      <SwitchCamera className={`h-4 w-4 ${flipping ? 'animate-pulse' : ''}`} />
+    </button>
   );
 };
