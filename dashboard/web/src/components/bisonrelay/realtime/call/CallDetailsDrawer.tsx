@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Coins, Gauge } from 'lucide-react';
 import { getBisonrelayRates, type RTDTSession } from '../../../../services/bisonrelayApi';
+import { seatsLabel } from '../callPhase';
 
 export interface CallStats {
   packetsSent: number;
@@ -156,9 +157,7 @@ export const CallDetailsDrawer = ({
     <dl className="divide-y divide-border/30">
       {session?.description && <Row label="Room">{session.description}</Row>}
       {session && (
-        <Row label="Capacity">
-          {session.members.length} of {session.size}
-        </Row>
+        <Row label="Capacity">{seatsLabel(session)}</Row>
       )}
       <Row label="Session">
         <span className="font-mono text-[10px] break-all">{rv}</span>

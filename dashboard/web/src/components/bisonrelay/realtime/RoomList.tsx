@@ -3,12 +3,12 @@
 // license that can be found in the LICENSE file.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Phone, PhoneCall, Plus, Radio, Users } from 'lucide-react';
+import { Loader2, Phone, PhoneCall, Plus, Radio } from 'lucide-react';
 import { RTDTSession, joinRTDTSession, listRTDTSessions } from '../../../services/bisonrelayApi';
 import { apiError } from '../../../utils/apiError';
 import { AuthorAvatar } from '../AuthorAvatar';
 import { useBisonrelayLive } from '../BisonrelayLiveProvider';
-import { callPhase, hasOwnerKey, isOwner } from './callPhase';
+import { callPhase, hasOwnerKey, isOwner, roomUIDs, seatsLabel } from './callPhase';
 import { otherParty, type CallDirectory } from './call/participants';
 import { useCallDirectory } from './call/useCallDirectory';
 import { InstantCallModal } from './InstantCallModal';
@@ -212,24 +212,17 @@ const SessionSection = ({
 
 // MemberStack shows a room's first members as overlapping avatars.
 const MemberStack = ({ s, directory }: { s: RTDTSession; directory: CallDirectory }) => {
-  const shown = s.members.slice(0, 3);
+  const shown = roomUIDs(s).slice(0, 3);
   const nameOf = (uid: string) =>
     directory.lookup(uid)?.nick || s.publishers.find((p) => p.uid === uid)?.alias || uid.slice(0, 8);
-  if (shown.length === 0) {
-    return (
-      <IconCircle size="sm">
-        <Users className="h-5 w-5" />
-      </IconCircle>
-    );
-  }
   return (
     <span className="flex shrink-0 -space-x-3">
-      {shown.map((m) => (
-        <span key={m.uid} className="rounded-full ring-2 ring-card">
+      {shown.map((uid) => (
+        <span key={uid} className="rounded-full ring-2 ring-card">
           <AuthorAvatar
-            uid={m.uid}
-            nick={nameOf(m.uid)}
-            avatarB64={m.uid === directory.me?.identity ? directory.me?.avatar : directory.lookup(m.uid)?.avatar}
+            uid={uid}
+            nick={nameOf(uid)}
+            avatarB64={uid === directory.me?.identity ? directory.me?.avatar : directory.lookup(uid)?.avatar}
             size="sm"
           />
         </span>
@@ -268,7 +261,7 @@ const SessionRow = ({
       : phase === 'ringing'
         ? 'Ringing'
         : 'Connecting'
-    : `${host} · ${s.members.length} of ${s.size} seats`;
+    : `${host} · ${seatsLabel(s)}`;
   const keyed = hasOwnerKey(s);
 
   return (
