@@ -92,27 +92,84 @@ const GateCard = ({ title, children }: { title: string; children: ReactNode }) =
   </div>
 );
 
+// Nothing here offers a copy button: the clipboard needs a secure page too.
+const Code = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-xl bg-background/60 border border-border/50 px-3 py-2 font-mono text-xs break-all text-foreground select-all">
+    {children}
+  </p>
+);
+
+const AccessWay = ({ title, children }: { title: string; children: ReactNode }) => (
+  <li className="rounded-xl border border-border/50 p-4 space-y-2">
+    <h4 className="text-sm font-semibold text-foreground">{title}</h4>
+    {children}
+  </li>
+);
+
+const HTTPS_GUIDE = 'https://github.com/karamble/dcrpulse/blob/master/docs/deployment/https-access.md';
+
 // Served over plain HTTP on something other than localhost. Nothing about the
 // browser is wrong, so say what is.
-const InsecureContext = () => (
-  <GateCard title="Calls need a secure connection">
-    <p className="text-sm text-muted-foreground">
-      Browsers only allow the microphone, the camera and the media codecs on an
-      HTTPS page or on localhost, and this dashboard is being served over plain
-      HTTP from <span className="font-mono">{window.location.host}</span>. Your
-      browser is fine; the address is the problem.
-    </p>
-    <p className="text-sm text-muted-foreground">
-      Reach it over HTTPS, or forward the port and open it as localhost:
-    </p>
-    <p className="rounded-xl bg-background/60 border border-border/50 px-3 py-2 font-mono text-xs break-all text-foreground">
-      ssh -L 8135:127.0.0.1:8080 &lt;host&gt;
-    </p>
-    <p className="text-sm text-muted-foreground">
-      then open <span className="font-mono">http://localhost:8135</span>.
-    </p>
-  </GateCard>
-);
+const InsecureContext = () => {
+  const { host, hostname, port, pathname, hash } = window.location;
+  const httpPort = port || '80';
+  return (
+    <GateCard title="Calls need a secure connection">
+      <p className="text-sm text-muted-foreground">
+        Browsers only allow the microphone and the camera on an HTTPS page. This
+        one is open over plain HTTP from{' '}
+        <span className="font-mono break-all">{host}</span>, and a VPN does not
+        change that. Pick the way that fits your server:
+      </p>
+      <ul className="space-y-3 pt-2 text-left text-sm text-muted-foreground">
+        <AccessWay title="Umbrel 2.0 or later">
+          <p>
+            Umbrel serves the same address over HTTPS, on your network and over a
+            VPN. The browser may warn you the first time.
+          </p>
+          <a
+            href={`https://${host}${pathname}${hash}`}
+            className="inline-block font-medium text-primary hover:underline break-all"
+          >
+            Open https://{host}
+          </a>
+        </AccessWay>
+        <AccessWay title="Tailscale on TrueNAS, ZimaOS or Docker">
+          <p>Turn on HTTPS certificates in Tailscale, then run this on the server:</p>
+          <Code>tailscale serve --bg --https=8443 http://127.0.0.1:{httpPort}</Code>
+          <p>
+            Add the <span className="font-mono">ts.net</span> name it prints to
+            Allowed Hosts in the TrueNAS app, or to{' '}
+            <span className="font-mono break-all">DASHBOARD_ALLOWED_HOSTS</span> on
+            ZimaOS and Docker. Then open that address.
+          </p>
+        </AccessWay>
+        <AccessWay title="NetBird or your own domain">
+          <p>
+            Put a reverse proxy with an HTTPS certificate in front of the
+            dashboard and allow its name the same way.
+          </p>
+        </AccessWay>
+        <AccessWay title="From a computer with SSH access">
+          <Code>ssh -L 8135:127.0.0.1:{httpPort} user@{hostname}</Code>
+          <p>
+            Then open <span className="font-mono">http://localhost:8135</span>.
+          </p>
+        </AccessWay>
+      </ul>
+      <p className="text-sm">
+        <a
+          href={HTTPS_GUIDE}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary hover:underline"
+        >
+          Step-by-step guide
+        </a>
+      </p>
+    </GateCard>
+  );
+};
 
 const ChromeRequired = () => (
   <GateCard title="Calls require Chrome 130+ or Firefox 130+">

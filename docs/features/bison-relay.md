@@ -316,7 +316,7 @@ The **notification bell** in the tab bar shows a badge with the unread count (ca
 
 ## Realtime Calls (RTDT)
 
-Bison Relay includes real-time calls (RTDT, real-time data transport): 1:1 calls and group rooms with voice, optional video and in-call text chat. The browser only grants the microphone and camera on a secure page, so open the dashboard over HTTPS or as `localhost`, in a recent Chromium- or Firefox-based browser.
+Bison Relay includes real-time calls (RTDT, real-time data transport): 1:1 calls and group rooms with voice, optional video and in-call text chat. The browser only grants the microphone and camera on a secure page, so open the dashboard over HTTPS or as `localhost`, in a recent Chromium- or Firefox-based browser. [HTTPS Access for Calls](../deployment/https-access.md) shows how on Umbrel, TrueNAS, ZimaOS and Docker, also over Tailscale or NetBird.
 
 The **Realtime** tab lets you start an **Instant call** with one contact, audio only or with your camera on, or create a **New room** (capacity up to 32, optional description, and a list of contacts to invite), accept incoming call invites from a banner, and inside a session see participants, send in-call text messages, mute the mic, turn the camera on or off, leave, and (as the owner/admin) invite more people, rotate access cookies, kick participants, or dissolve the room. These map to the `/api/br/rtdt/...` routes, with audio and video frames bridged over a WebSocket.
 

@@ -120,6 +120,7 @@ Complete documentation is available in the [`docs/`](docs/) folder:
 
 **Deployment**
 - [Production Deployment](docs/deployment/production.md) - Production setup
+- [HTTPS Access for Calls](docs/deployment/https-access.md) - Camera and microphone over Tailscale, NetBird or a home network
 - [Monitoring Setup](docs/deployment/monitoring-setup.md) - Health checks and alerts
 - [TrueNAS Package](docs/deployment/truenas.md) - The TrueNAS SCALE app and its catalog submission
 
