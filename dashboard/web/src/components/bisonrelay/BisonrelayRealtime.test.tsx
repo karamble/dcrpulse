@@ -24,9 +24,10 @@ const state = vi.hoisted(() => ({
   listeners: new Set<(e: BisonrelayLiveEvent) => void>(),
   addListener: vi.fn(),
   stopRinger: vi.fn(),
+  secure: true,
 }));
 vi.mock('./realtime/AudioPipeline', () => ({
-  inSecureContext: () => true,
+  inSecureContext: () => state.secure,
   supportsWebCodecsAudio: () => true,
   RealtimeAudioPipeline: class {
     muted: boolean;
@@ -78,7 +79,7 @@ const emit = async (rv: string) => {
 };
 
 beforeEach(() => {
-  state.instances.length = 0; state.listeners.clear();
+  state.instances.length = 0; state.listeners.clear(); state.secure = true;
   state.addListener.mockImplementation((fn) => { state.listeners.add(fn); return () => state.listeners.delete(fn); });
   vi.mocked(listRTDTSessions).mockReset().mockResolvedValue([session(A), session(B)]);
   vi.mocked(getBisonrelayRTDTMessages).mockReset().mockResolvedValue([]);
@@ -247,5 +248,21 @@ describe('video in a call', () => {
     render(<BisonrelayRealtime />);
     await waitFor(() => expect(current()).toBeTruthy());
     await waitFor(() => expect((current() as unknown as { attachVideo: ReturnType<typeof vi.fn> }).attachVideo).toHaveBeenCalledWith(expect.any(Function)));
+  });
+});
+
+describe('opened over plain HTTP', () => {
+  it('shows the HTTPS ways for the address in use instead of the calls', () => {
+    state.secure = false;
+    render(<BisonrelayRealtime />);
+    const { host, hostname, port } = window.location;
+    expect(screen.getByText('Calls need a secure connection')).toBeTruthy();
+    expect(screen.getByRole('link', { name: `Open https://${host}` }).getAttribute('href'))
+      .toBe(`https://${host}/#realtime/room/${A}`);
+    const local = `127.0.0.1:${port || '80'}`;
+    expect(screen.getByText(`tailscale serve --bg --https=8443 http://${local}`)).toBeTruthy();
+    expect(screen.getByText(`ssh -L 8135:${local} user@${hostname}`)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Step-by-step guide' })).toBeTruthy();
+    expect(state.instances).toHaveLength(0);
   });
 });

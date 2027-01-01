@@ -52,6 +52,7 @@ The dashboard is organized into these areas:
 ### Deployment
 
 - **[Production Deployment](deployment/production.md)** - Reverse proxy, TLS, backups
+- **[HTTPS Access for Calls](deployment/https-access.md)** - Camera and microphone over Tailscale, NetBird or a home network
 - **[Security Best Practices](deployment/security.md)** - Hardening guidance
 - **[Performance Tuning](deployment/performance.md)** - Optimize the stack
 - **[Monitoring Setup](deployment/monitoring-setup.md)** - Metrics and alerting
