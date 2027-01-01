@@ -26,7 +26,8 @@ be opened for it.
 | Any, from one computer | [SSH tunnel](#ssh-tunnel) | [SSH tunnel](#ssh-tunnel) | [SSH tunnel](#ssh-tunnel) |
 
 The default dashboard ports are `8735` on Umbrel and ZimaOS, `30726` on TrueNAS
-and `8080` with Docker Compose. The examples use `8735`.
+and `8080` with Docker Compose. The examples use `8735`. If you changed the port,
+use yours: it is the number in the address you open the dashboard with.
 
 Set the dashboard's app password before you open it to other devices.
 
@@ -61,6 +62,10 @@ reachable from your tailnet only.
 
    If Tailscale runs in a container, run it in that container's shell. The
    container must use the host network, which is the default of the TrueNAS app.
+
+   `127.0.0.1` works as long as the dashboard port is published on all addresses
+   or on `127.0.0.1`. If you bound it to one address of the server (**Host IPs** on
+   TrueNAS), add `127.0.0.1` there. If port `8443` is taken, pick another one.
 3. Allow the name it prints, without `https://` and the port, for example
    `nas.example.ts.net`:
    - **TrueNAS**: edit the Decred Pulse app and add it under **Allowed Hosts**.
