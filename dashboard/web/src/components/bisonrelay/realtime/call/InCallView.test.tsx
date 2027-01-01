@@ -171,6 +171,67 @@ describe('camera button', () => {
   });
 });
 
+describe('corner window on a phone', () => {
+  const corner = () => screen.queryByRole('group', { name: 'Corner window' });
+  const tile = (name: string) => within(stage()).getByRole('listitem', { name }).firstElementChild!;
+
+  it('holds our picture while someone else is on video, and swaps with theirs', () => {
+    screenIs(true);
+    const fake = createFakeVideoCall();
+    render(<InCallView {...props(fake.call, [2])} />);
+    act(() => fake.setCameraState('on'));
+    expect(corner()).toBeNull();
+    expect(order()).toEqual(['You', 'Bob']);
+
+    act(() => fake.setVideoPeers([2]));
+    act(() => fake.setCameras({ canFlip: true }));
+    expect(order()).toEqual(['Bob']);
+    expect(tile('Bob').className).toContain('aspect-[3/4]');
+    expect(within(corner()!).getByLabelText('Your camera')).toBeTruthy();
+    expect(within(corner()!).getByRole('button', { name: 'Switch camera' })).toBeTruthy();
+
+    const swap = () => fireEvent.click(within(corner()!).getByRole('button', { name: 'Swap pictures' }));
+    swap();
+    expect(order()).toEqual(['You']);
+    expect(within(corner()!).getByRole('img', { name: 'Video from Bob' })).toBeTruthy();
+    swap();
+    expect(order()).toEqual(['Bob']);
+
+    // Their video stops while swapped: everyone is back in the list, and when
+    // it returns they are the large picture again.
+    swap();
+    act(() => fake.setVideoPeers([]));
+    expect(corner()).toBeNull();
+    expect(order()).toEqual(['You', 'Bob']);
+    act(() => fake.setVideoPeers([2]));
+    expect(order()).toEqual(['Bob']);
+  });
+
+  it('keeps the others in the list in a group call, without a swap', () => {
+    screenIs(true);
+    const fake = createFakeVideoCall();
+    render(<InCallView {...props(fake.call, [2, 3, 4])} />);
+    act(() => fake.setVideoPeers([2, 3]));
+    expect(corner()).toBeNull();
+    act(() => fake.setCameraState('on'));
+    expect(order()).toEqual(['Bob', 'Carol', 'Dave']);
+    expect(tile('Bob').className).toContain('aspect-[4/3]');
+    expect(within(corner()!).getByLabelText('Your camera')).toBeTruthy();
+    expect(within(corner()!).queryByRole('button', { name: 'Swap pictures' })).toBeNull();
+  });
+
+  it('is not there on a computer', () => {
+    screenIs(false);
+    const fake = createFakeVideoCall();
+    render(<InCallView {...props(fake.call, [2])} />);
+    act(() => fake.setCameraState('on'));
+    act(() => fake.setVideoPeers([2]));
+    expect(corner()).toBeNull();
+    expect(order()).toEqual(['You', 'Bob']);
+    expect(tile('Bob').className).toContain('aspect-video');
+  });
+});
+
 describe('front and back camera', () => {
   const flip = () => screen.queryByRole('button', { name: 'Switch camera' }) as HTMLButtonElement | null;
 

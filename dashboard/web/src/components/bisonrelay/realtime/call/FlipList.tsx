@@ -15,7 +15,7 @@ const measure = (list: HTMLElement | null): Rects => {
   return rects;
 };
 
-const reducedMotion = () =>
+export const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
