@@ -5,7 +5,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeVideo, parseMedia, type VideoPiece } from './mediaFrame';
-import { VideoPipeline, type VideoTransport } from './VideoPipeline';
+import { VideoPipeline, captureTrack, type VideoTransport } from './VideoPipeline';
 import { PeerVideo } from './call/VideoTile';
 
 class FakeDecoder {
@@ -42,7 +42,7 @@ class FakeChunk {
 }
 
 const last = <T,>(xs: T[]) => xs[xs.length - 1];
-const frame = () => ({ close: vi.fn(), timestamp: 0 });
+const frame = (displayWidth = 320, displayHeight = 240) => ({ close: vi.fn(), timestamp: 0, displayWidth, displayHeight });
 const piece = (frameNo: number, key: boolean): VideoPiece => {
   const m = parseMedia(encodeVideo(Uint8Array.of(1, 2, 3), { key, droppable: false, frameNo, ts: frameNo })[0]);
   if (m?.kind !== 'video') throw new Error('not video');
@@ -57,8 +57,10 @@ const capture = vi.fn((_t: unknown, _fps: number, fn: (f: unknown) => void) => {
   onFrame = fn;
   return stopCapture;
 });
-const track = { stop: vi.fn() };
+const track = { stop: vi.fn(), getSettings: () => ({}) };
 const gum = vi.fn();
+const enumerateDevices = vi.fn();
+const cameras = (n: number) => [{ kind: 'audioinput' }, ...Array.from({ length: n }, () => ({ kind: 'videoinput' }))];
 let t = 0;
 
 const make = () => new VideoPipeline(transport, capture as never, () => t);
@@ -80,10 +82,11 @@ beforeEach(() => {
     }),
   };
   gum.mockReset().mockResolvedValue({ getTracks: () => [track], getVideoTracks: () => [track] });
+  enumerateDevices.mockReset().mockResolvedValue(cameras(1));
   vi.stubGlobal('VideoDecoder', FakeDecoder);
   vi.stubGlobal('VideoEncoder', FakeEncoder);
   vi.stubGlobal('EncodedVideoChunk', FakeChunk);
-  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: gum } });
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: gum, enumerateDevices } });
 });
 afterEach(() => {
   cleanup();
@@ -257,6 +260,34 @@ describe('sending video', () => {
     expect(f.close).toHaveBeenCalled();
   });
 
+  it('sends a turned phone in its new shape, starting with a keyframe', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const enc = last(FakeEncoder.instances);
+    const size = () => last(enc.configure.mock.calls)[0];
+    const wasKey = () => (last(enc.encode.mock.calls)[1] as { keyFrame: boolean }).keyFrame;
+    onFrame!(frame());
+    onFrame!(frame());
+    expect(enc.configure).toHaveBeenCalledTimes(1);
+    expect(size()).toMatchObject({ width: 320, height: 240 });
+
+    onFrame!(frame(240, 320));
+    expect(size()).toMatchObject({ codec: 'vp8', width: 240, height: 320, bitrate: 150_000, scalabilityMode: 'L1T2' });
+    expect(wasKey()).toBe(true);
+    onFrame!(frame(240, 320));
+    expect(enc.configure).toHaveBeenCalledTimes(2);
+    expect(wasKey()).toBe(false);
+
+    // A backed-up encoder is left alone; the turn is picked up afterwards.
+    enc.encodeQueueSize = 3;
+    onFrame!(frame());
+    expect(enc.configure).toHaveBeenCalledTimes(2);
+    enc.encodeQueueSize = 0;
+    onFrame!(frame());
+    expect(size()).toMatchObject({ width: 320, height: 240 });
+    expect(wasKey()).toBe(true);
+  });
+
   it('encodes without layers where the browser has none', async () => {
     FakeEncoder.supported = false;
     await make().setCamera(true);
@@ -280,5 +311,144 @@ describe('sending video', () => {
     await v.setCamera(true);
     expect(v.getState()).toMatchObject({ camera: 'denied', cameraError: 'Camera access was refused.' });
     expect(FakeEncoder.instances).toHaveLength(0);
+  });
+});
+
+describe('switching between front and back camera', () => {
+  const streamFrom = (facingMode?: string) => {
+    const tr = { stop: vi.fn(), getSettings: () => ({ facingMode }) };
+    return { tr, getTracks: () => [tr], getVideoTracks: () => [tr] };
+  };
+  const asked = () => (last(gum.mock.calls)[0] as { video: MediaTrackConstraints }).video.facingMode;
+
+  it('leaves the first camera to the browser and offers a switch only with a second one', async () => {
+    const v = make();
+    await v.setCamera(true);
+    expect(asked()).toBeUndefined();
+    await vi.waitFor(() => expect(enumerateDevices).toHaveBeenCalled());
+    expect(v.getState()).toMatchObject({ canFlip: false, facing: 'user' });
+
+    enumerateDevices.mockResolvedValue(cameras(2));
+    await v.setCamera(false);
+    await v.setCamera(true);
+    await vi.waitFor(() => expect(v.getState().canFlip).toBe(true));
+  });
+
+  it('stops the running camera, then opens the other side without leaving the call stage', async () => {
+    const front = streamFrom('user');
+    const back = streamFrom('environment');
+    gum.mockResolvedValueOnce(front);
+    const v = make();
+    await v.setCamera(true);
+    const seen: string[] = [];
+    v.onChange(() => seen.push(`${v.getState().camera} ${v.getState().flipping}`));
+    gum.mockImplementationOnce(async () => {
+      expect(front.tr.stop).toHaveBeenCalled();
+      return back;
+    });
+    await v.flipCamera();
+    expect(asked()).toEqual({ exact: 'environment' });
+    expect(v.getState()).toMatchObject({ camera: 'on', facing: 'environment', flipping: false, localStream: back });
+    expect(seen.slice(0, 2)).toEqual(['on true', 'on false']);
+    onFrame!(frame());
+    expect(last(FakeEncoder.instances).encode.mock.calls[0][1]).toEqual({ keyFrame: true });
+
+    // Off and on again keeps the chosen side, and another switch goes back.
+    await v.setCamera(false);
+    await v.setCamera(true);
+    expect(asked()).toEqual({ ideal: 'environment' });
+    await v.flipCamera();
+    expect(asked()).toEqual({ exact: 'user' });
+    expect(v.getState().facing).toBe('user');
+  });
+
+  it('goes back to the previous camera when the other one does not start', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const again = streamFrom('user');
+    gum.mockRejectedValueOnce(new Error('in use')).mockResolvedValueOnce(again);
+    await v.flipCamera();
+    expect(asked()).toEqual({ ideal: 'user' });
+    expect(v.getState()).toMatchObject({ camera: 'on', facing: 'user', flipping: false, localStream: again });
+    expect(v.chosenSide).toBeNull();
+
+    gum.mockRejectedValue(new Error('gone'));
+    await v.flipCamera();
+    expect(v.getState()).toMatchObject({ camera: 'error', cameraError: 'gone', flipping: false, localStream: null });
+  });
+
+  it('lets switching the camera off win over a switch still under way', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const late = streamFrom('environment');
+    let arrive: (s: unknown) => void = () => undefined;
+    gum.mockReturnValueOnce(new Promise((r) => { arrive = r; }));
+    const flip = v.flipCamera();
+    await v.flipCamera();
+    expect(gum).toHaveBeenCalledTimes(2);
+    await v.setCamera(false);
+    arrive(late);
+    await flip;
+    expect(late.tr.stop).toHaveBeenCalled();
+    expect(v.getState()).toMatchObject({ camera: 'off', flipping: false, localStream: null });
+    expect(v.chosenSide).toBeNull();
+  });
+});
+
+describe('reading the camera', () => {
+  const drawImage = vi.fn();
+  class FakeVideoFrame {
+    displayWidth: number;
+    displayHeight: number;
+    constructor(canvas: HTMLCanvasElement) {
+      this.displayWidth = canvas.width;
+      this.displayHeight = canvas.height;
+    }
+  }
+  beforeEach(() => {
+    drawImage.mockReset();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never);
+    vi.stubGlobal('VideoFrame', FakeVideoFrame);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('turns frames of a track processor upright before they are sent', async () => {
+    const frames = [
+      { ...frame(240, 320), rotation: 90 },
+      { ...frame(), timestamp: 100_000 },
+    ];
+    vi.stubGlobal('MediaStreamTrackProcessor', class {
+      readable = {
+        getReader: () => ({
+          read: async () => (frames.length ? { value: frames.shift(), done: false } : { done: true }),
+          cancel: async () => undefined,
+        }),
+      };
+    });
+    const [rotated, plain] = frames;
+    const got: unknown[] = [];
+    captureTrack({} as MediaStreamTrack, 15, (f) => got.push(f));
+    await vi.waitFor(() => expect(got).toHaveLength(2));
+    expect(got[0]).toMatchObject({ displayWidth: 240, displayHeight: 320 });
+    expect(got[0]).not.toBe(rotated);
+    expect(rotated.close).toHaveBeenCalled();
+    expect(got[1]).toBe(plain);
+  });
+
+  it('draws an upright video element without stretching it', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('MediaStream', class {});
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(480);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(640);
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { configurable: true, writable: true, value: null });
+    const got: unknown[] = [];
+    const stop = captureTrack({} as MediaStreamTrack, 15, (f) => got.push(f));
+    vi.advanceTimersByTime(70);
+    stop();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ displayWidth: 240, displayHeight: 320 });
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 480, 640, 0, 0, 240, 320);
   });
 });

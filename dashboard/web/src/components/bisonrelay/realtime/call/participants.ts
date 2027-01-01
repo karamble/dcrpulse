@@ -132,6 +132,18 @@ export const arrangeStage = (ps: Participant[]): StageTile[] => {
   ];
 };
 
+// splitCorner takes the tile out of the list that a phone shows in its corner
+// window: our own picture once someone else is on video, or theirs when
+// swapped. Swapping needs exactly one other picture.
+export const splitCorner = (tiles: StageTile[], swapped: boolean) => {
+  const own = tiles.find((t) => t.video && t.p.isSelf);
+  const others = tiles.filter((t) => t.video && !t.p.isSelf);
+  if (!own || others.length === 0) return { listed: tiles, corner: null, canSwap: false };
+  const canSwap = others.length === 1;
+  const corner = canSwap && swapped ? others[0] : own;
+  return { listed: tiles.filter((t) => t !== corner), corner, canSwap };
+};
+
 export interface CallPeer {
   uid: string;
   name: string;

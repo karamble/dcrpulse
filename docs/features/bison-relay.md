@@ -320,6 +320,8 @@ Bison Relay includes real-time calls (RTDT, real-time data transport): 1:1 calls
 
 The **Realtime** tab lets you start an **Instant call** with one contact, audio only or with your camera on, or create a **New room** (capacity up to 32, optional description, and a list of contacts to invite), accept incoming call invites from a banner, and inside a session see participants, send in-call text messages, mute the mic, turn the camera on or off, leave, and (as the owner/admin) invite more people, rotate access cookies, kick participants, or dissolve the room. These map to the `/api/br/rtdt/...` routes, with audio and video frames bridged over a WebSocket.
 
+On a phone the other person's picture fills the call area and your own sits in a small corner window: drag it to another corner, or tap it to swap the two pictures in a call with one other video. The button on your own picture switches between the front and back camera. The picture is sent the way you hold the phone, upright or sideways.
+
 ---
 
 ## Related Documentation

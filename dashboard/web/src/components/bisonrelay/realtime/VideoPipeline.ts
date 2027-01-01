@@ -2,8 +2,9 @@
 // Use of this source code is governed by an ISC
 // license that can be found in the LICENSE file.
 
+import { LANDSCAPE, createFrameFitter } from './frameShape';
 import { FrameAssembler, encodeVideo, type VideoPiece } from './mediaFrame';
-import { OFF_STATE, type VideoCall, type VideoCallState } from './videoCall';
+import { OFF_STATE, type Facing, type VideoCall, type VideoCallState } from './videoCall';
 
 // VideoTransport is what the video side needs from the call's media socket.
 export interface VideoTransport {
@@ -11,11 +12,10 @@ export interface VideoTransport {
   attachVideo(sink: ((peerID: number, piece: VideoPiece) => void) | null): void;
 }
 
-// Capture turns a camera track into frames at about fps; it returns a stop.
+// Capture turns a camera track into upright frames of a send size at about
+// fps; it returns a stop.
 export type Capture = (track: MediaStreamTrack, fps: number, onFrame: (f: VideoFrame) => void) => () => void;
 
-const WIDTH = 320;
-const HEIGHT = 240;
 export const MAX_RX_WIDTH = 1920;
 export const MAX_RX_HEIGHT = 1080;
 
@@ -88,11 +88,14 @@ export class VideoPipeline implements VideoCall {
   private peers = new Map<number, PeerVideo>();
   private sweep: ReturnType<typeof setInterval> | null = null;
   private encoder: VideoEncoder | null = null;
+  private encoderConfig: VideoEncoderConfig | null = null;
   private stream: MediaStream | null = null;
   private stopCapture: (() => void) | null = null;
   private cameraGen = 0;
   private frameNo = 0;
   private framesEncoded = 0;
+  // chosenSide is the camera the user changed to; null leaves it to the browser.
+  chosenSide: Facing | null = null;
 
   constructor(
     private transport: VideoTransport,
@@ -120,51 +123,97 @@ export class VideoPipeline implements VideoCall {
     const gen = ++this.cameraGen;
     this.stopSending();
     if (!on) {
-      this.set({ camera: 'off', cameraError: null, localStream: null });
+      this.set({ camera: 'off', cameraError: null, localStream: null, flipping: false });
       return;
     }
-    this.set({ camera: 'starting', cameraError: null });
-    let stream: MediaStream;
+    this.set({ camera: 'starting', cameraError: null, flipping: false });
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { width: { ideal: WIDTH }, height: { ideal: HEIGHT }, frameRate: { ideal: FPS }, resizeMode: 'crop-and-scale' } as MediaTrackConstraints,
-      });
-    } catch (err: any) {
-      if (gen !== this.cameraGen) return;
-      const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
-      this.set({
-        camera: denied ? 'denied' : 'error',
-        cameraError: denied ? 'Camera access was refused.' : String(err?.message ?? err),
-      });
-      return;
+      await this.openCamera(gen, this.chosenSide ? { ideal: this.chosenSide } : undefined);
+    } catch (err) {
+      this.cameraFailed(gen, err);
     }
-    const drop = () => stream.getTracks().forEach((t) => t.stop());
-    if (gen !== this.cameraGen) return drop();
-    let encoder: VideoEncoder;
-    try {
-      encoder = await this.createEncoder();
-    } catch (err: any) {
-      drop();
-      if (gen === this.cameraGen) this.set({ camera: 'error', cameraError: String(err?.message ?? err) });
-      return;
-    }
-    if (gen !== this.cameraGen) {
-      encoder.close();
-      return drop();
-    }
-    this.encoder = encoder;
-    this.stream = stream;
-    this.framesEncoded = 0;
-    this.stopCapture = this.capture(stream.getVideoTracks()[0], FPS, (f) => this.encode(f));
-    this.set({ camera: 'on', localStream: stream });
   }
 
-  private async createEncoder(): Promise<VideoEncoder> {
+  async flipCamera(): Promise<void> {
+    const { camera, flipping, facing } = this.state;
+    if (camera !== 'on' || flipping) return;
+    const gen = ++this.cameraGen;
+    const other: Facing = facing === 'user' ? 'environment' : 'user';
+    // Many phones cannot run two cameras, so the old one stops first.
+    this.stopSending();
+    this.set({ flipping: true });
+    try {
+      await this.openCamera(gen, { exact: other });
+      if (gen === this.cameraGen) this.chosenSide = other;
+    } catch {
+      if (gen !== this.cameraGen) return;
+      try {
+        await this.openCamera(gen, { ideal: facing });
+      } catch (err) {
+        this.cameraFailed(gen, err);
+      }
+    }
+  }
+
+  // openCamera starts the camera and its encoder, and throws when either
+  // fails. A newer camera action makes it clean up and do nothing.
+  private async openCamera(gen: number, facingMode?: ConstrainDOMStringParameters): Promise<void> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        width: { ideal: LANDSCAPE.width },
+        height: { ideal: LANDSCAPE.height },
+        frameRate: { ideal: FPS },
+        resizeMode: 'crop-and-scale',
+        ...(facingMode && { facingMode }),
+      } as MediaTrackConstraints,
+    });
+    const drop = () => stream.getTracks().forEach((t) => t.stop());
+    if (gen !== this.cameraGen) return drop();
+    let made: { encoder: VideoEncoder; config: VideoEncoderConfig };
+    try {
+      made = await this.createEncoder();
+    } catch (err) {
+      drop();
+      throw err;
+    }
+    if (gen !== this.cameraGen) {
+      made.encoder.close();
+      return drop();
+    }
+    this.encoder = made.encoder;
+    this.encoderConfig = made.config;
+    this.stream = stream;
+    this.framesEncoded = 0;
+    const track = stream.getVideoTracks()[0];
+    this.stopCapture = this.capture(track, FPS, (f) => this.encode(f));
+    const side = track.getSettings().facingMode ?? facingMode?.exact ?? facingMode?.ideal;
+    this.set({ camera: 'on', localStream: stream, flipping: false, facing: side === 'environment' ? 'environment' : 'user' });
+    void this.countCameras();
+  }
+
+  // countCameras runs once access was granted: before, browsers hide cameras.
+  private async countCameras(): Promise<void> {
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const canFlip = devices.filter((d) => d.kind === 'videoinput').length > 1;
+    if (canFlip !== this.state.canFlip) this.set({ canFlip });
+  }
+
+  private cameraFailed(gen: number, err: any): void {
+    if (gen !== this.cameraGen) return;
+    const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+    this.set({
+      camera: denied ? 'denied' : 'error',
+      cameraError: denied ? 'Camera access was refused.' : String(err?.message ?? err),
+      localStream: null,
+      flipping: false,
+    });
+  }
+
+  private async createEncoder(): Promise<{ encoder: VideoEncoder; config: VideoEncoderConfig }> {
     const base: VideoEncoderConfig = {
       codec: 'vp8',
-      width: WIDTH,
-      height: HEIGHT,
+      ...LANDSCAPE,
       bitrate: BITRATE,
       framerate: FPS,
       latencyMode: 'realtime',
@@ -178,7 +227,7 @@ export class VideoPipeline implements VideoCall {
       error: (err) => this.set({ camera: 'error', cameraError: err.message }),
     });
     encoder.configure(config);
-    return encoder;
+    return { encoder, config };
   }
 
   private encode(frame: VideoFrame): void {
@@ -187,6 +236,13 @@ export class VideoPipeline implements VideoCall {
     if (!enc || enc.state !== 'configured' || enc.encodeQueueSize > 2) {
       frame.close();
       return;
+    }
+    // A turned phone changes the picture's shape: a new size needs a keyframe.
+    const { displayWidth: width, displayHeight: height } = frame;
+    if (this.encoderConfig && (this.encoderConfig.width !== width || this.encoderConfig.height !== height)) {
+      this.encoderConfig = { ...this.encoderConfig, width, height };
+      enc.configure(this.encoderConfig);
+      this.framesEncoded = 0;
     }
     enc.encode(frame, { keyFrame: this.framesEncoded % KEYFRAME_EVERY === 0 });
     this.framesEncoded++;
@@ -216,6 +272,7 @@ export class VideoPipeline implements VideoCall {
     this.stream = null;
     if (this.encoder && this.encoder.state !== 'closed') this.encoder.close();
     this.encoder = null;
+    this.encoderConfig = null;
   }
 
   private peer(peerID: number): PeerVideo {
@@ -368,6 +425,7 @@ export class VideoPipeline implements VideoCall {
 // where the browser has one, otherwise by drawing the camera into a canvas.
 export const captureTrack: Capture = (track, fps, onFrame) => {
   const interval = 1000 / fps;
+  const { fitImage, fitFrame } = createFrameFitter();
   const Processor = (window as any).MediaStreamTrackProcessor;
   if (Processor) {
     const reader = new Processor({ track }).readable.getReader() as ReadableStreamDefaultReader<VideoFrame>;
@@ -380,7 +438,8 @@ export const captureTrack: Capture = (track, fps, onFrame) => {
         const t = value.timestamp / 1000;
         if (t >= nextAt) {
           nextAt = t + interval;
-          onFrame(value);
+          const frame = fitFrame(value);
+          if (frame) onFrame(frame);
         } else {
           value.close();
         }
@@ -396,15 +455,11 @@ export const captureTrack: Capture = (track, fps, onFrame) => {
   video.playsInline = true;
   video.srcObject = new MediaStream([track]);
   void video.play().catch(() => undefined);
-  const canvas = document.createElement('canvas');
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-  const ctx = canvas.getContext('2d');
   const start = performance.now();
   const id = setInterval(() => {
-    if (!ctx || video.readyState < 2) return;
-    ctx.drawImage(video, 0, 0, WIDTH, HEIGHT);
-    onFrame(new VideoFrame(canvas, { timestamp: Math.round((performance.now() - start) * 1000) }));
+    if (video.readyState < 2) return;
+    const frame = fitImage(video, video.videoWidth, video.videoHeight, Math.round((performance.now() - start) * 1000));
+    if (frame) onFrame(frame);
   }, interval);
   return () => {
     clearInterval(id);

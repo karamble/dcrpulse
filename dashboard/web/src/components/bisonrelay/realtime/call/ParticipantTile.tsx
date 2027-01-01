@@ -6,7 +6,7 @@ import { Eye, EyeOff, MicOff, Video } from 'lucide-react';
 import { AuthorAvatar } from '../../AuthorAvatar';
 import type { VideoCall } from '../videoCall';
 import type { Participant, StageTile } from './participants';
-import { PeerVideo, SelfVideo } from './VideoTile';
+import { FlipButton, PeerVideo, SelfVideo } from './VideoTile';
 
 const Avatar = ({ p, size }: { p: Participant; size: 'sm' | 'md' | 'lg' }) => (
   <span
@@ -27,23 +27,48 @@ const NameChip = ({ p }: { p: Participant }) => (
   </span>
 );
 
+// videoShape is the shape of a video tile. A phone gives a single picture most
+// of its screen; otherwise phones square tiles up from three on.
+const videoShape = (phone: boolean, videoCount: number) => {
+  if (phone && videoCount === 1) return 'w-full aspect-[3/4] min-h-56 max-h-[calc(100dvh-13rem)]';
+  if (phone && videoCount === 2) return 'aspect-[4/3]';
+  return videoCount >= 3 ? 'aspect-square sm:aspect-video' : 'aspect-video';
+};
+
+// CornerPicture is what the corner window of a phone shows: us or, swapped, them.
+export const CornerPicture = ({ p, video }: { p: Participant; video: VideoCall }) => {
+  const fallback = (
+    <span className="absolute inset-0 flex items-center justify-center">
+      <Avatar p={p} size="md" />
+    </span>
+  );
+  return p.isSelf ? (
+    <>
+      <SelfVideo video={video} fallback={fallback} />
+      <FlipButton video={video} />
+    </>
+  ) : (
+    <PeerVideo video={video} peerID={p.peerID} label={`Video from ${p.name}`} fill fallback={fallback} />
+  );
+};
+
 // ParticipantTile draws one stage entry: the live picture when the stage gave
 // it a video slot, otherwise the avatar with whatever state is worth a glance.
 export const ParticipantTile = ({
   tile,
   videoCount,
   roomy,
+  phone,
   video,
-  localStream,
   onToggleVideo,
 }: {
   tile: StageTile;
-  // videoCount is how many video tiles share the stage; phones square them up
-  // from three on. roomy: avatar tiles are drawn large.
+  // videoCount is how many video tiles share the stage. roomy: avatar tiles
+  // are drawn large.
   videoCount: number;
   roomy: boolean;
+  phone: boolean;
   video: VideoCall | null;
-  localStream: MediaStream | null;
   onToggleVideo: (peerID: number) => void;
 }) => {
   const { p } = tile;
@@ -54,20 +79,20 @@ export const ParticipantTile = ({
   );
 
   if (tile.video && video) {
+    const large = phone && videoCount === 1;
     return (
       <div
-        className={`group relative ${
-          videoCount >= 3 ? 'aspect-square sm:aspect-video' : 'aspect-video'
-        } overflow-hidden rounded-xl border border-border/50 bg-background transition-shadow duration-300 ${
+        className={`group relative ${videoShape(phone, videoCount)} overflow-hidden rounded-xl border border-border/50 bg-background transition-shadow duration-300 ${
           p.speaking ? 'ring-2 ring-success' : ''
         }`}
       >
         {p.isSelf ? (
-          <SelfVideo stream={localStream} fallback={centered} />
+          <SelfVideo video={video} whole={large} fallback={centered} />
         ) : (
-          <PeerVideo video={video} peerID={p.peerID} label={`Video from ${p.name}`} fallback={centered} />
+          <PeerVideo video={video} peerID={p.peerID} label={`Video from ${p.name}`} backdrop={large} fallback={centered} />
         )}
         <NameChip p={p} />
+        {p.isSelf && <FlipButton video={video} />}
         {!p.isSelf && (
           <button
             type="button"
