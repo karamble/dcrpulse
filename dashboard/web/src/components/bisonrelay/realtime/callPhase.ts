@@ -32,6 +32,28 @@ export const isOwner = (s: RTDTSession): boolean => {
   return !!me && me === s.owner;
 };
 
+// roomUIDs lists who has joined the room, the owner first. Only the owner and
+// admins hold the member list; everyone else knows the publishers.
+export const roomUIDs = (s: RTDTSession): string[] => {
+  const joined = s.members.filter((m) => m.accepted || m.uid === s.owner).map((m) => m.uid);
+  return Array.from(new Set([s.owner, ...joined, ...s.publishers.map((p) => p.uid)]));
+};
+
+// inCallCount is how many people are in a live call, us included.
+export const inCallCount = (s: RTDTSession): number =>
+  new Set([s.local_peer_id, ...(s.live_peers ?? []).map((p) => p.peer_id)]).size;
+
+// seatsLabel says who is in a live call, or how many seats an idle room has
+// filled, plus the invitations still unanswered where we can see them.
+export const seatsLabel = (s: RTDTSession): string => {
+  const joined = roomUIDs(s);
+  const pending = s.members.filter((m) => !joined.includes(m.uid)).length;
+  const count = s.live
+    ? `${inCallCount(s)} of ${s.size} in the call`
+    : `${joined.length} of ${s.size} seats taken`;
+  return pending > 0 ? `${count} · ${pending} invited` : count;
+};
+
 // joinFailed is set once an automatic join has been tried and refused, which is
 // the only case where the user has to ask for one.
 export const callPhase = (s: RTDTSession | null, joinFailed = false): CallPhase => {

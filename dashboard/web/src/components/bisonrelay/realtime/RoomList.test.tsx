@@ -80,6 +80,22 @@ describe('room list', () => {
     expect(screen.queryByText(new RegExp(rv('a').slice(0, 16)))).toBeNull();
   });
 
+  it('counts a room the same for its owner and its guests', async () => {
+    const pubs = [ME, BOB, ANN].map((uid, i) => ({ uid, peer_id: i + 1, alias: '' }));
+    const live = [2, 3].map((peer_id) => ({ peer_id, has_sound_stream: false, has_sound: false }));
+    const invited = { uid: 'carl-uid', peer_id: 4, accepted: false, publisher: true };
+    const members = [...pubs.map((p) => ({ uid: p.uid, peer_id: p.peer_id, accepted: true, publisher: true })), invited];
+    vi.mocked(listRTDTSessions).mockResolvedValue([
+      session('e', { owner: ME, description: 'Mine', live: true, live_peers: live, publishers: pubs, members }),
+      session('f', { owner: ANN, description: 'Guest', live: true, live_peers: live, publishers: pubs, members: [] }),
+      session('1', { owner: ANN, description: 'Idle', publishers: pubs, members: [] }),
+    ]);
+    render(<RoomList onOpen={vi.fn()} />);
+    expect(await screen.findByText('Your room · 3 of 4 in the call · 1 invited')).toBeTruthy();
+    expect(await screen.findByText('Hosted by Ann · 3 of 4 in the call')).toBeTruthy();
+    expect(screen.getByText('Hosted by Ann · 3 of 4 seats taken')).toBeTruthy();
+  });
+
   it('opens a live call and joins an idle room only once its owner\'s keys are in', async () => {
     const onOpen = vi.fn();
     vi.mocked(listRTDTSessions).mockResolvedValue([liveCallWithBob, annsRoom, annsUnkeyedRoom]);
