@@ -5,7 +5,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeVideo, parseMedia, type VideoPiece } from './mediaFrame';
-import { VideoPipeline, type VideoTransport } from './VideoPipeline';
+import { VideoPipeline, captureTrack, type VideoTransport } from './VideoPipeline';
 import { PeerVideo } from './call/VideoTile';
 
 class FakeDecoder {
@@ -42,7 +42,7 @@ class FakeChunk {
 }
 
 const last = <T,>(xs: T[]) => xs[xs.length - 1];
-const frame = () => ({ close: vi.fn(), timestamp: 0 });
+const frame = (displayWidth = 320, displayHeight = 240) => ({ close: vi.fn(), timestamp: 0, displayWidth, displayHeight });
 const piece = (frameNo: number, key: boolean): VideoPiece => {
   const m = parseMedia(encodeVideo(Uint8Array.of(1, 2, 3), { key, droppable: false, frameNo, ts: frameNo })[0]);
   if (m?.kind !== 'video') throw new Error('not video');
@@ -257,6 +257,34 @@ describe('sending video', () => {
     expect(f.close).toHaveBeenCalled();
   });
 
+  it('sends a turned phone in its new shape, starting with a keyframe', async () => {
+    const v = make();
+    await v.setCamera(true);
+    const enc = last(FakeEncoder.instances);
+    const size = () => last(enc.configure.mock.calls)[0];
+    const wasKey = () => (last(enc.encode.mock.calls)[1] as { keyFrame: boolean }).keyFrame;
+    onFrame!(frame());
+    onFrame!(frame());
+    expect(enc.configure).toHaveBeenCalledTimes(1);
+    expect(size()).toMatchObject({ width: 320, height: 240 });
+
+    onFrame!(frame(240, 320));
+    expect(size()).toMatchObject({ codec: 'vp8', width: 240, height: 320, bitrate: 150_000, scalabilityMode: 'L1T2' });
+    expect(wasKey()).toBe(true);
+    onFrame!(frame(240, 320));
+    expect(enc.configure).toHaveBeenCalledTimes(2);
+    expect(wasKey()).toBe(false);
+
+    // A backed-up encoder is left alone; the turn is picked up afterwards.
+    enc.encodeQueueSize = 3;
+    onFrame!(frame());
+    expect(enc.configure).toHaveBeenCalledTimes(2);
+    enc.encodeQueueSize = 0;
+    onFrame!(frame());
+    expect(size()).toMatchObject({ width: 320, height: 240 });
+    expect(wasKey()).toBe(true);
+  });
+
   it('encodes without layers where the browser has none', async () => {
     FakeEncoder.supported = false;
     await make().setCamera(true);
@@ -280,5 +308,63 @@ describe('sending video', () => {
     await v.setCamera(true);
     expect(v.getState()).toMatchObject({ camera: 'denied', cameraError: 'Camera access was refused.' });
     expect(FakeEncoder.instances).toHaveLength(0);
+  });
+});
+
+describe('reading the camera', () => {
+  const drawImage = vi.fn();
+  class FakeVideoFrame {
+    displayWidth: number;
+    displayHeight: number;
+    constructor(canvas: HTMLCanvasElement) {
+      this.displayWidth = canvas.width;
+      this.displayHeight = canvas.height;
+    }
+  }
+  beforeEach(() => {
+    drawImage.mockReset();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never);
+    vi.stubGlobal('VideoFrame', FakeVideoFrame);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('turns frames of a track processor upright before they are sent', async () => {
+    const frames = [
+      { ...frame(240, 320), rotation: 90 },
+      { ...frame(), timestamp: 100_000 },
+    ];
+    vi.stubGlobal('MediaStreamTrackProcessor', class {
+      readable = {
+        getReader: () => ({
+          read: async () => (frames.length ? { value: frames.shift(), done: false } : { done: true }),
+          cancel: async () => undefined,
+        }),
+      };
+    });
+    const [rotated, plain] = frames;
+    const got: unknown[] = [];
+    captureTrack({} as MediaStreamTrack, 15, (f) => got.push(f));
+    await vi.waitFor(() => expect(got).toHaveLength(2));
+    expect(got[0]).toMatchObject({ displayWidth: 240, displayHeight: 320 });
+    expect(got[0]).not.toBe(rotated);
+    expect(rotated.close).toHaveBeenCalled();
+    expect(got[1]).toBe(plain);
+  });
+
+  it('draws an upright video element without stretching it', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('MediaStream', class {});
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(480);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(640);
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { configurable: true, writable: true, value: null });
+    const got: unknown[] = [];
+    const stop = captureTrack({} as MediaStreamTrack, 15, (f) => got.push(f));
+    vi.advanceTimersByTime(70);
+    stop();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ displayWidth: 240, displayHeight: 320 });
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 480, 640, 0, 0, 240, 320);
   });
 });
